@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Truck,
   ClipboardEdit,
@@ -337,6 +337,60 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       0;
     return { count: defaultCount, synced: false };
   };
+
+  // Daftar lembaga yang belum terinput pada tanggal terpilih
+  const reportedInstansiForDate = useMemo(() => {
+    const selectedDate = String(formData.tanggal || '').trim();
+    const reportedIds = new Set<string>();
+    const reportedNames = new Set<string>();
+
+    for (const rep of reports) {
+      if (String(rep.tanggal || '').trim() !== selectedDate) continue;
+      const repInstansiId = String(rep.instansiId || '').trim();
+      if (repInstansiId && repInstansiId !== 'CUSTOM') {
+        reportedIds.add(repInstansiId);
+      }
+      const repName = String(rep.namaInstansi || (rep as any).sekolah || '')
+        .trim()
+        .toLowerCase();
+      if (repName) {
+        reportedNames.add(repName);
+      }
+    }
+
+    return { reportedIds, reportedNames };
+  }, [reports, formData.tanggal]);
+
+  const availableLocations = useMemo(() => {
+    return locations.filter(loc => {
+      const locId = String(loc.id || '').trim();
+      const locName = String(loc.namaInstansi || '').trim().toLowerCase();
+      if (locId && reportedInstansiForDate.reportedIds.has(locId)) return false;
+      if (locName && reportedInstansiForDate.reportedNames.has(locName)) return false;
+      return true;
+    });
+  }, [locations, reportedInstansiForDate]);
+
+  // Reset pilihan lembaga jika tanggal berubah atau lembaga tersebut sudah terinput
+  useEffect(() => {
+    if (!formData.instansiId && !formData.namaInstansi) return;
+    const selectedId = String(formData.instansiId || '').trim();
+    const selectedName = String(formData.namaInstansi || '').trim().toLowerCase();
+    const alreadyReported =
+      (selectedId && selectedId !== 'CUSTOM' && reportedInstansiForDate.reportedIds.has(selectedId)) ||
+      (selectedName && reportedInstansiForDate.reportedNames.has(selectedName));
+
+    if (alreadyReported) {
+      setFormData(prev => ({
+        ...prev,
+        instansiId: '',
+        namaInstansi: '',
+        jumlahPenerimaManfaat: 0
+      }));
+      setSelectedLocationDetail('');
+      setIsSyncedFromDaily(false);
+    }
+  }, [reportedInstansiForDate, formData.instansiId, formData.namaInstansi]);
 
   // Auto-update jumlahPenerimaManfaat when date/dailyBeneficiaries change and an instansi is already selected
   useEffect(() => {
@@ -911,11 +965,13 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     required
                   >
                     <option value="">-- Pilih Distributor / Driver --</option>
-                    {drivers.map(drv => (
-                      <option key={drv.id} value={drv.id}>
-                        {drv.nama} ({drv.kendaraan} - {drv.platNomor})
-                      </option>
-                    ))}
+                    {drivers
+                      .filter(drv => Boolean(drv.nama && drv.nama.trim()))
+                      .map(drv => (
+                        <option key={drv.id} value={drv.id}>
+                          {drv.nama}
+                        </option>
+                      ))}
                   </select>
                 </div>
               </div>
@@ -936,19 +992,31 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-800 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     required
                   >
-                    <option value="">-- Pilih Sekolah / Instansi Sasaran --</option>
-                    <optgroup label={`Lembaga / Sasaran (Penerima Hari Ini: ${formData.tanggal})`}>
-                      {locations.map(loc => {
-                        const { count, synced } = getBeneficiaryCountForLocation(loc);
-                        return (
-                          <option key={loc.id} value={loc.id}>
-                            {loc.namaInstansi} ({count ? `${count} Porsi` : '0 Porsi'}{synced ? ' • Hari Ini' : ''})
-                          </option>
-                        );
-                      })}
-                    </optgroup>
+                    <option value="">
+                      {locations.length > 0 && availableLocations.length === 0
+                        ? `-- Semua lembaga pada ${formData.tanggal} sudah terinput --`
+                        : '-- Pilih Sekolah / Instansi Sasaran --'}
+                    </option>
+                    {availableLocations.length > 0 && (
+                      <optgroup label={`Lembaga Belum Terinput (${availableLocations.length} Tersisa • ${formData.tanggal})`}>
+                        {availableLocations.map(loc => {
+                          const { count, synced } = getBeneficiaryCountForLocation(loc);
+                          return (
+                            <option key={loc.id} value={loc.id}>
+                              {loc.namaInstansi} ({count ? `${count} Porsi` : '0 Porsi'}{synced ? ' • Hari Ini' : ''})
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    )}
                   </select>
                 </div>
+                {locations.length > 0 && availableLocations.length === 0 && (
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-1.5 flex items-center gap-1 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Semua lembaga sasaran pada tanggal {formData.tanggal} sudah terinput.
+                  </p>
+                )}
                 {selectedLocationDetail && (
                   <p className="text-[11px] text-blue-700 dark:text-blue-300 mt-1.5 flex items-center gap-1 font-medium">
                     <Sparkles className="w-3.5 h-3.5 text-blue-500" />

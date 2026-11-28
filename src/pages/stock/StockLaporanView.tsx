@@ -153,21 +153,42 @@ export const StockLaporanView: React.FC = () => {
 
   // Calculate per-item statistics for the main report table
   const reportRows = useMemo(() => {
+    const roundQty = (val: number) => Math.round(val * 1000) / 1000;
+
     return filteredBarang.map((b, idx) => {
       const itemMovements = movementsInPeriod.filter(
         m => m.barangId === b.id || m.kodeBarang === b.kodeBarang
       );
 
-      const barangKeluarCount = itemMovements
+      const barangKeluarCount = roundQty(
+        itemMovements
+          .filter(m => m.jenis === 'Keluar')
+          .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0)
+      );
+
+      // Jika endDate sebelum hari ini, sesuaikan stockAkhir terhadap mutasi Masuk/Keluar setelah endDate
+      const itemMovementsAfterEnd = endDate
+        ? movements.filter(m => {
+            const isSameItem = m.barangId === b.id || m.kodeBarang === b.kodeBarang;
+            if (!isSameItem) return false;
+            const mDate = (m.tanggal || '').split(' ')[0];
+            return mDate > endDate;
+          })
+        : [];
+
+      const keluarAfterEnd = itemMovementsAfterEnd
         .filter(m => m.jenis === 'Keluar')
         .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
 
-      const barangMasukCount = itemMovements
+      const masukAfterEnd = itemMovementsAfterEnd
         .filter(m => m.jenis === 'Masuk')
         .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
 
-      const stockAkhir = Number(b.stokSekarang) || 0;
-      const stockAwal = Math.max(0, stockAkhir + barangKeluarCount - barangMasukCount);
+      const liveMasterStock = Number(b.stokSekarang) || 0;
+      const stockAkhir = Math.max(0, roundQty(liveMasterStock + keluarAfterEnd - masukAfterEnd));
+
+      // Stock Awal = Barang Masuk + Sisa Stok Sebelumnya (= Master Stok sebelum Barang Keluar)
+      const stockAwal = Math.max(0, roundQty(stockAkhir + barangKeluarCount));
 
       const currentPrice = customPrices[b.id] !== undefined ? customPrices[b.id] : (b.hargaSatuan || '');
       const numPrice = typeof currentPrice === 'number' ? currentPrice : 0;
@@ -183,7 +204,7 @@ export const StockLaporanView: React.FC = () => {
         totalNilai
       };
     });
-  }, [filteredBarang, movementsInPeriod, customPrices]);
+  }, [filteredBarang, movements, movementsInPeriod, endDate, customPrices]);
 
   // KPI Summary Calculations
   const totalBahanBakuCount = filteredBarang.length;
@@ -444,7 +465,7 @@ export const StockLaporanView: React.FC = () => {
             Cetak Laporan Stock {selectedKategori !== 'Semua Kategori' ? selectedKategori : ''}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Rekapitulasi persediaan stock awal, barang masuk, barang keluar, dan stock akhir per periode tanggal.
+            Rekapitulasi persediaan stock awal (barang masuk + sisa stok sebelumnya / master stok), barang keluar, dan stock akhir per periode tanggal.
           </p>
         </div>
 
