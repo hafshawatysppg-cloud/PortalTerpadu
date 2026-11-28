@@ -42,7 +42,6 @@ import {
   isSafeImageSrc,
   type CompressedImageData,
 } from '../../utils/imageCompression';
-import { createDistributionCollage } from '../../utils/collageGenerator';
 
 function createLocalSamplePhoto(
   type: 'pengiriman' | 'penjemputan',
@@ -104,7 +103,7 @@ function createLocalSamplePhoto(
   ctx.font = 'bold 18px sans-serif';
   ctx.fillText(isDelivery ? 'STATUS: SERAH TERIMA' : 'STATUS: TARIK OMPRENG', 102, 376);
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
   const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
   const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
 
@@ -121,14 +120,14 @@ async function prepareCompressedDistributionPhoto(
   currentSrc: string
 ): Promise<CompressedImageData | null> {
   if (file) {
-    return compressImageToJpeg(file, 800, 0.7);
+    return compressImageToJpeg(file, 800, 0.75);
   }
   const trimmed = String(currentSrc || '').trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('data:image/jpeg;base64,')) {
     const base64 = trimmed.split(',')[1] || '';
     const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
-    if (sizeKb <= 100) {
+    if (sizeKb <= 150) {
       return {
         dataUrl: trimmed,
         base64,
@@ -137,7 +136,7 @@ async function prepareCompressedDistributionPhoto(
       };
     }
   }
-  return compressImageUrlToJpeg(trimmed, 800, 0.7);
+  return compressImageUrlToJpeg(trimmed, 800, 0.75);
 }
 
 interface LaporanDistribusiViewProps {
@@ -210,7 +209,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [dokPengirimanFile, setDokPengirimanFile] = useState<File | null>(null);
   const [dokPenjemputanFile, setDokPenjemputanFile] = useState<File | null>(null);
-  const [waSubmitStatus, setWaSubmitStatus] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [submitStatus, setSubmitStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // --- DATA DISTRIBUSI FILTER STATE ---
   const [filterStartDate, setFilterStartDate] = useState<string>(todayStr);
@@ -398,7 +397,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Image File Upload Helper (kompres langsung di browser max 800px JPEG 0.7 agar < 100KB)
+  // Image File Upload Helper (kompres langsung di browser max 800px JPEG 0.75)
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, field: 'dokPengiriman' | 'dokPenjemputan') => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -415,7 +414,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
 
     try {
-      const compressed = await compressImageToJpeg(file, 800, 0.7);
+      const compressed = await compressImageToJpeg(file, 800, 0.75);
       setFormData(prev => ({ ...prev, [field]: compressed.dataUrl }));
       showToast(`Foto dokumentasi dikompres (${compressed.sizeKb} KB) & siap disimpan.`, 'info');
     } catch (err: any) {
@@ -423,10 +422,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Submit Form Distribusi langsung ke POST /api/laporan-distribusi (MySQL + Fonnte WhatsApp)
+  // Submit Form Distribusi langsung ke POST /api/laporan-distribusi (MySQL)
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    setWaSubmitStatus(null);
+    setSubmitStatus(null);
 
     if (!formData.tanggal) {
       showToast('Tanggal pengiriman wajib diisi.', 'error');
@@ -450,7 +449,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     setIsSubmitting(true);
 
     try {
-      // Kompres wajib kedua foto (max 800px, JPEG 0.7) sebelum dikirim ke backend MySQL & Fonnte WA
+      // Kompres kedua foto (max 800px, image/jpeg, kualitas 0.75) sebelum disimpan ke MySQL
       const [compressedPengiriman, compressedPenjemputan] = await Promise.all([
         prepareCompressedDistributionPhoto(dokPengirimanFile, formData.dokPengiriman),
         prepareCompressedDistributionPhoto(dokPenjemputanFile, formData.dokPenjemputan),
@@ -458,9 +457,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
       const finalDokPengiriman = compressedPengiriman?.dataUrl || formData.dokPengiriman || '';
       const finalDokPenjemputan = compressedPenjemputan?.dataUrl || formData.dokPenjemputan || '';
-
-      // Gabungkan kedua foto menjadi 1 kolase vertikal 800px untuk dikirim via Fonnte
-      const fotoKolase = await createDistributionCollage(finalDokPengiriman, finalDokPenjemputan);
 
       const payload = {
         tanggal: formData.tanggal,
@@ -472,7 +468,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         catatan: formData.catatan,
         foto_pengiriman: finalDokPengiriman,
         foto_penjemputan: finalDokPenjemputan,
-        foto_kolase: fotoKolase,
         driverId: formData.driverId,
         driverNama,
         driverFoto,
@@ -503,14 +498,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
       const isSaved = res.ok && (json?.status === 'success' || json?.success === true);
       if (isSaved) {
-        const isWaSent = json?.waStatus === true || json?.waSent === true;
-        const waReason = json?.waReason ? String(json.waReason) : null;
-        const waStatusLabel = isWaSent
-          ? 'Terkirim ke WA'
-          : waReason
-            ? `Gagal WA: ${waReason}`
-            : String(json?.waStatusLabel || 'Tersimpan di MySQL');
-
         const savedItem: DistributionReport = {
           ...(json?.data || {}),
           id: String(json?.data?.id || json?.id || `DST-${Date.now()}`),
@@ -527,24 +514,18 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           dokPengiriman: finalDokPengiriman,
           dokPenjemputan: finalDokPenjemputan,
           catatan: formData.catatan,
-          waStatus: waStatusLabel,
-          waReason,
-          waSent: isWaSent,
           status: formData.status,
           createdAt: json?.data?.createdAt || new Date().toISOString(),
         };
 
         setReports(prev => [savedItem, ...prev.filter(r => r.id !== savedItem.id)]);
 
-        const noticeText = isWaSent
-          ? `Laporan distribusi ${formData.namaInstansi} tersimpan ke MySQL & foto kolase terkirim ke Grup WhatsApp!`
-          : `Laporan distribusi ${formData.namaInstansi} tersimpan ke MySQL (${waStatusLabel}).`;
-
-        setWaSubmitStatus({
-          type: isWaSent ? 'success' : 'warning',
+        const noticeText = 'Laporan distribusi berhasil disimpan ke database.';
+        setSubmitStatus({
+          type: 'success',
           text: noticeText,
         });
-        showToast(noticeText, isWaSent ? 'success' : 'info');
+        showToast(noticeText, 'success');
 
         setFormData({
           tanggal: todayStr,
@@ -564,7 +545,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         setSelectedLocationDetail('');
       } else {
         const failMsg = json?.message || `Gagal menyimpan laporan ke server (HTTP ${res.status}).`;
-        setWaSubmitStatus({ type: 'error', text: failMsg });
+        setSubmitStatus({ type: 'error', text: failMsg });
         showToast(failMsg, 'error');
       }
     } catch (err: any) {
@@ -573,7 +554,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       const friendlyMsg = rawMsg.toLowerCase().includes('failed to fetch')
         ? 'Tidak dapat terhubung ke server API aplikasi. Pastikan koneksi internet aktif dan server berjalan.'
         : rawMsg || 'Terjadi kesalahan saat menyimpan laporan distribusi.';
-      setWaSubmitStatus({ type: 'error', text: friendlyMsg });
+      setSubmitStatus({ type: 'error', text: friendlyMsg });
       showToast(friendlyMsg, 'error');
     } finally {
       setIsSubmitting(false);
@@ -745,7 +726,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Sample Presets for Documentation Photos (local CORS-safe Canvas JPEG max 800px, quality 0.7)
+  // Sample Presets for Documentation Photos (local CORS-safe Canvas JPEG max 800px, quality 0.75)
   const setSamplePhoto = (field: 'dokPengiriman' | 'dokPenjemputan', type: 'pengiriman' | 'penjemputan') => {
     try {
       const sample = createLocalSamplePhoto(type, formData.namaInstansi, formData.tanggal);
@@ -1158,41 +1139,33 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               />
             </div>
 
-            {/* Banner Indikator Proses & Status Pengiriman */}
+            {/* Banner Indikator Proses Penyimpanan */}
             {isSubmitting && (
               <div className="flex items-start gap-2.5 p-3.5 rounded-xl border bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-xs font-medium">
                 <RefreshCw className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 animate-spin" />
                 <div>
-                  <p className="font-bold">Menggabungkan foto &amp; mengirim ke Grup WA...</p>
+                  <p className="font-bold">Menyimpan laporan ke database...</p>
                   <p className="text-[11px] opacity-80 mt-0.5">
-                    Mohon tunggu, foto pengiriman dan penjemputan sedang digabung menjadi kolase, disimpan ke MySQL, dan dikirim ke Grup WhatsApp.
+                    Mohon tunggu, data distribusi dan foto dokumentasi sedang dikompres dan disimpan ke database MySQL.
                   </p>
                 </div>
               </div>
             )}
 
-            {!isSubmitting && waSubmitStatus && (
+            {!isSubmitting && submitStatus && (
               <div
                 className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-xs font-medium ${
-                  waSubmitStatus.type === 'success'
+                  submitStatus.type === 'success'
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                    : waSubmitStatus.type === 'warning'
-                    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
                     : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
                 }`}
               >
-                {waSubmitStatus.type === 'success' ? (
+                {submitStatus.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      waSubmitStatus.type === 'warning'
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  />
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 )}
-                <span>{waSubmitStatus.text}</span>
+                <span>{submitStatus.text}</span>
               </div>
             )}
 
@@ -1206,7 +1179,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-5 h-5 animate-spin" />
-                    <span>Menggabungkan foto &amp; mengirim ke Grup WA...</span>
+                    <span>Menyimpan laporan ke database...</span>
                   </>
                 ) : (
                   <>
@@ -1227,7 +1200,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   <span>Riwayat Laporan Distribusi Terbaru (MySQL)</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Menampilkan pratinjau dokumentasi pengiriman &amp; penjemputan beserta status pengiriman ke Grup WhatsApp.
+                  Menampilkan pratinjau dokumentasi pengiriman &amp; penjemputan yang tersimpan di database MySQL.
                 </p>
               </div>
               <button
@@ -1246,17 +1219,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
                 {reports.slice(0, 8).map((rep) => {
-                  const isWaSuccess =
-                    rep.waSent === true || rep.waStatus === 'Terkirim ke WA';
-                  const isWaFailed =
-                    Boolean(rep.waReason) ||
-                    (typeof rep.waStatus === 'string' && rep.waStatus.startsWith('Gagal WA'));
-                  const waBadgeText = isWaSuccess
-                    ? 'Terkirim ke WA'
-                    : isWaFailed
-                      ? rep.waStatus || `Gagal WA: ${rep.waReason}`
-                      : rep.waStatus || 'Tersimpan';
-
                   return (
                     <div
                       key={rep.id}
@@ -1270,23 +1232,9 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                           <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold">
                             {rep.jumlahPenerimaManfaat} Porsi
                           </span>
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              isWaSuccess
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : isWaFailed
-                                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                            }`}
-                          >
-                            {isWaSuccess ? (
-                              <CheckCircle2 className="w-3 h-3" />
-                            ) : isWaFailed ? (
-                              <AlertCircle className="w-3 h-3" />
-                            ) : null}
-                            <span className="truncate max-w-[260px]" title={waBadgeText}>
-                              {waBadgeText}
-                            </span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>{rep.status || 'Selesai'}</span>
                           </span>
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
@@ -1591,32 +1539,9 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                           </div>
                         </td>
                         <td className="p-3.5 text-center">
-                          {(() => {
-                            const isWaSuccess =
-                              rep.waSent === true || rep.waStatus === 'Terkirim ke WA';
-                            const isWaFailed =
-                              Boolean(rep.waReason) ||
-                              (typeof rep.waStatus === 'string' && rep.waStatus.startsWith('Gagal WA'));
-                            const label = isWaSuccess
-                              ? 'Terkirim ke WA'
-                              : isWaFailed
-                                ? rep.waStatus || `Gagal WA: ${rep.waReason}`
-                                : rep.waStatus || rep.status || 'Selesai';
-                            return (
-                              <span
-                                title={label}
-                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold max-w-[180px] truncate ${
-                                  isWaSuccess
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                    : isWaFailed
-                                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                }`}
-                              >
-                                {label}
-                              </span>
-                            );
-                          })()}
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                            {rep.status || 'Selesai'}
+                          </span>
                         </td>
                         <td className="p-3.5 text-right">
                           <div className="flex items-center justify-end gap-1">

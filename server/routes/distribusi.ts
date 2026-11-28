@@ -3,7 +3,6 @@ import { dbStore } from '../services/store';
 import { DriverStaff, DistributionReport } from '../../src/types';
 import { syncSaveDoc, syncDeleteDoc } from '../services/syncService';
 import { isMysqlConfigured, mysqlLaporanDistribusi } from '../db';
-import { sendDistributionReportToFonnte } from '../services/fonnteService';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -147,7 +146,6 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     const jamJemput = String(body.jam_jemput || body.jamPenjemputan || '').trim();
     const fotoPengiriman = String(body.foto_pengiriman || body.fotoPengiriman || body.dokPengiriman || '').trim();
     const fotoPenjemputan = String(body.foto_penjemputan || body.fotoPenjemputan || body.dokPenjemputan || '').trim();
-    const fotoKolase = String(body.foto_kolase || body.fotoKolase || '').trim();
     const catatan = String(body.catatan || '').trim();
 
     if (!tanggal || !sekolah || !armada) {
@@ -159,7 +157,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // Step 1: Simpan terlebih dahulu ke database MySQL (laporan_distribusi_mysql) & ambil insertId
+    // Simpan langsung ke database MySQL (laporan_distribusi_mysql) & ambil insertId
     let insertedMysqlId: string | null = null;
     if (isMysqlConfigured()) {
       insertedMysqlId = await mysqlLaporanDistribusi.insert({
@@ -172,7 +170,6 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
         catatan,
         foto_pengiriman: fotoPengiriman,
         foto_penjemputan: fotoPenjemputan,
-        wa_status: 'Memproses WA...'
       });
     }
 
@@ -195,39 +192,10 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       dokPengiriman: fotoPengiriman,
       dokPenjemputan: fotoPenjemputan,
       catatan,
-      waStatus: 'Memproses WA...',
-      waReason: null,
-      waSent: false,
       status: body.status || 'Selesai',
       createdBy: driverNama || armada || 'Petugas Distribusi',
       createdAt: new Date().toISOString()
     };
-
-    // Step 2: Kirim 1 foto kolase + caption terformat ke API Fonnte
-    const waResult = await sendDistributionReportToFonnte({
-      tanggal,
-      sekolah,
-      porsi,
-      armada,
-      driverNama: driverNama || armada,
-      jamKirim,
-      jamJemput,
-      catatan,
-      fotoKolase,
-      fotoPengiriman,
-      fotoPenjemputan
-    });
-
-    newReport.waStatus = waResult.waStatus;
-    newReport.waReason = waResult.waReason;
-    newReport.waSent = waResult.sent;
-
-    // Step 3: Update wa_status pada laporan_distribusi_mysql
-    if (insertedMysqlId && isMysqlConfigured()) {
-      await mysqlLaporanDistribusi.updateWaStatus(insertedMysqlId, waResult.waStatus).catch((err) => {
-        console.warn('[MySQL] Gagal memperbarui wa_status:', err?.message || err);
-      });
-    }
 
     dbStore.distributionReports.unshift(newReport);
     await syncSaveDoc('distributionReports', newReport.id, newReport);
@@ -238,7 +206,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       driverNama || armada || 'Petugas Distribusi',
       'Laporan Distribusi',
       'Tambah Laporan Distribusi',
-      `Input laporan distribusi untuk ${sekolah} (${waResult.waStatus})`,
+      `Input laporan distribusi untuk ${sekolah}`,
       req.ip
     );
 
@@ -248,13 +216,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       status: 'success',
       success: true,
       id: parsedNumericId,
-      waStatus: waResult.sent,
-      waReason: waResult.waReason,
-      waStatusLabel: waResult.waStatus,
-      waSent: waResult.sent,
-      message: waResult.sent
-        ? `Laporan distribusi ${sekolah} berhasil disimpan ke MySQL & foto kolase terkirim ke Grup WhatsApp!`
-        : `Laporan distribusi ${sekolah} tersimpan ke database (${waResult.waStatus}).`,
+      message: 'Laporan distribusi berhasil disimpan ke database.',
       data: newReport
     });
   } catch (err: any) {
