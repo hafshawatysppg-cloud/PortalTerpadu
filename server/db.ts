@@ -6,7 +6,7 @@ let tablesInitialized = false;
 let lastMysqlError: string | null = null;
 
 function getMysqlConfig() {
-  const host = (process.env.SQL_HOST || 'localhost').trim() || 'localhost';
+  const host = (process.env.SQL_HOST || '127.0.0.1').trim() || '127.0.0.1';
   const user = (process.env.SQL_USER || '').trim();
   const password = process.env.SQL_PASSWORD || '';
   const database = (process.env.SQL_DB_NAME || '').trim();
@@ -149,7 +149,7 @@ export async function initMysqlTables(): Promise<{
     await activePool.execute(`
       CREATE TABLE IF NOT EXISTS laporan_distribusi_mysql (
         id INT AUTO_INCREMENT PRIMARY KEY,
-        tanggal VARCHAR(20) NOT NULL,
+        tanggal VARCHAR(30) NOT NULL,
         armada VARCHAR(255) DEFAULT '',
         sekolah VARCHAR(255) NOT NULL,
         porsi INT DEFAULT 0,
@@ -158,7 +158,7 @@ export async function initMysqlTables(): Promise<{
         catatan TEXT NULL,
         foto_pengiriman MEDIUMTEXT NULL,
         foto_penjemputan MEDIUMTEXT NULL,
-        wa_status VARCHAR(100) DEFAULT '',
+        wa_status VARCHAR(255) DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_laporan_distribusi_tanggal (tanggal)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -216,6 +216,10 @@ export async function initMysqlTables(): Promise<{
       'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_nabati MEDIUMTEXT NULL',
       'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_sayuran MEDIUMTEXT NULL',
       'ALTER TABLE barang_datang_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
+      'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN tanggal VARCHAR(30) NOT NULL',
+      'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN wa_status VARCHAR(255) DEFAULT \'\'',
+      'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_pengiriman MEDIUMTEXT NULL',
+      'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_penjemputan MEDIUMTEXT NULL',
     ];
     for (const stmt of alterStatements) {
       try {
@@ -515,35 +519,43 @@ export const mysqlLaporanDistribusi = {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await activePool.execute<RowDataPacket[]>(
-      `SELECT * FROM laporan_distribusi_mysql ${whereClause} ORDER BY tanggal DESC, created_at DESC`,
+      `SELECT * FROM laporan_distribusi_mysql ${whereClause} ORDER BY id DESC LIMIT 50`,
       params
     );
 
-    return rows.map((r) => ({
-      id: String(r.id),
-      tanggal: r.tanggal,
-      driverId: '',
-      driverNama: r.armada || '',
-      armada: r.armada || '',
-      driverFoto: '',
-      driverKendaraan: r.armada || '',
-      instansiId: '',
-      namaInstansi: r.sekolah || '',
-      sekolah: r.sekolah || '',
-      jumlahPenerimaManfaat: Number(r.porsi) || 0,
-      porsi: Number(r.porsi) || 0,
-      jamPengiriman: r.jam_kirim || '',
-      jamPenjemputan: r.jam_jemput || '',
-      dokPengiriman: r.foto_pengiriman || '',
-      dokPenjemputan: r.foto_penjemputan || '',
-      fotoPengiriman: r.foto_pengiriman || '',
-      fotoPenjemputan: r.foto_penjemputan || '',
-      catatan: r.catatan || '',
-      waStatus: r.wa_status || '',
-      status: 'Selesai' as const,
-      createdBy: r.armada || 'Petugas Distribusi',
-      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
-    }));
+    return rows.map((r) => {
+      const waStatusText = String(r.wa_status || '');
+      const waReason = waStatusText.startsWith('Gagal WA:')
+        ? waStatusText.replace(/^Gagal WA:\s*/i, '').trim()
+        : null;
+      return {
+        id: String(r.id),
+        tanggal: r.tanggal,
+        driverId: '',
+        driverNama: r.armada || '',
+        armada: r.armada || '',
+        driverFoto: '',
+        driverKendaraan: r.armada || '',
+        instansiId: '',
+        namaInstansi: r.sekolah || '',
+        sekolah: r.sekolah || '',
+        jumlahPenerimaManfaat: Number(r.porsi) || 0,
+        porsi: Number(r.porsi) || 0,
+        jamPengiriman: r.jam_kirim || '',
+        jamPenjemputan: r.jam_jemput || '',
+        dokPengiriman: r.foto_pengiriman || '',
+        dokPenjemputan: r.foto_penjemputan || '',
+        fotoPengiriman: r.foto_pengiriman || '',
+        fotoPenjemputan: r.foto_penjemputan || '',
+        catatan: r.catatan || '',
+        waStatus: waStatusText,
+        waReason,
+        waSent: waStatusText === 'Terkirim ke WA',
+        status: 'Selesai' as const,
+        createdBy: r.armada || 'Petugas Distribusi',
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+      };
+    });
   },
 
   async insert(record: Record<string, any>): Promise<string | null> {
@@ -561,7 +573,7 @@ export const mysqlLaporanDistribusi = {
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
     const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
-    const waStatus = String(record.wa_status || record.waStatus || '').slice(0, 100);
+    const waStatus = String(record.wa_status || record.waStatus || '').slice(0, 255);
 
     const [result] = await activePool.execute<ResultSetHeader>(
       `INSERT INTO laporan_distribusi_mysql (
@@ -593,7 +605,7 @@ export const mysqlLaporanDistribusi = {
 
     const [result] = await activePool.execute<ResultSetHeader>(
       'UPDATE laporan_distribusi_mysql SET wa_status = ? WHERE id = ?',
-      [String(waStatus || '').slice(0, 100), numericId]
+      [String(waStatus || '').slice(0, 255), numericId]
     );
     return result.affectedRows > 0;
   },
@@ -614,7 +626,7 @@ export const mysqlLaporanDistribusi = {
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
     const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
-    const waStatus = String(record.wa_status || record.waStatus || '').slice(0, 100);
+    const waStatus = String(record.wa_status || record.waStatus || '').slice(0, 255);
 
     if (Number.isInteger(numericId) && numericId > 0) {
       await activePool.execute<ResultSetHeader>(

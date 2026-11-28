@@ -943,6 +943,9 @@ export interface DistributionReport {
   dokPengiriman?: string; // photo base64/URL
   dokPenjemputan?: string; // photo base64/URL
   catatan?: string;
+  waStatus?: string;
+  waReason?: string | null;
+  waSent?: boolean;
   status?: 'Selesai' | 'Dalam Proses' | 'Dibatalkan';
   createdBy?: string;
   createdAt?: string;

@@ -42,6 +42,7 @@ import {
   isSafeImageSrc,
   type CompressedImageData,
 } from '../../utils/imageCompression';
+import { createDistributionCollage } from '../../utils/collageGenerator';
 
 function createLocalSamplePhoto(
   type: 'pengiriman' | 'penjemputan',
@@ -266,8 +267,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         if (json.data && json.data.length > 0) setDrivers(json.data);
       }
 
-      // 2. Fetch Reports
-      const resReports = await fetch('/api/v1/distribusi/reports');
+      // 2. Fetch Reports from MySQL / API
+      const resReports = await fetch('/api/laporan-distribusi');
       if (resReports.ok) {
         const json = await resReports.json();
         if (json.data) setReports(json.data);
@@ -458,27 +459,31 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       const finalDokPengiriman = compressedPengiriman?.dataUrl || formData.dokPengiriman || '';
       const finalDokPenjemputan = compressedPenjemputan?.dataUrl || formData.dokPenjemputan || '';
 
+      // Gabungkan kedua foto menjadi 1 kolase vertikal 800px untuk dikirim via Fonnte
+      const fotoKolase = await createDistributionCollage(finalDokPengiriman, finalDokPenjemputan);
+
       const payload = {
         tanggal: formData.tanggal,
+        armada,
+        sekolah: formData.namaInstansi,
+        porsi: formData.jumlahPenerimaManfaat,
+        jam_kirim: formData.jamPengiriman,
+        jam_jemput: formData.jamPenjemputan,
+        catatan: formData.catatan,
+        foto_pengiriman: finalDokPengiriman,
+        foto_penjemputan: finalDokPenjemputan,
+        foto_kolase: fotoKolase,
         driverId: formData.driverId,
         driverNama,
         driverFoto,
         driverKendaraan,
-        armada,
         instansiId: formData.instansiId,
         namaInstansi: formData.namaInstansi,
-        sekolah: formData.namaInstansi,
         jumlahPenerimaManfaat: formData.jumlahPenerimaManfaat,
-        porsi: formData.jumlahPenerimaManfaat,
         jamPengiriman: formData.jamPengiriman,
-        jam_kirim: formData.jamPengiriman,
         jamPenjemputan: formData.jamPenjemputan,
-        jam_jemput: formData.jamPenjemputan,
         dokPengiriman: finalDokPengiriman,
-        foto_pengiriman: finalDokPengiriman,
         dokPenjemputan: finalDokPenjemputan,
-        foto_penjemputan: finalDokPenjemputan,
-        catatan: formData.catatan,
         status: formData.status,
       };
 
@@ -496,15 +501,44 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         json = null;
       }
 
-      if (res.ok && json?.success && json?.data) {
-        setReports(prev => [json.data, ...prev]);
+      const isSaved = res.ok && (json?.status === 'success' || json?.success === true);
+      if (isSaved) {
+        const isWaSent = json?.waStatus === true || json?.waSent === true;
+        const waReason = json?.waReason ? String(json.waReason) : null;
+        const waStatusLabel = isWaSent
+          ? 'Terkirim ke WA'
+          : waReason
+            ? `Gagal WA: ${waReason}`
+            : String(json?.waStatusLabel || 'Tersimpan di MySQL');
 
-        const isWaSent = json.waSent !== false;
-        const noticeText =
-          json.message ||
-          (isWaSent
-            ? `Laporan distribusi ${formData.namaInstansi} tersimpan ke MySQL & terkirim ke Grup WhatsApp!`
-            : `Laporan distribusi ${formData.namaInstansi} berhasil disimpan ke database.`);
+        const savedItem: DistributionReport = {
+          ...(json?.data || {}),
+          id: String(json?.data?.id || json?.id || `DST-${Date.now()}`),
+          tanggal: formData.tanggal,
+          driverId: formData.driverId,
+          driverNama,
+          driverFoto,
+          driverKendaraan,
+          instansiId: formData.instansiId,
+          namaInstansi: formData.namaInstansi,
+          jumlahPenerimaManfaat: formData.jumlahPenerimaManfaat,
+          jamPengiriman: formData.jamPengiriman,
+          jamPenjemputan: formData.jamPenjemputan,
+          dokPengiriman: finalDokPengiriman,
+          dokPenjemputan: finalDokPenjemputan,
+          catatan: formData.catatan,
+          waStatus: waStatusLabel,
+          waReason,
+          waSent: isWaSent,
+          status: formData.status,
+          createdAt: json?.data?.createdAt || new Date().toISOString(),
+        };
+
+        setReports(prev => [savedItem, ...prev.filter(r => r.id !== savedItem.id)]);
+
+        const noticeText = isWaSent
+          ? `Laporan distribusi ${formData.namaInstansi} tersimpan ke MySQL & foto kolase terkirim ke Grup WhatsApp!`
+          : `Laporan distribusi ${formData.namaInstansi} tersimpan ke MySQL (${waStatusLabel}).`;
 
         setWaSubmitStatus({
           type: isWaSent ? 'success' : 'warning',
@@ -528,12 +562,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         setDokPengirimanFile(null);
         setDokPenjemputanFile(null);
         setSelectedLocationDetail('');
-
-        if (isWaSent) {
-          setTimeout(() => {
-            handleTabChange('data');
-          }, 1200);
-        }
       } else {
         const failMsg = json?.message || `Gagal menyimpan laporan ke server (HTTP ${res.status}).`;
         setWaSubmitStatus({ type: 'error', text: failMsg });
@@ -1135,9 +1163,9 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               <div className="flex items-start gap-2.5 p-3.5 rounded-xl border bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-xs font-medium">
                 <RefreshCw className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 animate-spin" />
                 <div>
-                  <p className="font-bold">Menyimpan ke MySQL &amp; mengirim ke Grup WA...</p>
+                  <p className="font-bold">Menggabungkan foto &amp; mengirim ke Grup WA...</p>
                   <p className="text-[11px] opacity-80 mt-0.5">
-                    Mohon tunggu, kedua foto dokumentasi sedang disimpan ke database dan dikirim ke Grup WhatsApp.
+                    Mohon tunggu, foto pengiriman dan penjemputan sedang digabung menjadi kolase, disimpan ke MySQL, dan dikirim ke Grup WhatsApp.
                   </p>
                 </div>
               </div>
@@ -1178,7 +1206,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-5 h-5 animate-spin" />
-                    <span>Menyimpan ke MySQL &amp; mengirim ke Grup WA...</span>
+                    <span>Menggabungkan foto &amp; mengirim ke Grup WA...</span>
                   </>
                 ) : (
                   <>
@@ -1189,6 +1217,155 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </button>
             </div>
           </form>
+
+          {/* Riwayat Laporan Distribusi Terbaru dari Database MySQL */}
+          <div className="mt-6 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <TableProperties className="w-4 h-4 text-blue-600" />
+                  <span>Riwayat Laporan Distribusi Terbaru (MySQL)</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Menampilkan pratinjau dokumentasi pengiriman &amp; penjemputan beserta status pengiriman ke Grup WhatsApp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleTabChange('data')}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+              >
+                Lihat Semua ({reports.length})
+              </button>
+            </div>
+
+            {reports.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Belum ada riwayat laporan distribusi tersimpan.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                {reports.slice(0, 8).map((rep) => {
+                  const isWaSuccess =
+                    rep.waSent === true || rep.waStatus === 'Terkirim ke WA';
+                  const isWaFailed =
+                    Boolean(rep.waReason) ||
+                    (typeof rep.waStatus === 'string' && rep.waStatus.startsWith('Gagal WA'));
+                  const waBadgeText = isWaSuccess
+                    ? 'Terkirim ke WA'
+                    : isWaFailed
+                      ? rep.waStatus || `Gagal WA: ${rep.waReason}`
+                      : rep.waStatus || 'Tersimpan';
+
+                  return (
+                    <div
+                      key={rep.id}
+                      className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition"
+                    >
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
+                            {rep.namaInstansi}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold">
+                            {rep.jumlahPenerimaManfaat} Porsi
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              isWaSuccess
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : isWaFailed
+                                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {isWaSuccess ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : isWaFailed ? (
+                              <AlertCircle className="w-3 h-3" />
+                            ) : null}
+                            <span className="truncate max-w-[260px]" title={waBadgeText}>
+                              {waBadgeText}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
+                          <span>Tanggal: <strong className="text-slate-700 dark:text-slate-200">{rep.tanggal}</strong></span>
+                          <span>Distributor: <strong className="text-slate-700 dark:text-slate-200">{rep.driverNama}</strong></span>
+                          <span>Kirim: <strong className="text-emerald-600 dark:text-emerald-400">{rep.jamPengiriman || '-'} WIB</strong></span>
+                          {rep.jamPenjemputan && (
+                            <span>Jemput: <strong className="text-amber-600 dark:text-amber-400">{rep.jamPenjemputan} WIB</strong></span>
+                          )}
+                        </div>
+                        {rep.catatan && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-1">
+                            Catatan: {rep.catatan}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isSafeImageSrc(rep.dokPengiriman) ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReportDetail(rep)}
+                            className="relative group w-16 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 cursor-pointer"
+                            title="Pratinjau Foto Pengiriman"
+                          >
+                            <img
+                              src={rep.dokPengiriman}
+                              alt="Foto Pengiriman"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[9px] font-bold text-center py-0.5">
+                              Kirim
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="w-16 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-[10px] text-slate-400">
+                            No Kirim
+                          </div>
+                        )}
+
+                        {isSafeImageSrc(rep.dokPenjemputan) ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReportDetail(rep)}
+                            className="relative group w-16 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 cursor-pointer"
+                            title="Pratinjau Foto Penjemputan"
+                          >
+                            <img
+                              src={rep.dokPenjemputan}
+                              alt="Foto Penjemputan"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[9px] font-bold text-center py-0.5">
+                              Jemput
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="w-16 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-[10px] text-slate-400">
+                            No Jemput
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReportDetail(rep)}
+                          className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
+                          title="Lihat Detail"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1373,19 +1550,39 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                         </td>
                         <td className="p-3.5 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {rep.dokPengiriman ? (
-                              <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                                Kirim ✓
-                              </span>
+                            {isSafeImageSrc(rep.dokPengiriman) ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportDetail(rep)}
+                                className="relative w-12 h-9 rounded-md overflow-hidden border border-emerald-300 dark:border-emerald-700 bg-slate-900 cursor-pointer"
+                                title="Foto Pengiriman"
+                              >
+                                <img
+                                  src={rep.dokPengiriman}
+                                  alt="Kirim"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
                             ) : (
                               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px]">
                                 No Kirim
                               </span>
                             )}
-                            {rep.dokPenjemputan ? (
-                              <span className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
-                                Jemput ✓
-                              </span>
+                            {isSafeImageSrc(rep.dokPenjemputan) ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportDetail(rep)}
+                                className="relative w-12 h-9 rounded-md overflow-hidden border border-blue-300 dark:border-blue-700 bg-slate-900 cursor-pointer"
+                                title="Foto Penjemputan"
+                              >
+                                <img
+                                  src={rep.dokPenjemputan}
+                                  alt="Jemput"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
                             ) : (
                               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px]">
                                 No Jemput
@@ -1394,13 +1591,32 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                           </div>
                         </td>
                         <td className="p-3.5 text-center">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                            rep.status === 'Selesai'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                          }`}>
-                            {rep.status || 'Selesai'}
-                          </span>
+                          {(() => {
+                            const isWaSuccess =
+                              rep.waSent === true || rep.waStatus === 'Terkirim ke WA';
+                            const isWaFailed =
+                              Boolean(rep.waReason) ||
+                              (typeof rep.waStatus === 'string' && rep.waStatus.startsWith('Gagal WA'));
+                            const label = isWaSuccess
+                              ? 'Terkirim ke WA'
+                              : isWaFailed
+                                ? rep.waStatus || `Gagal WA: ${rep.waReason}`
+                                : rep.waStatus || rep.status || 'Selesai';
+                            return (
+                              <span
+                                title={label}
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold max-w-[180px] truncate ${
+                                  isWaSuccess
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : isWaFailed
+                                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                }`}
+                              >
+                                {label}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="p-3.5 text-right">
                           <div className="flex items-center justify-end gap-1">

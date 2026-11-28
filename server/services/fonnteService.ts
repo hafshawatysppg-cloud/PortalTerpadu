@@ -1,86 +1,114 @@
 export interface FonnteSendResult {
   sent: boolean;
   waStatus: string;
+  waReason: string | null;
   detail?: string;
 }
 
-function base64ToImageBlob(rawInput: string): { blob: Blob; mimeType: string } | null {
+const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+export function formatTanggalIndonesiaLengkap(tanggalStr: string): string {
+  const trimmed = String(tanggalStr || '').trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    const dateObj = new Date(year, month - 1, day);
+    if (!Number.isNaN(dateObj.getTime())) {
+      const hari = HARI_ID[dateObj.getDay()] || '';
+      const bulan = BULAN_ID[month - 1] || '';
+      return `${hari}, ${day} ${bulan} ${year}`;
+    }
+  }
+  return trimmed || '-';
+}
+
+export function cleanSchoolName(sekolah: string): string {
+  const stripped = String(sekolah || '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (stripped || String(sekolah || '').trim()).toUpperCase();
+}
+
+function formatWibTime(jam: string): string {
+  const trimmed = String(jam || '').trim();
+  if (!trimmed) return '-';
+  if (/\bwib\b/i.test(trimmed)) return trimmed;
+  return `${trimmed} WIB`;
+}
+
+export function buildDistributionCaption(input: {
+  tanggal: string;
+  sekolah: string;
+  porsi: number;
+  distributor: string;
+  jamKirim: string;
+  jamJemput?: string;
+  catatan?: string;
+}): string {
+  const namaSekolahBersih = cleanSchoolName(input.sekolah);
+  const hariTanggalLengkap = formatTanggalIndonesiaLengkap(input.tanggal);
+  const jamKirimFormatted = formatWibTime(input.jamKirim);
+  const namaDistributor = String(input.distributor || '').trim() || '-';
+
+  const lines = [
+    `*${namaSekolahBersih}*`,
+    `📅 ${hariTanggalLengkap}`,
+    `🕒 Jam Kirim: ${jamKirimFormatted}`,
+    `🍱 Jumlah Porsi: ${Number(input.porsi) || 0}`,
+    `👤 Distributor: ${namaDistributor}`,
+  ];
+
+  const jamJemputTrimmed = String(input.jamJemput || '').trim();
+  if (jamJemputTrimmed) {
+    lines.push(`🔄 Jam Jemput: ${formatWibTime(jamJemputTrimmed)}`);
+  }
+
+  const catatanTrimmed = String(input.catatan || '').trim();
+  if (catatanTrimmed) {
+    lines.push(`📝 Catatan: ${catatanTrimmed}`);
+  }
+
+  return lines.join('\n');
+}
+
+function base64ToJpegBlob(rawInput: string): Blob | null {
   const trimmed = String(rawInput || '').trim();
   if (!trimmed) return null;
 
-  let mimeType = 'image/jpeg';
-  let base64Part = trimmed;
-
-  const dataUriMatch = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
-  if (dataUriMatch) {
-    mimeType = dataUriMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataUriMatch[1].toLowerCase();
-    base64Part = dataUriMatch[2].replace(/\s+/g, '');
-  } else if (/^[A-Za-z0-9+/=\s]+$/.test(trimmed)) {
-    base64Part = trimmed.replace(/\s+/g, '');
-  } else {
-    // Reject non-Base64 strings (e.g. arbitrary URLs) to keep outbound Fonnte upload strictly confined to uploaded Base64 photos
+  // Reject arbitrary URLs; only accept Base64 image data URI or raw Base64
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) {
     return null;
   }
 
-  if (!base64Part) return null;
-  const buffer = Buffer.from(base64Part, 'base64');
-  if (!buffer.length) return null;
+  const base64Clean = trimmed
+    .replace(/^data:image\/\w+;base64,/i, '')
+    .replace(/\s+/g, '');
 
-  return {
-    blob: new Blob([buffer], { type: mimeType }),
-    mimeType,
-  };
-}
-
-async function postFonnteMultipart(params: {
-  token: string;
-  target: string;
-  message: string;
-  base64Photo?: string;
-  fileName: string;
-}): Promise<{ ok: boolean; detail: string }> {
-  const formData = new FormData();
-  formData.append('target', params.target);
-  formData.append('message', params.message);
-
-  if (params.base64Photo) {
-    const converted = base64ToImageBlob(params.base64Photo);
-    if (converted) {
-      formData.append('file', converted.blob, params.fileName);
-    }
+  if (!base64Clean || !/^[A-Za-z0-9+/=]+$/.test(base64Clean)) {
+    return null;
   }
 
-  const response = await fetch('https://api.fonnte.com/send', {
-    method: 'POST',
-    headers: {
-      Authorization: params.token,
-    },
-    body: formData,
-    signal: AbortSignal.timeout(20_000),
-  });
+  const imageBuffer = Buffer.from(base64Clean, 'base64');
+  if (!imageBuffer.length) return null;
 
-  const rawText = await response.text();
-  let parsed: any = null;
-  try {
-    parsed = rawText ? JSON.parse(rawText) : null;
-  } catch {
-    parsed = null;
-  }
-
-  if (!response.ok || (parsed && parsed.status === false)) {
-    const reason =
-      parsed?.reason ||
-      parsed?.message ||
-      parsed?.detail ||
-      rawText.slice(0, 140) ||
-      `HTTP ${response.status}`;
-    return { ok: false, detail: String(reason) };
-  }
-
-  return {
-    ok: true,
-    detail: parsed?.detail ? String(parsed.detail) : 'Terkirim',
-  };
+  return new Blob([imageBuffer], { type: 'image/jpeg' });
 }
 
 export async function sendDistributionReportToFonnte(input: {
@@ -88,9 +116,11 @@ export async function sendDistributionReportToFonnte(input: {
   sekolah: string;
   porsi: number;
   armada: string;
+  driverNama?: string;
   jamKirim: string;
-  jamJemput: string;
+  jamJemput?: string;
   catatan?: string;
+  fotoKolase?: string;
   fotoPengiriman?: string;
   fotoPenjemputan?: string;
 }): Promise<FonnteSendResult> {
@@ -98,84 +128,107 @@ export async function sendDistributionReportToFonnte(input: {
   const groupId = (process.env.FONNTE_GROUP_ID || '').trim();
 
   if (!token) {
+    const reason = 'FONNTE_TOKEN belum dikonfigurasi';
     return {
       sent: false,
-      waStatus: 'WA Dilewati (FONNTE_TOKEN belum dikonfigurasi)',
+      waStatus: `Gagal WA: ${reason}`,
+      waReason: reason,
       detail: 'FONNTE_TOKEN belum diisi pada environment server.',
     };
   }
 
   if (!groupId) {
+    const reason = 'FONNTE_GROUP_ID belum dikonfigurasi';
     return {
       sent: false,
-      waStatus: 'WA Dilewati (FONNTE_GROUP_ID belum dikonfigurasi)',
+      waStatus: `Gagal WA: ${reason}`,
+      waReason: reason,
       detail: 'FONNTE_GROUP_ID belum diisi pada environment server.',
     };
   }
 
-  const recapMessage = [
-    '*LAPORAN DISTRIBUSI HARIAN SPPG*',
-    `Tanggal: ${input.tanggal}`,
-    `Sekolah / Instansi: ${input.sekolah}`,
-    `Jumlah Porsi: ${input.porsi} Porsi`,
-    `Armada / Driver: ${input.armada || '-'}`,
-    `Jam Pengiriman: ${input.jamKirim || '-'}`,
-    `Jam Penjemputan: ${input.jamJemput || '-'}`,
-    `Catatan: ${input.catatan?.trim() ? input.catatan.trim() : '-'}`,
-  ].join('\n');
+  const namaDistributor =
+    String(input.driverNama || '').trim() ||
+    String(input.armada || '').trim() ||
+    '-';
+
+  const captionMessage = buildDistributionCaption({
+    tanggal: input.tanggal,
+    sekolah: input.sekolah,
+    porsi: input.porsi,
+    distributor: namaDistributor,
+    jamKirim: input.jamKirim,
+    jamJemput: input.jamJemput,
+    catatan: input.catatan,
+  });
 
   try {
-    // Pesan 1: Dokumentasi Pengiriman + Rekap Lengkap
-    const msg1 = await postFonnteMultipart({
-      token,
-      target: groupId,
-      message: recapMessage,
-      base64Photo: input.fotoPengiriman,
-      fileName: 'pengiriman.jpg',
-    });
+    const formData = new FormData();
+    formData.append('target', groupId);
+    formData.append('message', captionMessage);
 
-    if (!msg1.ok) {
-      return {
-        sent: false,
-        waStatus: `WA Gagal (${msg1.detail.slice(0, 80)})`,
-        detail: msg1.detail,
-      };
+    const imageToSend = input.fotoKolase || input.fotoPengiriman || input.fotoPenjemputan;
+    let hasAttachedPhoto = false;
+    if (imageToSend) {
+      const imageBlob = base64ToJpegBlob(imageToSend);
+      if (imageBlob) {
+        formData.append('file', imageBlob, 'laporan-distribusi.jpg');
+        hasAttachedPhoto = true;
+      }
     }
 
-    // Pesan 2: Dokumentasi Penjemputan (jika tersedia)
-    const pickupBlob = input.fotoPenjemputan ? base64ToImageBlob(input.fotoPenjemputan) : null;
-    if (pickupBlob) {
-      const msg2 = await postFonnteMultipart({
-        token,
-        target: groupId,
-        message: `Dokumentasi Penjemputan Ompreng - ${input.sekolah} (${input.tanggal})`,
-        base64Photo: input.fotoPenjemputan,
-        fileName: 'penjemputan.jpg',
-      });
+    const fonnteResponse = await fetch('https://api.fonnte.com/send', {
+      method: 'POST',
+      headers: {
+        Authorization: token,
+      },
+      body: formData,
+      signal: AbortSignal.timeout(25_000),
+    });
 
-      if (!msg2.ok) {
-        return {
-          sent: false,
-          waStatus: `Pesan 1 terkirim, Foto Penjemputan gagal (${msg2.detail.slice(0, 60)})`,
-          detail: msg2.detail,
-        };
-      }
+    const rawText = await fonnteResponse.text();
+    let fonnteResult: any = null;
+    try {
+      fonnteResult = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      fonnteResult = null;
+    }
+
+    const isSuccess = fonnteResponse.ok && fonnteResult?.status === true;
+    if (!isSuccess) {
+      const reason = String(
+        fonnteResult?.reason ||
+          fonnteResult?.message ||
+          fonnteResult?.detail ||
+          (rawText ? rawText.slice(0, 140) : '') ||
+          `HTTP ${fonnteResponse.status}`
+      ).trim();
+
+      return {
+        sent: false,
+        waStatus: `Gagal WA: ${reason.slice(0, 220)}`,
+        waReason: reason,
+        detail: reason,
+      };
     }
 
     return {
       sent: true,
-      waStatus: 'Terkirim ke Grup WA',
-      detail: pickupBlob
-        ? 'Laporan lengkap + 2 foto dokumentasi berhasil dikirim ke Grup WhatsApp.'
-        : 'Laporan lengkap + foto pengiriman berhasil dikirim ke Grup WhatsApp.',
+      waStatus: 'Terkirim ke WA',
+      waReason: null,
+      detail: hasAttachedPhoto
+        ? 'Laporan lengkap + foto kolase berhasil dikirim ke Grup WhatsApp.'
+        : 'Laporan teks berhasil dikirim ke Grup WhatsApp.',
     };
   } catch (err: any) {
-    const errText = err?.name === 'TimeoutError' || err?.name === 'AbortError'
-      ? 'Koneksi ke API Fonnte timeout'
-      : err?.message || 'Gagal menghubungi API Fonnte';
+    const errText =
+      err?.name === 'TimeoutError' || err?.name === 'AbortError'
+        ? 'Koneksi ke API Fonnte timeout'
+        : String(err?.message || 'Gagal menghubungi API Fonnte');
     return {
       sent: false,
-      waStatus: `WA Gagal (${String(errText).slice(0, 80)})`,
+      waStatus: `Gagal WA: ${errText.slice(0, 220)}`,
+      waReason: errText,
       detail: errText,
     };
   }

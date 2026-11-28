@@ -144,20 +144,22 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     ).trim();
     const porsi = Number(body.porsi ?? body.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(body.jam_kirim || body.jamPengiriman || '08:00').trim();
-    const jamJemput = String(body.jam_jemput || body.jamPenjemputan || '12:00').trim();
+    const jamJemput = String(body.jam_jemput || body.jamPenjemputan || '').trim();
     const fotoPengiriman = String(body.foto_pengiriman || body.fotoPengiriman || body.dokPengiriman || '').trim();
     const fotoPenjemputan = String(body.foto_penjemputan || body.fotoPenjemputan || body.dokPenjemputan || '').trim();
+    const fotoKolase = String(body.foto_kolase || body.fotoKolase || '').trim();
     const catatan = String(body.catatan || '').trim();
 
     if (!tanggal || !sekolah || !armada) {
       res.status(400).json({
+        status: 'error',
         success: false,
         message: 'Tanggal, Distributor/Armada, dan Nama Sekolah/Instansi wajib diisi.'
       });
       return;
     }
 
-    // Step 1: Simpan terlebih dahulu ke database MySQL (laporan_distribusi_mysql)
+    // Step 1: Simpan terlebih dahulu ke database MySQL (laporan_distribusi_mysql) & ambil insertId
     let insertedMysqlId: string | null = null;
     if (isMysqlConfigured()) {
       insertedMysqlId = await mysqlLaporanDistribusi.insert({
@@ -178,7 +180,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       insertedMysqlId ||
       `DST-${tanggal.replace(/-/g, '')}-${String(dbStore.distributionReports.length + 1).padStart(3, '0')}`;
 
-    const newReport: DistributionReport & { waStatus?: string } = {
+    const newReport: DistributionReport = {
       id: reportId,
       tanggal,
       driverId: String(body.driverId || 'DRV-GENERAL'),
@@ -193,26 +195,34 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       dokPengiriman: fotoPengiriman,
       dokPenjemputan: fotoPenjemputan,
       catatan,
+      waStatus: 'Memproses WA...',
+      waReason: null,
+      waSent: false,
       status: body.status || 'Selesai',
       createdBy: driverNama || armada || 'Petugas Distribusi',
       createdAt: new Date().toISOString()
     };
 
-    // Step 2: Kirim otomatis 2 foto & rekap ke Grup WhatsApp via Fonnte
+    // Step 2: Kirim 1 foto kolase + caption terformat ke API Fonnte
     const waResult = await sendDistributionReportToFonnte({
       tanggal,
       sekolah,
       porsi,
       armada,
+      driverNama: driverNama || armada,
       jamKirim,
       jamJemput,
       catatan,
+      fotoKolase,
       fotoPengiriman,
       fotoPenjemputan
     });
 
     newReport.waStatus = waResult.waStatus;
+    newReport.waReason = waResult.waReason;
+    newReport.waSent = waResult.sent;
 
+    // Step 3: Update wa_status pada laporan_distribusi_mysql
     if (insertedMysqlId && isMysqlConfigured()) {
       await mysqlLaporanDistribusi.updateWaStatus(insertedMysqlId, waResult.waStatus).catch((err) => {
         console.warn('[MySQL] Gagal memperbarui wa_status:', err?.message || err);
@@ -232,18 +242,25 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       req.ip
     );
 
+    const parsedNumericId = insertedMysqlId && /^\d+$/.test(insertedMysqlId) ? Number(insertedMysqlId) : reportId;
+
     res.status(201).json({
+      status: 'success',
       success: true,
+      id: parsedNumericId,
+      waStatus: waResult.sent,
+      waReason: waResult.waReason,
+      waStatusLabel: waResult.waStatus,
       waSent: waResult.sent,
-      waStatus: waResult.waStatus,
       message: waResult.sent
-        ? `Laporan distribusi ${sekolah} berhasil disimpan ke MySQL & dikirim ke Grup WhatsApp!`
-        : `Laporan distribusi ${sekolah} berhasil disimpan (${waResult.waStatus}).`,
+        ? `Laporan distribusi ${sekolah} berhasil disimpan ke MySQL & foto kolase terkirim ke Grup WhatsApp!`
+        : `Laporan distribusi ${sekolah} tersimpan ke database (${waResult.waStatus}).`,
       data: newReport
     });
   } catch (err: any) {
     console.error('[Distribusi] Gagal menyimpan laporan distribusi:', err);
     res.status(500).json({
+      status: 'error',
       success: false,
       message: err?.message || 'Gagal menyimpan laporan distribusi ke server.'
     });
