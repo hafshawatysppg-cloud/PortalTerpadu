@@ -6,7 +6,7 @@ let tablesInitialized = false;
 let lastMysqlError: string | null = null;
 
 function getMysqlConfig() {
-  const host = (process.env.SQL_HOST || '').trim();
+  const host = (process.env.SQL_HOST || 'localhost').trim() || 'localhost';
   const user = (process.env.SQL_USER || '').trim();
   const password = process.env.SQL_PASSWORD || '';
   const database = (process.env.SQL_DB_NAME || '').trim();
@@ -20,26 +20,27 @@ export function isMysqlConfigured(): boolean {
 }
 
 /**
- * Ensures only safe HTTP/HTTPS (or local root-relative) URLs up to 500 chars are saved in MySQL.
- * Base64 data URIs are strictly rejected so image_url VARCHAR(500) never stores Base64 payloads.
+ * Sanitizes image values stored in MySQL MEDIUMTEXT columns:
+ * allows safe HTTP/HTTPS URLs, root-relative paths, and compressed image Base64 data URIs
+ * while blocking executable schemes (javascript:, vbscript:, data:text/html, etc.).
  */
-export function sanitizeMysqlImageUrl(rawUrl: unknown): string {
+export function sanitizeMysqlImageUrl(rawUrl: unknown, maxLength = 2_000_000): string {
   if (typeof rawUrl !== 'string') return '';
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
 
   const lower = trimmed.toLowerCase();
-  if (
-    lower.startsWith('data:') ||
-    lower.startsWith('javascript:') ||
-    lower.startsWith('vbscript:') ||
-    lower.startsWith('blob:')
-  ) {
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('blob:')) {
     return '';
   }
 
+  if (lower.startsWith('data:')) {
+    const isSafeDataImage = /^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=\s]+$/i.test(trimmed);
+    return isSafeDataImage ? trimmed.slice(0, maxLength) : '';
+  }
+
   if (trimmed.startsWith('/')) {
-    return trimmed.slice(0, 500);
+    return trimmed.slice(0, maxLength);
   }
 
   try {
@@ -47,7 +48,7 @@ export function sanitizeMysqlImageUrl(rawUrl: unknown): string {
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return '';
     }
-    return parsed.toString().slice(0, 500);
+    return parsed.toString().slice(0, maxLength);
   } catch {
     return '';
   }
@@ -59,9 +60,9 @@ export function getMysqlPool(): Pool | null {
   poolInitialized = true;
 
   const { host, user, password, database, port } = getMysqlConfig();
-  if (!host || !user || !database) {
+  if (!user || !database) {
     console.info(
-      '[MySQL] SQL_HOST, SQL_USER, atau SQL_DB_NAME belum diisi; layanan MySQL Hostinger nonaktif (menggunakan store & cloud sync).'
+      '[MySQL] SQL_USER atau SQL_DB_NAME belum diisi; layanan MySQL Hostinger nonaktif (menggunakan fallback store).'
     );
     return null;
   }
@@ -73,6 +74,7 @@ export function getMysqlPool(): Pool | null {
       user,
       password,
       database,
+      connectTimeout: 10_000,
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
@@ -118,7 +120,7 @@ export async function initMysqlTables(): Promise<{
         gizi_porsi_kecil JSON NULL,
         rincian_komponen JSON NULL,
         catatan_gizi TEXT NULL,
-        image_url VARCHAR(500) DEFAULT '',
+        image_url MEDIUMTEXT NULL,
         foto_file_name VARCHAR(255) DEFAULT '',
         foto_file_size_kb INT DEFAULT 0,
         petugas VARCHAR(150) DEFAULT 'Ahli Gizi SPPG',
@@ -136,7 +138,7 @@ export async function initMysqlTables(): Promise<{
         porsi_besar JSON NULL,
         custom_columns JSON NULL,
         is_locked TINYINT(1) DEFAULT 0,
-        image_url VARCHAR(500) DEFAULT '',
+        image_url MEDIUMTEXT NULL,
         petugas VARCHAR(150) DEFAULT 'Ahli Gizi SPPG',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -146,24 +148,18 @@ export async function initMysqlTables(): Promise<{
 
     await activePool.execute(`
       CREATE TABLE IF NOT EXISTS laporan_distribusi_mysql (
-        id VARCHAR(64) PRIMARY KEY,
+        id INT AUTO_INCREMENT PRIMARY KEY,
         tanggal VARCHAR(20) NOT NULL,
-        driver_id VARCHAR(64) DEFAULT '',
-        driver_nama VARCHAR(150) NOT NULL,
-        driver_foto VARCHAR(500) DEFAULT '',
-        driver_kendaraan VARCHAR(150) DEFAULT '',
-        instansi_id VARCHAR(64) DEFAULT '',
-        nama_instansi VARCHAR(255) NOT NULL,
-        jumlah_penerima_manfaat INT DEFAULT 0,
-        jam_pengiriman VARCHAR(20) DEFAULT '',
-        jam_penjemputan VARCHAR(20) DEFAULT '',
-        image_url VARCHAR(500) DEFAULT '',
-        image_url_penjemputan VARCHAR(500) DEFAULT '',
+        armada VARCHAR(255) DEFAULT '',
+        sekolah VARCHAR(255) NOT NULL,
+        porsi INT DEFAULT 0,
+        jam_kirim VARCHAR(20) DEFAULT '',
+        jam_jemput VARCHAR(20) DEFAULT '',
         catatan TEXT NULL,
-        status VARCHAR(50) DEFAULT 'Selesai',
-        created_by VARCHAR(150) DEFAULT '',
+        foto_pengiriman MEDIUMTEXT NULL,
+        foto_penjemputan MEDIUMTEXT NULL,
+        wa_status VARCHAR(100) DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_laporan_distribusi_tanggal (tanggal)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
@@ -181,10 +177,10 @@ export async function initMysqlTables(): Promise<{
         sesi1 JSON NULL,
         sesi2 JSON NULL,
         sesi3 JSON NULL,
-        image_url VARCHAR(500) DEFAULT '',
-        image_url_hewani VARCHAR(500) DEFAULT '',
-        image_url_nabati VARCHAR(500) DEFAULT '',
-        image_url_sayuran VARCHAR(500) DEFAULT '',
+        image_url MEDIUMTEXT NULL,
+        image_url_hewani MEDIUMTEXT NULL,
+        image_url_nabati MEDIUMTEXT NULL,
+        image_url_sayuran MEDIUMTEXT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         UNIQUE KEY uniq_suhu_tanggal_jenis (tanggal, jenis_pengukuran)
@@ -202,7 +198,7 @@ export async function initMysqlTables(): Promise<{
         satuan VARCHAR(50) DEFAULT '',
         jenis_barang VARCHAR(50) DEFAULT 'Bahan Baku',
         kualitas_produk VARCHAR(30) DEFAULT 'Baik',
-        image_url VARCHAR(500) DEFAULT '',
+        image_url MEDIUMTEXT NULL,
         keterangan TEXT NULL,
         petugas VARCHAR(150) DEFAULT 'Petugas Logistik',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -210,6 +206,24 @@ export async function initMysqlTables(): Promise<{
         INDEX idx_barang_datang_tanggal (tanggal)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+
+    // Upgrade existing VARCHAR(500) image columns safely to MEDIUMTEXT on pre-existing DBs
+    const alterStatements = [
+      'ALTER TABLE menu_harian_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
+      'ALTER TABLE siklus_menu_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
+      'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
+      'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_hewani MEDIUMTEXT NULL',
+      'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_nabati MEDIUMTEXT NULL',
+      'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_sayuran MEDIUMTEXT NULL',
+      'ALTER TABLE barang_datang_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
+    ];
+    for (const stmt of alterStatements) {
+      try {
+        await activePool.execute(stmt);
+      } catch {
+        // Ignore if already MEDIUMTEXT or permission restricted
+      }
+    }
 
     tablesInitialized = true;
     lastMysqlError = null;
@@ -495,7 +509,7 @@ export const mysqlLaporanDistribusi = {
     }
     if (filters?.search?.trim()) {
       const like = `%${filters.search.trim()}%`;
-      conditions.push('(nama_instansi LIKE ? OR driver_nama LIKE ? OR catatan LIKE ?)');
+      conditions.push('(sekolah LIKE ? OR armada LIKE ? OR catatan LIKE ?)');
       params.push(like, like, like);
     }
 
@@ -506,87 +520,137 @@ export const mysqlLaporanDistribusi = {
     );
 
     return rows.map((r) => ({
-      id: r.id,
+      id: String(r.id),
       tanggal: r.tanggal,
-      driverId: r.driver_id || '',
-      driverNama: r.driver_nama,
-      driverFoto: r.driver_foto || '',
-      driverKendaraan: r.driver_kendaraan || '',
-      instansiId: r.instansi_id || '',
-      namaInstansi: r.nama_instansi,
-      jumlahPenerimaManfaat: Number(r.jumlah_penerima_manfaat) || 0,
-      jamPengiriman: r.jam_pengiriman || '',
-      jamPenjemputan: r.jam_penjemputan || '',
-      dokPengiriman: r.image_url || '',
-      dokPenjemputan: r.image_url_penjemputan || '',
-      image_url: r.image_url || '',
+      driverId: '',
+      driverNama: r.armada || '',
+      armada: r.armada || '',
+      driverFoto: '',
+      driverKendaraan: r.armada || '',
+      instansiId: '',
+      namaInstansi: r.sekolah || '',
+      sekolah: r.sekolah || '',
+      jumlahPenerimaManfaat: Number(r.porsi) || 0,
+      porsi: Number(r.porsi) || 0,
+      jamPengiriman: r.jam_kirim || '',
+      jamPenjemputan: r.jam_jemput || '',
+      dokPengiriman: r.foto_pengiriman || '',
+      dokPenjemputan: r.foto_penjemputan || '',
+      fotoPengiriman: r.foto_pengiriman || '',
+      fotoPenjemputan: r.foto_penjemputan || '',
       catatan: r.catatan || '',
-      status: r.status || 'Selesai',
-      createdBy: r.created_by || '',
+      waStatus: r.wa_status || '',
+      status: 'Selesai' as const,
+      createdBy: r.armada || 'Petugas Distribusi',
       createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
-      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
     }));
+  },
+
+  async insert(record: Record<string, any>): Promise<string | null> {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+
+    const fotoPengiriman = sanitizeMysqlImageUrl(
+      record.foto_pengiriman ?? record.fotoPengiriman ?? record.dokPengiriman ?? record.image_url
+    );
+    const fotoPenjemputan = sanitizeMysqlImageUrl(
+      record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
+    );
+    const armada = String(record.armada || record.driverKendaraan || record.driverNama || '').trim();
+    const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
+    const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
+    const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
+    const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
+    const waStatus = String(record.wa_status || record.waStatus || '').slice(0, 100);
+
+    const [result] = await activePool.execute<ResultSetHeader>(
+      `INSERT INTO laporan_distribusi_mysql (
+        tanggal, armada, sekolah, porsi, jam_kirim, jam_jemput,
+        catatan, foto_pengiriman, foto_penjemputan, wa_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        String(record.tanggal || ''),
+        armada,
+        sekolah,
+        porsi,
+        jamKirim,
+        jamJemput,
+        String(record.catatan || ''),
+        fotoPengiriman,
+        fotoPenjemputan,
+        waStatus,
+      ]
+    );
+
+    return result.insertId ? String(result.insertId) : null;
+  },
+
+  async updateWaStatus(id: string | number, waStatus: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) return false;
+
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'UPDATE laporan_distribusi_mysql SET wa_status = ? WHERE id = ?',
+      [String(waStatus || '').slice(0, 100), numericId]
+    );
+    return result.affectedRows > 0;
   },
 
   async upsert(record: Record<string, any>): Promise<boolean> {
     const activePool = getMysqlPool();
     if (!activePool) return false;
 
-    const imageUrl = sanitizeMysqlImageUrl(record.image_url ?? record.dokPengiriman);
-    const imageUrlPenjemputan = sanitizeMysqlImageUrl(
-      record.image_url_penjemputan ?? record.dokPenjemputan
+    const numericId = Number(record.id);
+    const fotoPengiriman = sanitizeMysqlImageUrl(
+      record.foto_pengiriman ?? record.fotoPengiriman ?? record.dokPengiriman ?? record.image_url
     );
-    const driverFotoUrl = sanitizeMysqlImageUrl(record.driverFoto);
+    const fotoPenjemputan = sanitizeMysqlImageUrl(
+      record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
+    );
+    const armada = String(record.armada || record.driverKendaraan || record.driverNama || '').trim();
+    const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
+    const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
+    const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
+    const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
+    const waStatus = String(record.wa_status || record.waStatus || '').slice(0, 100);
 
-    await activePool.execute<ResultSetHeader>(
-      `INSERT INTO laporan_distribusi_mysql (
-        id, tanggal, driver_id, driver_nama, driver_foto, driver_kendaraan,
-        instansi_id, nama_instansi, jumlah_penerima_manfaat, jam_pengiriman,
-        jam_penjemputan, image_url, image_url_penjemputan, catatan, status, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        tanggal = VALUES(tanggal),
-        driver_id = VALUES(driver_id),
-        driver_nama = VALUES(driver_nama),
-        driver_foto = VALUES(driver_foto),
-        driver_kendaraan = VALUES(driver_kendaraan),
-        instansi_id = VALUES(instansi_id),
-        nama_instansi = VALUES(nama_instansi),
-        jumlah_penerima_manfaat = VALUES(jumlah_penerima_manfaat),
-        jam_pengiriman = VALUES(jam_pengiriman),
-        jam_penjemputan = VALUES(jam_penjemputan),
-        image_url = VALUES(image_url),
-        image_url_penjemputan = VALUES(image_url_penjemputan),
-        catatan = VALUES(catatan),
-        status = VALUES(status)`,
-      [
-        String(record.id),
-        String(record.tanggal),
-        String(record.driverId || ''),
-        String(record.driverNama || ''),
-        driverFotoUrl,
-        String(record.driverKendaraan || ''),
-        String(record.instansiId || ''),
-        String(record.namaInstansi || ''),
-        Number(record.jumlahPenerimaManfaat) || 0,
-        String(record.jamPengiriman || ''),
-        String(record.jamPenjemputan || ''),
-        imageUrl,
-        imageUrlPenjemputan,
-        String(record.catatan || ''),
-        String(record.status || 'Selesai'),
-        String(record.createdBy || record.driverNama || 'Petugas Distribusi'),
-      ]
-    );
-    return true;
+    if (Number.isInteger(numericId) && numericId > 0) {
+      await activePool.execute<ResultSetHeader>(
+        `UPDATE laporan_distribusi_mysql
+         SET tanggal = ?, armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
+             catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?, wa_status = ?
+         WHERE id = ?`,
+        [
+          String(record.tanggal || ''),
+          armada,
+          sekolah,
+          porsi,
+          jamKirim,
+          jamJemput,
+          String(record.catatan || ''),
+          fotoPengiriman,
+          fotoPenjemputan,
+          waStatus,
+          numericId,
+        ]
+      );
+      return true;
+    }
+
+    const insertedId = await mysqlLaporanDistribusi.insert(record);
+    return Boolean(insertedId);
   },
 
   async delete(id: string): Promise<boolean> {
     const activePool = getMysqlPool();
     if (!activePool) return false;
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) return false;
     const [result] = await activePool.execute<ResultSetHeader>(
       'DELETE FROM laporan_distribusi_mysql WHERE id = ?',
-      [id]
+      [numericId]
     );
     return result.affectedRows > 0;
   },

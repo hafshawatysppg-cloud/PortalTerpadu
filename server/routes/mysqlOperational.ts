@@ -230,26 +230,40 @@ router.get('/laporan-distribusi', async (req: Request, res: Response) => {
 router.post('/laporan-distribusi', requireAuth, async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
-    if (!body.tanggal || !body.namaInstansi) {
-      res.status(400).json({ success: false, message: 'Tanggal dan Nama Instansi wajib diisi' });
+    const sekolah = String(body.sekolah || body.namaInstansi || '').trim();
+    if (!body.tanggal || !sekolah) {
+      res.status(400).json({ success: false, message: 'Tanggal dan Nama Sekolah/Instansi wajib diisi' });
       return;
     }
 
-    const imageUrl = sanitizeMysqlImageUrl(body.image_url ?? body.dokPengiriman);
-    const imageUrlPenjemputan = sanitizeMysqlImageUrl(body.image_url_penjemputan ?? body.dokPenjemputan);
-    const id = String(body.id || `DST-${String(body.tanggal).replace(/-/g, '')}-${Date.now().toString().slice(-4)}`);
+    const fotoPengiriman = sanitizeMysqlImageUrl(
+      body.foto_pengiriman ?? body.fotoPengiriman ?? body.dokPengiriman ?? body.image_url
+    );
+    const fotoPenjemputan = sanitizeMysqlImageUrl(
+      body.foto_penjemputan ?? body.fotoPenjemputan ?? body.dokPenjemputan ?? body.image_url_penjemputan
+    );
+
+    let insertedId: string | null = null;
+    if (isMysqlConfigured()) {
+      insertedId = await mysqlLaporanDistribusi.insert({
+        ...body,
+        sekolah,
+        foto_pengiriman: fotoPengiriman,
+        foto_penjemputan: fotoPenjemputan,
+      });
+    }
+
+    const id = insertedId || String(body.id || `DST-${String(body.tanggal).replace(/-/g, '')}-${Date.now().toString().slice(-4)}`);
     const record = {
       ...body,
       id,
-      dokPengiriman: imageUrl,
-      dokPenjemputan: imageUrlPenjemputan,
-      image_url: imageUrl,
-      image_url_penjemputan: imageUrlPenjemputan,
+      namaInstansi: sekolah,
+      sekolah,
+      dokPengiriman: fotoPengiriman,
+      dokPenjemputan: fotoPenjemputan,
+      fotoPengiriman,
+      fotoPenjemputan,
     };
-
-    if (isMysqlConfigured()) {
-      await mysqlLaporanDistribusi.upsert(record);
-    }
 
     const idx = dbStore.distributionReports.findIndex((r) => r.id === id);
     if (idx >= 0) {

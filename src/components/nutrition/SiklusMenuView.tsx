@@ -41,10 +41,8 @@ import { generateUniqueDocId } from '../../lib/firestoreHelper';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageToJpeg,
-  isGasUploadConfigured,
   isSafeImageSrc,
-  uploadImageToGoogleDrive
-} from '../../utils/driveUpload';
+} from '../../utils/imageCompression';
 
 export interface SiklusIngredientRow {
   id: string;
@@ -241,14 +239,11 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   const [localPorsiBesar, setLocalPorsiBesar] = useState<SiklusIngredientRow[]>([]);
   const [customColumns, setCustomColumns] = useState<{ id: string; label: string; unit: string }[]>([]);
   const [siklusImageUrl, setSiklusImageUrl] = useState<string>('');
-  const [pendingSiklusFile, setPendingSiklusFile] = useState<File | null>(null);
   const [isSavingCycle, setIsSavingCycle] = useState<boolean>(false);
-  const [submitStage, setSubmitStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
   const siklusFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Update local editable arrays and lock status when currentCycleData changes
   useEffect(() => {
-    setPendingSiklusFile(null);
     if (siklusFileInputRef.current) {
       siklusFileInputRef.current.value = '';
     }
@@ -494,16 +489,15 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
       return;
     }
     try {
-      const compressed = await compressImageToJpeg(file, 1024, 0.8);
-      setPendingSiklusFile(file);
+      const compressed = await compressImageToJpeg(file, 800, 0.7);
       setSiklusImageUrl(compressed.dataUrl);
-      triggerToast(`Foto Siklus Menu (${compressed.sizeKb} KB) siap diunggah saat Simpan & Kunci.`);
+      triggerToast(`Foto Siklus Menu (${compressed.sizeKb} KB) siap disimpan saat Simpan & Kunci.`);
     } catch {
       triggerToast('Gagal memuat gambar dokumentasi Siklus Menu.', 'error');
     }
   };
 
-  // Save current cycle data, upload photo if new, and LOCK IT in Firestore + MySQL
+  // Save current cycle data and LOCK IT in Firestore + MySQL
   const handleSaveAndLockCycle = async () => {
     if (!currentMasterMenu) {
       triggerToast('Gagal menyimpan: Master Menu untuk tanggal ini belum ada.', 'error');
@@ -512,19 +506,8 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
 
     setIsSavingCycle(true);
     try {
-      let finalImageUrl = siklusImageUrl;
+      const finalImageUrl = siklusImageUrl;
 
-      if (pendingSiklusFile && isGasUploadConfigured()) {
-        setSubmitStage('uploading');
-        const driveResult = await uploadImageToGoogleDrive(pendingSiklusFile, {
-          category: 'Siklus Menu',
-          tanggal: selectedDate,
-          fileName: pendingSiklusFile.name || `siklus_menu_${selectedDate}`
-        });
-        finalImageUrl = driveResult.imageUrl;
-      }
-
-      setSubmitStage('saving');
       const payload: SiklusMenuData = {
         id: savedCycles[selectedDate]?.id,
         tanggal: selectedDate,
@@ -555,7 +538,6 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
         [selectedDate]: savedDoc
       }));
       setSiklusImageUrl(finalImageUrl);
-      setPendingSiklusFile(null);
       setIsLocked(true);
       triggerToast(`Kandungan Gizi tanggal ${formatDateIndo(selectedDate)} berhasil disimpan & dikunci!`);
     } catch (err: any) {
@@ -563,7 +545,6 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
       triggerToast(err?.message || 'Gagal menyimpan Siklus Menu', 'error');
     } finally {
       setIsSavingCycle(false);
-      setSubmitStage('idle');
     }
   };
 
@@ -1239,11 +1220,9 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 >
                   {isSavingCycle ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   <span>
-                    {submitStage === 'uploading'
-                      ? 'Mengunggah foto ke Google Drive...'
-                      : submitStage === 'saving' || isSavingCycle
-                        ? 'Menyimpan data ke database...'
-                        : 'Simpan & Kunci'}
+                    {isSavingCycle
+                      ? 'Menyimpan data ke database...'
+                      : 'Simpan & Kunci'}
                   </span>
                 </button>
               )
@@ -1358,7 +1337,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
           </div>
         </div>
 
-        {/* Dokumentasi Foto Siklus Menu (Opsional, Auto-Upload Google Drive) */}
+        {/* Dokumentasi Foto Siklus Menu (Opsional) */}
         {currentMasterMenu && (
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
             <div className="flex items-center gap-3">
@@ -1383,7 +1362,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                       <span>Foto Dokumentasi Siklus Menu</span>
                     </div>
                     <div className="text-[10px] text-slate-500">
-                      {pendingSiklusFile ? 'Siap diunggah ke folder "Siklus Menu" saat Simpan & Kunci' : 'Tersimpan pada jadwal ini'}
+                      Tersimpan pada jadwal ini
                     </div>
                   </div>
                 </div>
@@ -1410,7 +1389,6 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                     type="button"
                     onClick={() => {
                       setSiklusImageUrl('');
-                      setPendingSiklusFile(null);
                       if (siklusFileInputRef.current) siklusFileInputRef.current.value = '';
                     }}
                     className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs cursor-pointer"

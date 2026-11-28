@@ -40,11 +40,8 @@ import {
   compressImageToJpeg,
   compressImageUrlToJpeg,
   isSafeImageSrc,
-  isValidDriveOrHttpUrl,
-  postToGasWebApp,
-  validateGasUploadUrl,
   type CompressedImageData,
-} from '../../utils/driveUpload';
+} from '../../utils/imageCompression';
 
 function createLocalSamplePhoto(
   type: 'pengiriman' | 'penjemputan',
@@ -106,7 +103,7 @@ function createLocalSamplePhoto(
   ctx.font = 'bold 18px sans-serif';
   ctx.fillText(isDelivery ? 'STATUS: SERAH TERIMA' : 'STATUS: TARIK OMPRENG', 102, 376);
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
   const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
   const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
 
@@ -118,27 +115,28 @@ function createLocalSamplePhoto(
   };
 }
 
-function isDriveHostedUrl(url: string): boolean {
-  const lower = url.toLowerCase();
-  return (
-    lower.includes('drive.google.com') ||
-    lower.includes('googleusercontent.com')
-  );
-}
-
 async function prepareCompressedDistributionPhoto(
   file: File | null,
   currentSrc: string
 ): Promise<CompressedImageData | null> {
   if (file) {
-    return compressImageToJpeg(file, 800, 0.75);
+    return compressImageToJpeg(file, 800, 0.7);
   }
   const trimmed = String(currentSrc || '').trim();
   if (!trimmed) return null;
-  if (isValidDriveOrHttpUrl(trimmed) && isDriveHostedUrl(trimmed)) {
-    return null;
+  if (trimmed.startsWith('data:image/jpeg;base64,')) {
+    const base64 = trimmed.split(',')[1] || '';
+    const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
+    if (sizeKb <= 100) {
+      return {
+        dataUrl: trimmed,
+        base64,
+        mimeType: 'image/jpeg',
+        sizeKb,
+      };
+    }
   }
-  return compressImageUrlToJpeg(trimmed, 800, 0.75);
+  return compressImageUrlToJpeg(trimmed, 800, 0.7);
 }
 
 interface LaporanDistribusiViewProps {
@@ -209,7 +207,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   const [dailyBeneficiaries, setDailyBeneficiaries] = useState<DailyBeneficiaryRecord[]>([]);
   const [isSyncedFromDaily, setIsSyncedFromDaily] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [submitStage, setSubmitStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
   const [dokPengirimanFile, setDokPengirimanFile] = useState<File | null>(null);
   const [dokPenjemputanFile, setDokPenjemputanFile] = useState<File | null>(null);
   const [waSubmitStatus, setWaSubmitStatus] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
@@ -400,7 +397,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Image File Upload Helper (compress client-side max 800px JPEG 0.75 & stage File for Google Drive upload on submit)
+  // Image File Upload Helper (kompres langsung di browser max 800px JPEG 0.7 agar < 100KB)
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, field: 'dokPengiriman' | 'dokPenjemputan') => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -417,15 +414,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
 
     try {
-      const compressed = await compressImageToJpeg(file, 800, 0.75);
+      const compressed = await compressImageToJpeg(file, 800, 0.7);
       setFormData(prev => ({ ...prev, [field]: compressed.dataUrl }));
-      showToast(`Foto dokumentasi dikompres (${compressed.sizeKb} KB) & siap diunggah.`, 'info');
+      showToast(`Foto dokumentasi dikompres (${compressed.sizeKb} KB) & siap disimpan.`, 'info');
     } catch (err: any) {
       showToast(err?.message || 'Gagal memproses kompresi foto dokumentasi.', 'error');
     }
   };
 
-  // Submit Form Distribusi (Alur Berurutan: Tahap 1 Drive + WA Fonnte -> Tahap 2 Database)
+  // Submit Form Distribusi langsung ke POST /api/laporan-distribusi (MySQL + Fonnte WhatsApp)
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setWaSubmitStatus(null);
@@ -447,138 +444,54 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     const driverNama = selectedDriver ? selectedDriver.nama : 'Driver Unassigned';
     const driverFoto = selectedDriver ? selectedDriver.foto : '';
     const driverKendaraan = selectedDriver ? `${selectedDriver.kendaraan} (${selectedDriver.platNomor})` : 'Armada Box';
+    const armada = `${driverNama} (${driverKendaraan})`;
 
     setIsSubmitting(true);
-    setSubmitStage('uploading');
-
-    let finalDokPengiriman = formData.dokPengiriman;
-    let finalDokPenjemputan = formData.dokPenjemputan;
-    let gasNotice: { type: 'success' | 'warning' | 'error'; text: string } | null = null;
 
     try {
-      // TAHAP 1: Kompres wajib kedua foto (max 800px, JPEG 0.75) + unggah ke Google Drive & kirim WA Fonnte
+      // Kompres wajib kedua foto (max 800px, JPEG 0.7) sebelum dikirim ke backend MySQL & Fonnte WA
       const [compressedPengiriman, compressedPenjemputan] = await Promise.all([
         prepareCompressedDistributionPhoto(dokPengirimanFile, formData.dokPengiriman),
         prepareCompressedDistributionPhoto(dokPenjemputanFile, formData.dokPenjemputan),
       ]);
 
-      if (compressedPengiriman) {
-        finalDokPengiriman = compressedPengiriman.dataUrl;
-      }
-      if (compressedPenjemputan) {
-        finalDokPenjemputan = compressedPenjemputan.dataUrl;
-      }
+      const finalDokPengiriman = compressedPengiriman?.dataUrl || formData.dokPengiriman || '';
+      const finalDokPenjemputan = compressedPenjemputan?.dataUrl || formData.dokPenjemputan || '';
 
-      const keteranganWa = formData.catatan?.trim()
-        ? `${formData.catatan.trim()} | Driver: ${driverNama} (${driverKendaraan}) | Antar: ${formData.jamPengiriman} | Jemput: ${formData.jamPenjemputan}`
-        : `Driver: ${driverNama} (${driverKendaraan}) | Antar: ${formData.jamPengiriman} | Jemput: ${formData.jamPenjemputan}`;
-
-      const gasValidation = validateGasUploadUrl();
-      if (!gasValidation.valid) {
-        gasNotice = {
-          type: 'warning',
-          text: `${gasValidation.reason} Data laporan tetap disimpan ke database tanpa unggah Google Drive & kirim WA.`,
-        };
-      } else {
-        const slugInstansi = formData.namaInstansi
-          .replace(/[^a-zA-Z0-9]+/g, '_')
-          .replace(/^_+|_+$/g, '')
-          .slice(0, 40) || 'sasaran';
-
-        try {
-          const gasPayload = {
-            action: 'uploadDistribusiAndSendWa',
-            category: 'Laporan Distribusi',
-            tanggal: formData.tanggal,
-            tujuan: formData.namaInstansi,
-            namaInstansi: formData.namaInstansi,
-            porsi: formData.jumlahPenerimaManfaat,
-            jumlahPenerimaManfaat: formData.jumlahPenerimaManfaat,
-            driverNama,
-            driverKendaraan,
-            jamPengiriman: formData.jamPengiriman,
-            jamPenjemputan: formData.jamPenjemputan,
-            keterangan: keteranganWa,
-            fileName: compressedPengiriman
-              ? `${formData.tanggal}_pengiriman_${slugInstansi}.jpg`
-              : compressedPenjemputan
-                ? `${formData.tanggal}_penjemputan_${slugInstansi}.jpg`
-                : '',
-            mimeType: 'image/jpeg',
-            imageBase64: compressedPengiriman?.base64 || compressedPenjemputan?.base64 || '',
-            fotoPengirimanBase64: compressedPengiriman?.base64 || '',
-            fotoPengirimanMimeType: 'image/jpeg',
-            fotoPengirimanFileName: compressedPengiriman
-              ? `${formData.tanggal}_pengiriman_${slugInstansi}.jpg`
-              : '',
-            fotoPenjemputanBase64: compressedPenjemputan?.base64 || '',
-            fotoPenjemputanMimeType: 'image/jpeg',
-            fotoPenjemputanFileName: compressedPenjemputan
-              ? `${formData.tanggal}_penjemputan_${slugInstansi}.jpg`
-              : '',
-          };
-
-          const gasResult = await postToGasWebApp<any>(gasPayload, 45_000);
-
-          const returnedPengirimanUrl =
-            gasResult?.imageUrlPengiriman ||
-            gasResult?.dokPengirimanUrl ||
-            (compressedPengiriman ? gasResult?.imageUrl : '');
-          const returnedPenjemputanUrl =
-            gasResult?.imageUrlPenjemputan ||
-            gasResult?.dokPenjemputanUrl ||
-            gasResult?.imageUrl2 ||
-            (!compressedPengiriman && compressedPenjemputan ? gasResult?.imageUrl : '');
-
-          if (isValidDriveOrHttpUrl(returnedPengirimanUrl)) {
-            finalDokPengiriman = String(returnedPengirimanUrl).trim();
-          }
-          if (isValidDriveOrHttpUrl(returnedPenjemputanUrl)) {
-            finalDokPenjemputan = String(returnedPenjemputanUrl).trim();
-          }
-
-          gasNotice = {
-            type: 'success',
-            text: `2 foto & laporan ${formData.namaInstansi} berhasil diunggah ke Google Drive serta dikirim ke grup WhatsApp!`,
-          };
-        } catch (gasErr: any) {
-          console.warn('Google Apps Script upload/WA warning:', gasErr);
-          gasNotice = {
-            type: 'warning',
-            text: `${gasErr?.message || 'Gagal mengunggah ke Google Drive / WhatsApp.'} Data laporan tetap dilanjutkan ke penyimpanan database.`,
-          };
-        }
-      }
-
-      // TAHAP 2: Simpan laporan ke database backend (Express + MySQL/Cloud Sync)
-      setSubmitStage('saving');
-      const dbPayload = {
-        ...formData,
-        dokPengiriman: finalDokPengiriman,
-        dokPenjemputan: finalDokPenjemputan,
-        image_url: isValidDriveOrHttpUrl(finalDokPengiriman)
-          ? finalDokPengiriman
-          : isValidDriveOrHttpUrl(finalDokPenjemputan)
-            ? finalDokPenjemputan
-            : '',
-        image_url_penjemputan: isValidDriveOrHttpUrl(finalDokPenjemputan)
-          ? finalDokPenjemputan
-          : '',
+      const payload = {
+        tanggal: formData.tanggal,
+        driverId: formData.driverId,
         driverNama,
         driverFoto,
         driverKendaraan,
+        armada,
+        instansiId: formData.instansiId,
+        namaInstansi: formData.namaInstansi,
+        sekolah: formData.namaInstansi,
+        jumlahPenerimaManfaat: formData.jumlahPenerimaManfaat,
+        porsi: formData.jumlahPenerimaManfaat,
+        jamPengiriman: formData.jamPengiriman,
+        jam_kirim: formData.jamPengiriman,
+        jamPenjemputan: formData.jamPenjemputan,
+        jam_jemput: formData.jamPenjemputan,
+        dokPengiriman: finalDokPengiriman,
+        foto_pengiriman: finalDokPengiriman,
+        dokPenjemputan: finalDokPenjemputan,
+        foto_penjemputan: finalDokPenjemputan,
+        catatan: formData.catatan,
+        status: formData.status,
       };
 
-      const res = await fetch('/api/v1/distribusi/reports', {
+      const res = await fetch('/api/laporan-distribusi', {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(dbPayload),
+        body: JSON.stringify(payload),
       });
 
-      const rawDbText = await res.text();
+      const rawText = await res.text();
       let json: any = null;
       try {
-        json = rawDbText ? JSON.parse(rawDbText) : null;
+        json = rawText ? JSON.parse(rawText) : null;
       } catch {
         json = null;
       }
@@ -586,54 +499,43 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       if (res.ok && json?.success && json?.data) {
         setReports(prev => [json.data, ...prev]);
 
-        if (gasNotice?.type === 'success') {
-          setWaSubmitStatus(gasNotice);
-          showToast(`Laporan distribusi ${formData.namaInstansi} tersimpan & terkirim ke WhatsApp!`, 'success');
-          setFormData({
-            tanggal: todayStr,
-            driverId: drivers[0]?.id || '',
-            instansiId: '',
-            namaInstansi: '',
-            jumlahPenerimaManfaat: 0,
-            jamPengiriman: '07:30',
-            jamPenjemputan: '11:30',
-            dokPengiriman: '',
-            dokPenjemputan: '',
-            catatan: '',
-            status: 'Selesai',
-          });
-          setDokPengirimanFile(null);
-          setDokPenjemputanFile(null);
-          setSelectedLocationDetail('');
+        const isWaSent = json.waSent !== false;
+        const noticeText =
+          json.message ||
+          (isWaSent
+            ? `Laporan distribusi ${formData.namaInstansi} tersimpan ke MySQL & terkirim ke Grup WhatsApp!`
+            : `Laporan distribusi ${formData.namaInstansi} berhasil disimpan ke database.`);
+
+        setWaSubmitStatus({
+          type: isWaSent ? 'success' : 'warning',
+          text: noticeText,
+        });
+        showToast(noticeText, isWaSent ? 'success' : 'info');
+
+        setFormData({
+          tanggal: todayStr,
+          driverId: drivers[0]?.id || '',
+          instansiId: '',
+          namaInstansi: '',
+          jumlahPenerimaManfaat: 0,
+          jamPengiriman: '07:30',
+          jamPenjemputan: '11:30',
+          dokPengiriman: '',
+          dokPenjemputan: '',
+          catatan: '',
+          status: 'Selesai',
+        });
+        setDokPengirimanFile(null);
+        setDokPenjemputanFile(null);
+        setSelectedLocationDetail('');
+
+        if (isWaSent) {
           setTimeout(() => {
             handleTabChange('data');
           }, 1200);
-        } else {
-          const combinedNotice = gasNotice || {
-            type: 'success' as const,
-            text: `Laporan distribusi ${formData.namaInstansi} berhasil disimpan ke database.`,
-          };
-          setWaSubmitStatus(combinedNotice);
-          showToast(`Laporan distribusi ${formData.namaInstansi} berhasil disimpan ke database.`, 'success');
-          setFormData({
-            tanggal: todayStr,
-            driverId: drivers[0]?.id || '',
-            instansiId: '',
-            namaInstansi: '',
-            jumlahPenerimaManfaat: 0,
-            jamPengiriman: '07:30',
-            jamPenjemputan: '11:30',
-            dokPengiriman: '',
-            dokPenjemputan: '',
-            catatan: '',
-            status: 'Selesai',
-          });
-          setDokPengirimanFile(null);
-          setDokPenjemputanFile(null);
-          setSelectedLocationDetail('');
         }
       } else {
-        const failMsg = json?.message || `Gagal menyimpan laporan ke database (HTTP ${res.status}).`;
+        const failMsg = json?.message || `Gagal menyimpan laporan ke server (HTTP ${res.status}).`;
         setWaSubmitStatus({ type: 'error', text: failMsg });
         showToast(failMsg, 'error');
       }
@@ -647,7 +549,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       showToast(friendlyMsg, 'error');
     } finally {
       setIsSubmitting(false);
-      setSubmitStage('idle');
     }
   };
 
@@ -816,7 +717,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Sample Presets for Documentation Photos (local CORS-safe Canvas JPEG max 800px, quality 0.75)
+  // Sample Presets for Documentation Photos (local CORS-safe Canvas JPEG max 800px, quality 0.7)
   const setSamplePhoto = (field: 'dokPengiriman' | 'dokPenjemputan', type: 'pengiriman' | 'penjemputan') => {
     try {
       const sample = createLocalSamplePhoto(type, formData.namaInstansi, formData.tanggal);
@@ -1229,18 +1130,14 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               />
             </div>
 
-            {/* Banner Indikator Progres Berurutan & Status Pengiriman */}
+            {/* Banner Indikator Proses & Status Pengiriman */}
             {isSubmitting && (
               <div className="flex items-start gap-2.5 p-3.5 rounded-xl border bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-xs font-medium">
                 <RefreshCw className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 animate-spin" />
                 <div>
-                  <p className="font-bold">
-                    {submitStage === 'uploading'
-                      ? 'Tahap 1/2: Mengompres & mengunggah 2 foto ke Google Drive + kirim WA Fonnte...'
-                      : 'Tahap 2/2: Menyimpan data laporan ke database...'}
-                  </p>
+                  <p className="font-bold">Menyimpan ke MySQL &amp; mengirim ke Grup WA...</p>
                   <p className="text-[11px] opacity-80 mt-0.5">
-                    Mohon tunggu hingga proses berurutan selesai agar data dan dokumentasi tersimpan lengkap.
+                    Mohon tunggu, kedua foto dokumentasi sedang disimpan ke database dan dikirim ke Grup WhatsApp.
                   </p>
                 </div>
               </div>
@@ -1281,9 +1178,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-5 h-5 animate-spin" />
-                    {submitStage === 'uploading'
-                      ? 'Mengompres & mengunggah 2 foto ke Google Drive + kirim WA Fonnte...'
-                      : 'Menyimpan data laporan ke database...'}
+                    <span>Menyimpan ke MySQL &amp; mengirim ke Grup WA...</span>
                   </>
                 ) : (
                   <>

@@ -29,10 +29,8 @@ import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageToJpeg,
-  isGasUploadConfigured,
   isSafeImageSrc,
-  uploadImageToGoogleDrive
-} from '../../utils/driveUpload';
+} from '../../utils/imageCompression';
 import {
   getSiklusMenuForDate,
   getAllAvailableSiklusDates,
@@ -159,7 +157,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
   // Upload Foto Menu State (Bottom section)
   const [fotoMenuUrl, setFotoMenuUrl] = useState<string>('');
-  const [pendingFotoFile, setPendingFotoFile] = useState<File | null>(null);
   const [fotoFileName, setFotoFileName] = useState<string>('');
   const [fotoFileSizeKb, setFotoFileSizeKb] = useState<number>(0);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
@@ -169,7 +166,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   const [records, setRecords] = useState<MenuHarianRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [submitStage, setSubmitStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
   // Filter & Preview Modal State
@@ -294,7 +290,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
       if (!editingId) {
         setFotoMenuUrl('');
-        setPendingFotoFile(null);
         setFotoFileName('');
         setFotoFileSizeKb(0);
         if (fileInputRef.current) {
@@ -365,7 +360,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     showToast('Nilai gizi Porsi Kecil otomatis diestimasi (70% dari Porsi Besar). Silakan sesuaikan bila perlu.', 'info');
   };
 
-  // Compress image preview client-side (max width 1024px, JPEG 0.8) and keep File for Drive upload on submit
+  // Compress image client-side (max 800px, JPEG 0.7 -> <100KB)
   const processAndCompressImage = async (file: File) => {
     if (!file.type.startsWith('image/')) {
       showToast('Format file harus berupa gambar (JPG, JPEG, PNG, WEBP).', 'error');
@@ -374,12 +369,11 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
     setIsCompressingPhoto(true);
     try {
-      const compressed = await compressImageToJpeg(file, 1024, 0.8);
-      setPendingFotoFile(file);
+      const compressed = await compressImageToJpeg(file, 800, 0.7);
       setFotoMenuUrl(compressed.dataUrl);
       setFotoFileName(file.name);
       setFotoFileSizeKb(compressed.sizeKb);
-      showToast(`Foto menu "${file.name}" (${compressed.sizeKb} KB) siap diunggah.`, 'info');
+      showToast(`Foto menu "${file.name}" (${compressed.sizeKb} KB) siap disimpan.`, 'info');
     } catch {
       showToast('Gagal memuat atau mengompresi file gambar.', 'error');
     } finally {
@@ -407,7 +401,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     setEditingId(null);
     setTanggalOperasional(todayStr);
     setFotoMenuUrl('');
-    setPendingFotoFile(null);
     setFotoFileName('');
     setFotoFileSizeKb(0);
     if (fileInputRef.current) {
@@ -446,7 +439,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     setSayurKomponen(rec.rincianKomponen?.sayur || '');
     setBuahSusuKomponen(rec.rincianKomponen?.buahSusu || '');
     setFotoMenuUrl(rec.fotoMenuUrl || '');
-    setPendingFotoFile(null);
     setFotoFileName(rec.fotoFileName || '');
     setFotoFileSizeKb(rec.fotoFileSizeKb || 0);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -485,21 +477,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      let finalFotoMenuUrl = fotoMenuUrl;
+      const finalFotoMenuUrl = fotoMenuUrl;
 
-      // Stage 1: Upload photo to Google Drive only if user chose a new File
-      if (pendingFotoFile && isGasUploadConfigured()) {
-        setSubmitStage('uploading');
-        const driveResult = await uploadImageToGoogleDrive(pendingFotoFile, {
-          category: 'Menu Harian',
-          tanggal: tanggalOperasional,
-          fileName: pendingFotoFile.name || namaMenu.trim()
-        });
-        finalFotoMenuUrl = driveResult.imageUrl;
-      }
-
-      // Stage 2: Save record to backend API & MySQL
-      setSubmitStage('saving');
       const payload = {
         tanggalOperasional,
         namaMenu: namaMenu.trim(),
@@ -557,7 +536,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
       showToast(err?.message || 'Terjadi kesalahan saat mengunggah foto atau menyimpan data.', 'error');
     } finally {
       setIsSubmitting(false);
-      setSubmitStage('idle');
     }
   };
 
@@ -1358,7 +1336,6 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                       type="button"
                       onClick={() => {
                         setFotoMenuUrl('');
-                        setPendingFotoFile(null);
                         setFotoFileName('');
                         setFotoFileSizeKb(0);
                         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1394,13 +1371,11 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
             >
               {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               <span>
-                {submitStage === 'uploading'
-                  ? 'Mengunggah foto ke Google Drive...'
-                  : submitStage === 'saving' || isSubmitting
-                    ? 'Menyimpan data ke database...'
-                    : editingId
-                      ? 'Simpan Perubahan'
-                      : 'Simpan Menu Harian'}
+                {isSubmitting
+                  ? 'Menyimpan data ke database...'
+                  : editingId
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Menu Harian'}
               </span>
             </button>
           </div>

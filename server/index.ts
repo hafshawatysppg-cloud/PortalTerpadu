@@ -24,7 +24,7 @@ import nutritionPlansRoutes from './routes/nutritionPlans';
 import barangDatangRoutes from './routes/barangDatang';
 import menuHarianRoutes from './routes/menuHarian';
 import documentTemplateRoutes from './routes/documentTemplate';
-import distribusiRoutes from './routes/distribusi';
+import distribusiRoutes, { laporanDistribusiRouter } from './routes/distribusi';
 import foodWasteRoutes from './routes/foodWaste';
 import petugasRoutes from './routes/petugas';
 import mysqlOperationalRoutes from './routes/mysqlOperational';
@@ -97,9 +97,9 @@ async function startServer() {
 
   // Middleware
   app.use(cors());
-  app.use(express.json({ limit: '100mb' }));
-  app.use(express.text({ type: 'text/plain', limit: '50mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '100mb' }));
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.text({ type: 'text/plain', limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   // API Health Check
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -281,6 +281,7 @@ async function startServer() {
   app.use('/api/v1/menu-harian', menuHarianRoutes);
   app.use('/api/v1/document-template', documentTemplateRoutes);
   app.use('/api/v1/distribusi', distribusiRoutes);
+  app.use('/api/laporan-distribusi', laporanDistribusiRouter);
   app.use('/api/v1/food-waste', foodWasteRoutes);
   app.use('/api/food-waste', foodWasteRoutes);
   app.use('/api/v1/petugas', petugasRoutes);

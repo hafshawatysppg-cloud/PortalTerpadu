@@ -39,10 +39,8 @@ import { DAFTAR_SATUAN_BARANG } from '../../constants/satuanBarang';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageToJpeg,
-  isGasUploadConfigured,
   isSafeImageSrc,
-  uploadImageToGoogleDrive,
-} from '../../utils/driveUpload';
+} from '../../utils/imageCompression';
 
 interface BarangDatangViewProps {
   currentPath?: string;
@@ -222,8 +220,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   const [keterangan, setKeterangan] = useState<string>('');
   const [petugas, setPetugas] = useState<string>(user?.nama || user?.username || 'Petugas Logistik');
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [submitStage, setSubmitStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
-  const [pendingFotoFile, setPendingFotoFile] = useState<File | null>(null);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
 
   // Filters State for 'data' tab
@@ -252,8 +248,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   const [editKeterangan, setEditKeterangan] = useState<string>('');
   const [editPetugas, setEditPetugas] = useState<string>('');
   const [editSubmitting, setEditSubmitting] = useState<boolean>(false);
-  const [editSubmitStage, setEditSubmitStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
-  const [pendingEditFotoFile, setPendingEditFotoFile] = useState<File | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const editCameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -310,7 +304,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
     }
   }, [errorToast]);
 
-  // Handle Foto Upload (kompresi client-side & simpan File untuk Google Drive saat submit)
+  // Handle Foto Upload (kompresi client-side max 800px JPEG 0.7)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -322,11 +316,10 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
     }
 
     setIsCompressingPhoto(true);
-    setPendingFotoFile(file);
     try {
-      const compressed = await compressImageToJpeg(file, 1024, 0.8);
+      const compressed = await compressImageToJpeg(file, 800, 0.7);
       setDokumentasiUrl(compressed.dataUrl);
-      setSuccessToast(`Foto dokumentasi siap diunggah (${compressed.sizeKb} KB)!`);
+      setSuccessToast(`Foto dokumentasi dikompres (${compressed.sizeKb} KB) & siap disimpan!`);
     } catch {
       try {
         const compressed = await compressImage(file);
@@ -336,7 +329,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       } catch (err) {
         console.error('Error membaca foto:', err);
         setErrorToast('Gagal membaca file gambar');
-        setPendingFotoFile(null);
       }
     } finally {
       setIsCompressingPhoto(false);
@@ -371,19 +363,8 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
     setSubmitting(true);
     try {
-      let finalDokumentasiUrl = dokumentasiUrl;
+      const finalDokumentasiUrl = dokumentasiUrl;
 
-      if (pendingFotoFile && isGasUploadConfigured()) {
-        setSubmitStage('uploading');
-        const uploaded = await uploadImageToGoogleDrive(pendingFotoFile, {
-          category: 'Logistik',
-          tanggal: tanggalInput,
-          fileName: namaBarang.trim(),
-        });
-        finalDokumentasiUrl = uploaded.imageUrl;
-      }
-
-      setSubmitStage('saving');
       const payload = {
         hari: dateInfo.hari,
         tanggal: tanggalInput,
@@ -423,7 +404,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       setJumlahMasuk('');
       setKualitasProduk('Baik');
       setDokumentasiUrl('');
-      setPendingFotoFile(null);
       setKeterangan('');
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
@@ -439,7 +419,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       setErrorToast(err?.message || 'Terjadi kesalahan sistem saat menyimpan data');
     } finally {
       setSubmitting(false);
-      setSubmitStage('idle');
     }
   };
 
@@ -484,13 +463,12 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
     setEditJenisBarang(item.jenisBarang);
     setEditKualitasProduk(item.kualitasProduk || 'Baik');
     setEditDokumentasiUrl(item.dokumentasiUrl || '');
-    setPendingEditFotoFile(null);
     setEditKeterangan(item.keterangan || '');
     setEditPetugas(item.petugas || user?.nama || user?.username || 'Petugas Logistik');
     setEditModalOpen(true);
   };
 
-  // Handle Edit File Upload (kompresi client-side & simpan File untuk Google Drive saat simpan edit)
+  // Handle Edit File Upload (kompresi client-side max 800px JPEG 0.7)
   const handleEditFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -501,11 +479,10 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
     }
 
     setIsCompressingPhoto(true);
-    setPendingEditFotoFile(file);
     try {
-      const compressed = await compressImageToJpeg(file, 1024, 0.8);
+      const compressed = await compressImageToJpeg(file, 800, 0.7);
       setEditDokumentasiUrl(compressed.dataUrl);
-      setSuccessToast(`Foto dokumentasi baru siap diunggah (${compressed.sizeKb} KB)!`);
+      setSuccessToast(`Foto dokumentasi baru dikompres (${compressed.sizeKb} KB) & siap disimpan!`);
     } catch {
       try {
         const compressed = await compressImage(file);
@@ -515,7 +492,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       } catch (err) {
         console.error('Error proses foto edit:', err);
         setErrorToast('Gagal memproses file foto');
-        setPendingEditFotoFile(null);
       }
     } finally {
       setIsCompressingPhoto(false);
@@ -543,19 +519,8 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
     setEditSubmitting(true);
     try {
-      let finalEditDokumentasiUrl = editDokumentasiUrl;
+      const finalEditDokumentasiUrl = editDokumentasiUrl;
 
-      if (pendingEditFotoFile && isGasUploadConfigured()) {
-        setEditSubmitStage('uploading');
-        const uploaded = await uploadImageToGoogleDrive(pendingEditFotoFile, {
-          category: 'Logistik',
-          tanggal: editTanggal,
-          fileName: editNamaBarang.trim(),
-        });
-        finalEditDokumentasiUrl = uploaded.imageUrl;
-      }
-
-      setEditSubmitStage('saving');
       const payload: Partial<BarangDatang> & { image_url?: string } = {
         hari: editDateInfo.hari,
         tanggal: editTanggal,
@@ -591,13 +556,11 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       setSuccessToast(`Data kedatangan "${editNamaBarang}" berhasil diperbarui!`);
       setEditModalOpen(false);
       setEditingItem(null);
-      setPendingEditFotoFile(null);
     } catch (err: any) {
       console.error(err);
       setErrorToast(err?.message || 'Terjadi kesalahan saat menyimpan perubahan');
     } finally {
       setEditSubmitting(false);
-      setEditSubmitStage('idle');
     }
   };
 
@@ -1726,7 +1689,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                               type="button"
                               onClick={() => {
                                 setDokumentasiUrl('');
-                                setPendingFotoFile(null);
                                 if (fileInputRef.current) fileInputRef.current.value = '';
                                 if (cameraInputRef.current) cameraInputRef.current.value = '';
                               }}
@@ -1806,7 +1768,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                             type="url"
                             value={dokumentasiUrl}
                             onChange={(e) => {
-                              setPendingFotoFile(null);
                               setDokumentasiUrl(e.target.value);
                             }}
                             placeholder="https://example.com/foto-barang.jpg"
@@ -1874,11 +1835,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                       {submitting ? (
                         <>
                           <RefreshCw className="w-4 h-4 animate-spin" />
-                          <span>
-                            {submitStage === 'uploading'
-                              ? 'Mengunggah foto ke Google Drive...'
-                              : 'Menyimpan data ke database...'}
-                          </span>
+                          <span>Menyimpan data ke database...</span>
                         </>
                       ) : isCompressingPhoto ? (
                         <>
@@ -2867,7 +2824,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                         type="button"
                         onClick={() => {
                           setEditDokumentasiUrl('');
-                          setPendingEditFotoFile(null);
                         }}
                         className="absolute top-2 right-2 p-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 shadow"
                         title="Hapus foto ini"
@@ -3001,11 +2957,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                   {editSubmitting ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>
-                        {editSubmitStage === 'uploading'
-                          ? 'Mengunggah foto ke Google Drive...'
-                          : 'Menyimpan data ke database...'}
-                      </span>
+                      <span>Menyimpan data ke database...</span>
                     </>
                   ) : (
                     <>

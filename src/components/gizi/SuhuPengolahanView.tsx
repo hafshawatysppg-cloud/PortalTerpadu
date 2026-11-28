@@ -46,10 +46,8 @@ import { safeParseJson } from '../../lib/safeJson';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageToJpeg,
-  isGasUploadConfigured,
   isSafeImageSrc,
-  uploadImageToGoogleDrive,
-} from '../../utils/driveUpload';
+} from '../../utils/imageCompression';
 
 interface SuhuPengolahanViewProps {
   currentPath: string;
@@ -354,11 +352,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string; suhu?: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [submitStage, setSubmitStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
-  const [pendingPokokFile, setPendingPokokFile] = useState<File | null>(null);
-  const [pendingHewaniFile, setPendingHewaniFile] = useState<File | null>(null);
-  const [pendingNabatiFile, setPendingNabatiFile] = useState<File | null>(null);
-  const [pendingSayuranFile, setPendingSayuranFile] = useState<File | null>(null);
 
   const persistSuhuPengolahanBackup = async (list: DailySuhuPengolahanRecord[]) => {
     try {
@@ -450,10 +443,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
     setProteinHewaniSesi(sesiLabel);
     setProteinNabatiSesi(sesiLabel);
     setSayuranSesi(sesiLabel);
-    setPendingPokokFile(null);
-    setPendingHewaniFile(null);
-    setPendingNabatiFile(null);
-    setPendingSayuranFile(null);
 
     // If current date already has data for this session, load it into inputs
     const existing = dailyRecords.find(r => r.tanggal === formTanggal);
@@ -477,11 +466,10 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
     }
   };
 
-  // Generic photo file handler for any sub category (compress client-side & stage File for Google Drive)
+  // Generic photo file handler for any sub category (compress client-side max 800px JPEG 0.7)
   const handleUploadPhoto = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    setter: (url: string) => void,
-    pendingSetter: (file: File | null) => void
+    setter: (url: string) => void
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -491,11 +479,10 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       return;
     }
 
-    pendingSetter(file);
     try {
-      const compressed = await compressImageToJpeg(file, 1024, 0.8);
+      const compressed = await compressImageToJpeg(file, 800, 0.7);
       setter(compressed.dataUrl);
-      showToast(`Foto dokumentasi siap diunggah (${compressed.sizeKb} KB)`, 'success');
+      showToast(`Foto dokumentasi dikompres (${compressed.sizeKb} KB) & siap disimpan`, 'success');
     } catch {
       const reader = new FileReader();
       reader.onload = () => {
@@ -508,7 +495,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
     }
   };
 
-  // Submit form: Stage 1 upload new photos to Google Drive, Stage 2 save to database
+  // Submit form directly to database & MySQL
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -530,52 +517,10 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       const targetSesiKey: SesiKey =
         makananPokokSesi === 'Sesi 1' ? 'sesi1' : makananPokokSesi === 'Sesi 2' ? 'sesi2' : 'sesi3';
 
-      let resolvedPokokFoto = makananPokokFoto || '';
-      let resolvedHewaniFoto = proteinHewaniFoto || '';
-      let resolvedNabatiFoto = proteinNabatiFoto || '';
-      let resolvedSayuranFoto = sayuranFoto || '';
-
-      const hasPendingUploads = Boolean(
-        pendingPokokFile || pendingHewaniFile || pendingNabatiFile || pendingSayuranFile
-      );
-
-      if (hasPendingUploads && isGasUploadConfigured()) {
-        setSubmitStage('uploading');
-        if (pendingPokokFile) {
-          const uploaded = await uploadImageToGoogleDrive(pendingPokokFile, {
-            category: 'Suhu Pengolahan',
-            tanggal: formTanggal,
-            fileName: `pengolahan_${targetSesiKey}_makanan_pokok`,
-          });
-          resolvedPokokFoto = uploaded.imageUrl;
-        }
-        if (pendingHewaniFile) {
-          const uploaded = await uploadImageToGoogleDrive(pendingHewaniFile, {
-            category: 'Suhu Pengolahan',
-            tanggal: formTanggal,
-            fileName: `pengolahan_${targetSesiKey}_protein_hewani`,
-          });
-          resolvedHewaniFoto = uploaded.imageUrl;
-        }
-        if (pendingNabatiFile) {
-          const uploaded = await uploadImageToGoogleDrive(pendingNabatiFile, {
-            category: 'Suhu Pengolahan',
-            tanggal: formTanggal,
-            fileName: `pengolahan_${targetSesiKey}_protein_nabati`,
-          });
-          resolvedNabatiFoto = uploaded.imageUrl;
-        }
-        if (pendingSayuranFile) {
-          const uploaded = await uploadImageToGoogleDrive(pendingSayuranFile, {
-            category: 'Suhu Pengolahan',
-            tanggal: formTanggal,
-            fileName: `pengolahan_${targetSesiKey}_sayuran`,
-          });
-          resolvedSayuranFoto = uploaded.imageUrl;
-        }
-      }
-
-      setSubmitStage('saving');
+      const resolvedPokokFoto = makananPokokFoto || '';
+      const resolvedHewaniFoto = proteinHewaniFoto || '';
+      const resolvedNabatiFoto = proteinNabatiFoto || '';
+      const resolvedSayuranFoto = sayuranFoto || '';
 
       const updatedSesiData: SesiGroupData = {
         makananPokok: {
@@ -657,7 +602,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
         }
       }
 
-      // Sync ke backend MySQL (hanya menyimpan URL Google Drive, tanpa Base64 mentah)
+      // Sync ke backend MySQL (MEDIUMTEXT)
       try {
         await fetch('/api/mysql/suhu-ompreng', {
           method: 'POST',
@@ -692,10 +637,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       setSayuranFoto('');
       setSayuranNama('');
       setFormCatatan('');
-      setPendingPokokFile(null);
-      setPendingHewaniFile(null);
-      setPendingNabatiFile(null);
-      setPendingSayuranFile(null);
 
       onNavigate('/gizi/suhu/makanan/pengolahan/tabel');
     } catch (err: any) {
@@ -703,7 +644,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       showToast(msg, 'error');
     } finally {
       setIsSubmitting(false);
-      setSubmitStage('idle');
     }
   };
 
@@ -1050,7 +990,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) => handleUploadPhoto(e, setMakananPokokFoto, setPendingPokokFile)}
+                    onChange={(e) => handleUploadPhoto(e, setMakananPokokFoto)}
                   />
 
                   {isSafeImageSrc(makananPokokFoto) ? (
@@ -1073,7 +1013,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                           type="button"
                           onClick={() => {
                             setMakananPokokFoto('');
-                            setPendingPokokFile(null);
                           }}
                           className="p-1 bg-rose-600 text-white rounded-lg cursor-pointer shadow-md"
                           title="Hapus"
@@ -1171,7 +1110,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) => handleUploadPhoto(e, setProteinHewaniFoto, setPendingHewaniFile)}
+                    onChange={(e) => handleUploadPhoto(e, setProteinHewaniFoto)}
                   />
 
                   {isSafeImageSrc(proteinHewaniFoto) ? (
@@ -1194,7 +1133,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                           type="button"
                           onClick={() => {
                             setProteinHewaniFoto('');
-                            setPendingHewaniFile(null);
                           }}
                           className="p-1 bg-rose-600 text-white rounded-lg cursor-pointer shadow-md"
                           title="Hapus"
@@ -1292,7 +1230,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) => handleUploadPhoto(e, setProteinNabatiFoto, setPendingNabatiFile)}
+                    onChange={(e) => handleUploadPhoto(e, setProteinNabatiFoto)}
                   />
 
                   {isSafeImageSrc(proteinNabatiFoto) ? (
@@ -1315,7 +1253,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                           type="button"
                           onClick={() => {
                             setProteinNabatiFoto('');
-                            setPendingNabatiFile(null);
                           }}
                           className="p-1 bg-rose-600 text-white rounded-lg cursor-pointer shadow-md"
                           title="Hapus"
@@ -1413,7 +1350,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) => handleUploadPhoto(e, setSayuranFoto, setPendingSayuranFile)}
+                    onChange={(e) => handleUploadPhoto(e, setSayuranFoto)}
                   />
 
                   {isSafeImageSrc(sayuranFoto) ? (
@@ -1436,7 +1373,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                           type="button"
                           onClick={() => {
                             setSayuranFoto('');
-                            setPendingSayuranFile(null);
                           }}
                           className="p-1 bg-rose-600 text-white rounded-lg cursor-pointer shadow-md"
                           title="Hapus"
@@ -1484,10 +1420,6 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                   setProteinHewaniFoto('');
                   setProteinNabatiFoto('');
                   setSayuranFoto('');
-                  setPendingPokokFile(null);
-                  setPendingHewaniFile(null);
-                  setPendingNabatiFile(null);
-                  setPendingSayuranFile(null);
                 }}
                 className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs hover:bg-slate-200 cursor-pointer"
               >
@@ -1502,11 +1434,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>
-                      {submitStage === 'uploading'
-                        ? 'Mengunggah foto ke Google Drive...'
-                        : 'Menyimpan data ke database...'}
-                    </span>
+                    <span>Menyimpan data ke database...</span>
                   </>
                 ) : (
                   <>
