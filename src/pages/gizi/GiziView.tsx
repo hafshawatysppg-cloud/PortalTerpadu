@@ -38,7 +38,6 @@ import { SuhuMasukOmprengView } from '../../components/gizi/SuhuMasukOmprengView
 import { LaporanMakananView } from '../../components/gizi/LaporanMakananView';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import {
-  MasterMenuIngredientRow,
   MasterMenuRecord,
   initialMasterMenuRecords,
 } from '../../types/masterMenu';
@@ -51,17 +50,6 @@ import {
   updateMasterMenuDoc
 } from '../../lib/firestoreOperationalStore';
 import { getAuthHeaders } from '../../lib/authHeaders';
-import {
-  AKG_TARGET_GROUPS,
-  BahanTkpiItem,
-  DEFAULT_TKPI_BAHAN,
-  TargetGroupKey,
-  calculateIngredientFromTkpi,
-  calculateNutrition,
-  findBestTkpiMatch,
-  round1,
-} from '../../utils/nutritionCalculator';
-import { TkpiManagerModal, fetchTkpiDatabase } from '../../components/nutrition/TkpiManagerModal';
 
 export type { MasterMenuRecord };
 export { initialMasterMenuRecords };
@@ -81,19 +69,6 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
   const [showToast, setShowToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
 
-  // TKPI Database & Detail Modal state
-  const [tkpiList, setTkpiList] = useState<BahanTkpiItem[]>(DEFAULT_TKPI_BAHAN);
-  const [isTkpiModalOpen, setIsTkpiModalOpen] = useState(false);
-  const [detailMenuRecord, setDetailMenuRecord] = useState<MasterMenuRecord | null>(null);
-
-  useEffect(() => {
-    void fetchTkpiDatabase().then((list) => {
-      if (Array.isArray(list) && list.length > 0) {
-        setTkpiList(list);
-      }
-    });
-  }, []);
-
   // Master Menu dedicated state & real-time Firestore persistence
   const [masterMenus, setMasterMenus] = useState<MasterMenuRecord[]>(() => getMasterMenusSnapshot());
 
@@ -104,14 +79,12 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
     });
   }, []);
 
-  // Master Menu Form State (5 columns by default + TKPI ingredient composition)
+  // Master Menu Form State (5 columns by default)
   const [editingMenuId, setEditingMenuId] = useState<string | null>(null);
   const [menuTanggalPelaksanaan, setMenuTanggalPelaksanaan] = useState<string>(
     new Date().toISOString().split('T')[0]
   );
   const [formMenuItems, setFormMenuItems] = useState<string[]>(['', '', '', '', '']);
-  const [formSasaranAkg, setFormSasaranAkg] = useState<TargetGroupKey>('SD 4-6');
-  const [formIngredients, setFormIngredients] = useState<MasterMenuIngredientRow[]>([]);
   const [deleteTargetMenu, setDeleteTargetMenu] = useState<MasterMenuRecord | null>(null);
 
   // If navigating to Food Cost, render the complete Food Cost & MultiGroup Nutrition Calculation System
@@ -137,8 +110,6 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
     setEditingMenuId(null);
     setMenuTanggalPelaksanaan(new Date().toISOString().split('T')[0]);
     setFormMenuItems(['', '', '', '', '']); // exactly 5 columns
-    setFormSasaranAkg('SD 4-6');
-    setFormIngredients([]);
     setIsModalOpen(true);
   };
 
@@ -150,189 +121,8 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
       items.push('');
     }
     setFormMenuItems(items);
-    setFormSasaranAkg(item.sasaranAkg || 'SD 4-6');
-    setFormIngredients(Array.isArray(item.komponenBahan) ? [...item.komponenBahan] : []);
     setIsModalOpen(true);
   };
-
-  const handleAddMasterIngredientRow = () => {
-    const defaultTkpi = tkpiList[0] || DEFAULT_TKPI_BAHAN[0];
-    const calc = calculateIngredientFromTkpi(defaultTkpi, { beratBersih: 100 });
-    setFormIngredients((prev) => [
-      ...prev,
-      {
-        id: `ing-${Date.now()}-${prev.length + 1}`,
-        tkpiId: defaultTkpi.id,
-        namaBahan: defaultTkpi.namaBahan,
-        beratKotor: 100,
-        bddPersen: defaultTkpi.bddPersen,
-        beratBersih: calc.beratBersih,
-        energi: calc.energi,
-        protein: calc.protein,
-        lemak: calc.lemak,
-        karbohidrat: calc.karbohidrat,
-        serat: calc.serat,
-      },
-    ]);
-  };
-
-  const handleAutoFillIngredientsFromMenu = () => {
-    const cleaned = formMenuItems.map((s) => s.trim()).filter(Boolean);
-    if (cleaned.length === 0) {
-      triggerToast('Isi minimal satu nama menu terlebih dahulu untuk generate bahan TKPI.', 'error');
-      return;
-    }
-    const generated: MasterMenuIngredientRow[] = [];
-    cleaned.forEach((dish, idx) => {
-      const matched = findBestTkpiMatch(dish, tkpiList);
-      if (matched) {
-        const defaultNet =
-          matched.kategori === 'Karbohidrat'
-            ? 150
-            : matched.kategori === 'Buah'
-            ? 100
-            : matched.kategori === 'Bumbu & Minyak'
-            ? 10
-            : 50;
-        const calc = calculateIngredientFromTkpi(matched, { beratBersih: defaultNet });
-        generated.push({
-          id: `ing-auto-${Date.now()}-${idx}`,
-          tkpiId: matched.id,
-          namaBahan: matched.namaBahan,
-          beratKotor: round1((calc.beratBersih * 100) / (matched.bddPersen || 100)),
-          bddPersen: matched.bddPersen,
-          beratBersih: calc.beratBersih,
-          energi: calc.energi,
-          protein: calc.protein,
-          lemak: calc.lemak,
-          karbohidrat: calc.karbohidrat,
-          serat: calc.serat,
-        });
-      }
-    });
-    if (generated.length === 0) {
-      triggerToast('Tidak ditemukan kecocokan otomatis TKPI; silakan tambah bahan manual.', 'error');
-      return;
-    }
-    setFormIngredients(generated);
-    triggerToast(`${generated.length} bahan TKPI otomatis diisi dari nama menu!`);
-  };
-
-  const handleUpdateMasterIngredient = (
-    rowId: string,
-    field: 'tkpiId' | 'namaBahan' | 'beratKotor' | 'beratBersih' | 'bddPersen',
-    value: string | number
-  ) => {
-    setFormIngredients((prev) =>
-      prev.map((row) => {
-        if (row.id !== rowId) return row;
-        if (field === 'tkpiId') {
-          const tkpi = tkpiList.find((t) => t.id === String(value));
-          if (!tkpi) return row;
-          const calc = calculateIngredientFromTkpi(tkpi, {
-            beratBersih: row.beratBersih || 50,
-            bddPersen: tkpi.bddPersen,
-          });
-          return {
-            ...row,
-            tkpiId: tkpi.id,
-            namaBahan: tkpi.namaBahan,
-            bddPersen: calc.bddPersen,
-            beratKotor: round1((calc.beratBersih * 100) / (calc.bddPersen || 100)),
-            beratBersih: calc.beratBersih,
-            energi: calc.energi,
-            protein: calc.protein,
-            lemak: calc.lemak,
-            karbohidrat: calc.karbohidrat,
-            serat: calc.serat,
-          };
-        }
-        if (field === 'namaBahan') {
-          const tkpi = findBestTkpiMatch(String(value), tkpiList);
-          if (tkpi && String(value).trim().toLowerCase() === tkpi.namaBahan.toLowerCase()) {
-            const calc = calculateIngredientFromTkpi(tkpi, {
-              beratBersih: row.beratBersih || 50,
-              bddPersen: tkpi.bddPersen,
-            });
-            return {
-              ...row,
-              tkpiId: tkpi.id,
-              namaBahan: tkpi.namaBahan,
-              bddPersen: calc.bddPersen,
-              beratBersih: calc.beratBersih,
-              energi: calc.energi,
-              protein: calc.protein,
-              lemak: calc.lemak,
-              karbohidrat: calc.karbohidrat,
-              serat: calc.serat,
-            };
-          }
-          return { ...row, namaBahan: String(value) };
-        }
-        if (field === 'beratKotor') {
-          const kotor = Math.max(0, Number(value) || 0);
-          const tkpi = tkpiList.find((t) => t.id === row.tkpiId) || findBestTkpiMatch(row.namaBahan, tkpiList);
-          const bdd = row.bddPersen || tkpi?.bddPersen || 100;
-          if (tkpi) {
-            const calc = calculateIngredientFromTkpi(tkpi, { beratKotor: kotor, bddPersen: bdd });
-            return {
-              ...row,
-              beratKotor: kotor,
-              bddPersen: calc.bddPersen,
-              beratBersih: calc.beratBersih,
-              energi: calc.energi,
-              protein: calc.protein,
-              lemak: calc.lemak,
-              karbohidrat: calc.karbohidrat,
-              serat: calc.serat,
-            };
-          }
-          return { ...row, beratKotor: kotor, beratBersih: round1(kotor * (bdd / 100)) };
-        }
-        if (field === 'beratBersih') {
-          const bersih = Math.max(0, Number(value) || 0);
-          const tkpi = tkpiList.find((t) => t.id === row.tkpiId) || findBestTkpiMatch(row.namaBahan, tkpiList);
-          const bdd = row.bddPersen || tkpi?.bddPersen || 100;
-          if (tkpi) {
-            const calc = calculateIngredientFromTkpi(tkpi, { beratBersih: bersih, bddPersen: bdd });
-            return {
-              ...row,
-              beratBersih: calc.beratBersih,
-              beratKotor: round1((calc.beratBersih * 100) / (bdd || 100)),
-              energi: calc.energi,
-              protein: calc.protein,
-              lemak: calc.lemak,
-              karbohidrat: calc.karbohidrat,
-              serat: calc.serat,
-            };
-          }
-          return { ...row, beratBersih: bersih };
-        }
-        return { ...row, [field]: Number(value) || 100 };
-      })
-    );
-  };
-
-  const handleRemoveMasterIngredient = (rowId: string) => {
-    setFormIngredients((prev) => prev.filter((r) => r.id !== rowId));
-  };
-
-  const formNutritionEval = React.useMemo(
-    () =>
-      calculateNutrition(
-        formIngredients.map((r) => ({
-          namaBahan: r.namaBahan,
-          beratBersih: r.beratBersih,
-          energi: r.energi,
-          protein: r.protein,
-          lemak: r.lemak,
-          karbohidrat: r.karbohidrat,
-          serat: r.serat,
-        })),
-        formSasaranAkg
-      ),
-    [formIngredients, formSasaranAkg]
-  );
 
   const handleAddMenuItemColumn = () => {
     setFormMenuItems(prev => [...prev, '']);
@@ -363,26 +153,11 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
       return;
     }
 
-    const totalGiziPayload =
-      formIngredients.length > 0
-        ? {
-            beratBersih: formNutritionEval.totalBeratBersih,
-            energi: formNutritionEval.totalEnergi,
-            protein: formNutritionEval.totalProtein,
-            lemak: formNutritionEval.totalLemak,
-            karbohidrat: formNutritionEval.totalKarbohidrat,
-            serat: formNutritionEval.totalSerat,
-          }
-        : undefined;
-
     try {
       if (editingMenuId) {
         const updatePayload = {
           tanggalPelaksanaan: menuTanggalPelaksanaan,
           menuItems: cleanedItems,
-          sasaranAkg: formSasaranAkg,
-          komponenBahan: formIngredients,
-          totalGizi: totalGiziPayload,
         };
         await updateMasterMenuDoc(editingMenuId, updatePayload);
         try {
@@ -394,14 +169,11 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         } catch {
           // ignore offline API fallback
         }
-        triggerToast('Data Master Menu & perhitungan gizi TKPI berhasil diperbarui!');
+        triggerToast('Data Master Menu berhasil diperbarui!');
       } else {
         const created = await createMasterMenuDoc({
           tanggalPelaksanaan: menuTanggalPelaksanaan,
           menuItems: cleanedItems,
-          sasaranAkg: formSasaranAkg,
-          komponenBahan: formIngredients,
-          totalGizi: totalGiziPayload,
         });
         try {
           await fetch('/api/master-menu', {
@@ -887,15 +659,6 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => setIsTkpiModalOpen(true)}
-                  className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                  title="Kelola Database Bahan Baku Gizi (TKPI per 100g BDD)"
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>Database TKPI ({tkpiList.length})</span>
-                </button>
-                <button
-                  type="button"
                   onClick={handlePrintMasterMenu}
                   className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
                   title="Cetak Print Out A4 Daftar Master Menu"
@@ -1293,36 +1056,18 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                   <th className="py-3 px-4 w-12 text-center">No</th>
                   <th className="py-3 px-4 w-52">Tanggal Pelaksanaan</th>
                   <th className="py-3 px-4">Nama Menu</th>
-                  <th className="py-3 px-4 min-w-[230px]">Kandungan Gizi / Porsi (TKPI)</th>
-                  <th className="py-3 px-4 w-56 text-center">Aksi</th>
+                  <th className="py-3 px-4 w-44 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredMasterMenus.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">
+                    <td colSpan={4} className="py-8 text-center text-slate-400">
                       Belum ada data Master Menu. Klik "+ Input Data Baru" untuk menambahkan menu pelaksanaan.
                     </td>
                   </tr>
                 ) : (
-                  filteredMasterMenus.map((item, idx) => {
-                    const hasCompo = Array.isArray(item.komponenBahan) && item.komponenBahan.length > 0;
-                    const calcEval = hasCompo
-                      ? calculateNutrition(
-                          item.komponenBahan!.map((r) => ({
-                            namaBahan: r.namaBahan,
-                            beratBersih: r.beratBersih,
-                            energi: r.energi,
-                            protein: r.protein,
-                            lemak: r.lemak,
-                            karbohidrat: r.karbohidrat,
-                            serat: r.serat,
-                          })),
-                          item.sasaranAkg || 'SD 4-6'
-                        )
-                      : null;
-
-                    return (
+                  filteredMasterMenus.map((item, idx) => (
                     <tr
                       key={item.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors text-slate-800 dark:text-slate-200 font-medium"
@@ -1355,48 +1100,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        {calcEval ? (
-                          <div className="space-y-1 text-[11px]">
-                            <div className="flex flex-wrap items-center gap-1.5 font-bold">
-                              <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                {calcEval.totalEnergi} kkal
-                              </span>
-                              <span className="text-slate-600 dark:text-slate-300">
-                                P: {calcEval.totalProtein}g
-                              </span>
-                              <span className="text-slate-600 dark:text-slate-300">
-                                L: {calcEval.totalLemak}g
-                              </span>
-                              <span className="text-slate-600 dark:text-slate-300">
-                                KH: {calcEval.totalKarbohidrat}g
-                              </span>
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                Serat: {calcEval.totalSerat}g
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-slate-500">
-                              AKG ({calcEval.targetGroup}):{' '}
-                              <span className={calcEval.overallStatus === 'memenuhi' ? 'text-emerald-600 font-bold' : calcEval.overallStatus === 'mendekati' ? 'text-amber-600 font-bold' : 'text-rose-600 font-bold'}>
-                                {calcEval.pencapaian.energi.persentase}% Energi
-                              </span>
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">
-                            Belum ada komposisi bahan TKPI (klik Edit)
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                          <button
-                            onClick={() => setDetailMenuRecord(item)}
-                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 rounded-xl font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
-                            title="Lihat rincian nutrisi per bahan (TKPI) & % AKG"
-                          >
-                            <BookOpen className="w-3.5 h-3.5" />
-                            <span>Gizi</span>
-                          </button>
                           <button
                             onClick={() => handleOpenEditMasterMenu(item)}
                             className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 rounded-xl font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs hover:shadow-xs"
@@ -1416,8 +1120,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                         </div>
                       </td>
                     </tr>
-                    );
-                  })
+                  ))
                 )}
               </tbody>
             </table>
@@ -1499,7 +1202,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
       {/* Input Form Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl ${config.key === 'master-menu' ? 'max-w-5xl' : 'max-w-lg'} w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 max-h-[92vh] overflow-y-auto`}>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-2xl border border-emerald-200 dark:border-emerald-800">
@@ -1508,13 +1211,13 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                 <div>
                   <h3 className="font-extrabold text-sm text-slate-900 dark:text-slate-100">
                     {config.key === 'master-menu' 
-                      ? (editingMenuId ? 'Edit Data Master Menu & Komposisi Gizi TKPI' : 'Form Pencatatan Master Menu & Komposisi Gizi TKPI')
+                      ? (editingMenuId ? 'Edit Data Master Menu' : 'Form Pencatatan Master Menu')
                       : `Form Pencatatan ${config.badge}`
                     }
                   </h3>
                   <p className="text-[11px] text-slate-400">
                     {config.key === 'master-menu'
-                      ? 'Input komposisi nama menu & bahan baku TKPI per 100g Berat Bersih (BDD)'
+                      ? 'Input tanggal pelaksanaan dan susunan nama menu makanan harian'
                       : 'Input log parameter harian ke dalam database SPPG'
                     }
                   </p>
@@ -1529,47 +1232,27 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
             </div>
 
             {config.key === 'master-menu' ? (
-              /* Dedicated Master Menu Form + Real-time TKPI Nutrition Calculator */
+              /* Dedicated Master Menu Form */
               <form onSubmit={handleSaveMasterMenu} className="space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* 1. Tanggal Pelaksanaan */}
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Tanggal Pelaksanaan</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={menuTanggalPelaksanaan}
-                      onChange={(e) => setMenuTanggalPelaksanaan(e.target.value)}
-                      required
-                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      {formatDateIndo(menuTanggalPelaksanaan)}
-                    </p>
-                  </div>
-
-                  {/* 2. Sasaran AKG */}
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                      Sasaran Kelompok AKG
-                    </label>
-                    <select
-                      value={formSasaranAkg}
-                      onChange={(e) => setFormSasaranAkg(e.target.value as TargetGroupKey)}
-                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
-                    >
-                      {Object.values(AKG_TARGET_GROUPS).map((g) => (
-                        <option key={g.key} value={g.key}>
-                          {g.label} (Target {g.energi} kkal, Serat {g.serat}g)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                {/* 1. Tanggal Pelaksanaan */}
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Tanggal Pelaksanaan</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={menuTanggalPelaksanaan}
+                    onChange={(e) => setMenuTanggalPelaksanaan(e.target.value)}
+                    required
+                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {formatDateIndo(menuTanggalPelaksanaan)}
+                  </p>
                 </div>
 
-                {/* 3. Form Nama Menu Sebanyak 5 Kolom + Tombol Tambah */}
+                {/* 2. Form Nama Menu Sebanyak 5 Kolom + Tombol Tambah */}
                 <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div>
@@ -1590,7 +1273,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                     {formMenuItems.map((itemVal, idx) => {
                       const defaultHints = [
                         'Makanan Pokok (misal: Nasi Putih Pulen)',
@@ -1626,177 +1309,6 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                         </div>
                       );
                     })}
-                  </div>
-                </div>
-
-                {/* 4. Komposisi Bahan & Perhitungan Kandungan Gizi TKPI (7 Kolom + 3 Baris Footer AKG) */}
-                <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <label className="font-extrabold text-slate-800 dark:text-slate-200 block">
-                        Komposisi Bahan &amp; Perhitungan Gizi Otomatis (TKPI per 100g BDD)
-                      </label>
-                      <p className="text-[10px] text-slate-400">
-                        Pilih bahan TKPI dan masukkan Berat Kotor (g) atau Gramasi Bersih (g). Energi, Protein, Lemak, Karbohidrat &amp; Serat dihitung otomatis.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleAutoFillIngredientsFromMenu}
-                        className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Isi Otomatis dari Nama Menu</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAddMasterIngredientRow}
-                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>+ Tambah Bahan</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
-                    <table className="w-full text-left text-[11px] border-collapse">
-                      <thead>
-                        <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
-                          <th className="py-2 px-2.5">Nama Bahan</th>
-                          <th className="py-2 px-2 text-right w-20">Kotor (g)</th>
-                          <th className="py-2 px-2 text-right w-14">BDD%</th>
-                          <th className="py-2 px-2 text-right w-24">Gramasi Bersih (g)</th>
-                          <th className="py-2 px-2 text-right w-20 bg-amber-50/50 dark:bg-amber-950/20">Energi (kkal)</th>
-                          <th className="py-2 px-2 text-right w-16">Protein (g)</th>
-                          <th className="py-2 px-2 text-right w-16">Lemak (g)</th>
-                          <th className="py-2 px-2 text-right w-20">Karbohidrat (g)</th>
-                          <th className="py-2 px-2 text-right w-16 bg-emerald-50/50 dark:bg-emerald-950/20">Serat (g)</th>
-                          <th className="py-2 px-1.5 text-center w-10"></th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {formIngredients.length === 0 ? (
-                          <tr>
-                            <td colSpan={10} className="py-4 text-center text-slate-400">
-                              Belum ada bahan baku. Klik "+ Tambah Bahan" atau "Isi Otomatis dari Nama Menu".
-                            </td>
-                          </tr>
-                        ) : (
-                          formIngredients.map((ing) => (
-                            <tr key={ing.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                              <td className="py-1.5 px-2">
-                                <select
-                                  value={ing.tkpiId || ''}
-                                  onChange={(e) => handleUpdateMasterIngredient(ing.id, 'tkpiId', e.target.value)}
-                                  className="w-full px-2 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg font-semibold text-slate-900 dark:text-slate-100 outline-none"
-                                >
-                                  <option value="">-- Pilih Bahan TKPI --</option>
-                                  {tkpiList.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                      {t.namaBahan} ({t.kategori})
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-1.5 px-1.5 text-right">
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  min="0"
-                                  value={ing.beratKotor ?? ''}
-                                  onChange={(e) => handleUpdateMasterIngredient(ing.id, 'beratKotor', e.target.value)}
-                                  className="w-full text-right px-1.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
-                                />
-                              </td>
-                              <td className="py-1.5 px-1.5 text-right text-slate-500">
-                                {ing.bddPersen}%
-                              </td>
-                              <td className="py-1.5 px-1.5 text-right">
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  min="0"
-                                  value={ing.beratBersih}
-                                  onChange={(e) => handleUpdateMasterIngredient(ing.id, 'beratBersih', e.target.value)}
-                                  className="w-full text-right px-1.5 py-1 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-lg font-bold"
-                                />
-                              </td>
-                              <td className="py-1.5 px-2 text-right font-bold text-amber-800 dark:text-amber-300 bg-amber-50/30">
-                                {ing.energi}
-                              </td>
-                              <td className="py-1.5 px-2 text-right">{ing.protein}</td>
-                              <td className="py-1.5 px-2 text-right">{ing.lemak}</td>
-                              <td className="py-1.5 px-2 text-right">{ing.karbohidrat}</td>
-                              <td className="py-1.5 px-2 text-right font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/30">
-                                {ing.serat}
-                              </td>
-                              <td className="py-1.5 px-1 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveMasterIngredient(ing.id)}
-                                  className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                      {formIngredients.length > 0 && (
-                        <tfoot>
-                          <tr className="bg-amber-400 text-amber-950 font-black border-t-2 border-amber-500">
-                            <td colSpan={3} className="py-2 px-2.5 uppercase">
-                              TOTAL KANDUNGAN GIZI PER PORSI
-                            </td>
-                            <td className="py-2 px-2 text-right">{formNutritionEval.totalBeratBersih}</td>
-                            <td className="py-2 px-2 text-right">{formNutritionEval.totalEnergi}</td>
-                            <td className="py-2 px-2 text-right">{formNutritionEval.totalProtein}</td>
-                            <td className="py-2 px-2 text-right">{formNutritionEval.totalLemak}</td>
-                            <td className="py-2 px-2 text-right">{formNutritionEval.totalKarbohidrat}</td>
-                            <td className="py-2 px-2 text-right">{formNutritionEval.totalSerat}</td>
-                            <td></td>
-                          </tr>
-                          <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold">
-                            <td colSpan={3} className="py-1.5 px-2.5 uppercase">
-                              TARGET AKG SASARAN ({formNutritionEval.targetGroup})
-                            </td>
-                            <td className="py-1.5 px-2 text-right text-slate-400">-</td>
-                            <td className="py-1.5 px-2 text-right">{formNutritionEval.targetAkg.energi}</td>
-                            <td className="py-1.5 px-2 text-right">{formNutritionEval.targetAkg.protein}</td>
-                            <td className="py-1.5 px-2 text-right">{formNutritionEval.targetAkg.lemak}</td>
-                            <td className="py-1.5 px-2 text-right">{formNutritionEval.targetAkg.karbohidrat}</td>
-                            <td className="py-1.5 px-2 text-right">{formNutritionEval.targetAkg.serat}</td>
-                            <td></td>
-                          </tr>
-                          <tr className="bg-white dark:bg-slate-900 font-extrabold">
-                            <td colSpan={3} className="py-2 px-2.5 uppercase text-slate-700 dark:text-slate-200">
-                              % PENCAPAIAN AKG
-                            </td>
-                            <td className="py-2 px-2 text-right text-slate-400">-</td>
-                            {(['energi', 'protein', 'lemak', 'karbohidrat', 'serat'] as const).map((k) => {
-                              const pct = formNutritionEval.pencapaian[k].persentase;
-                              const badge =
-                                pct >= 90
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                  : pct >= 70
-                                  ? 'bg-amber-100 text-amber-800 border-amber-300'
-                                  : 'bg-rose-100 text-rose-800 border-rose-300';
-                              return (
-                                <td key={k} className="py-2 px-2 text-right">
-                                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${badge}`}>
-                                    {pct}%
-                                  </span>
-                                </td>
-                              );
-                            })}
-                            <td></td>
-                          </tr>
-                        </tfoot>
-                      )}
-                    </table>
                   </div>
                 </div>
 
@@ -1915,139 +1427,6 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         danger={true}
         onClose={() => setDeleteTargetMenu(null)}
         onConfirm={handleConfirmDeleteMasterMenu}
-      />
-
-      {/* Detail Rincian Gizi per Bahan (7 Kolom Standar TKPI + 3 Baris AKG) */}
-      {detailMenuRecord && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-4xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                  Rincian Kandungan Gizi Master Menu — {formatDateIndo(detailMenuRecord.tanggalPelaksanaan)}
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Susunan Menu: {detailMenuRecord.menuItems.join(' + ')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailMenuRecord(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {Array.isArray(detailMenuRecord.komponenBahan) && detailMenuRecord.komponenBahan.length > 0 ? (() => {
-              const evalDetail = calculateNutrition(
-                detailMenuRecord.komponenBahan!.map((r) => ({
-                  namaBahan: r.namaBahan,
-                  beratBersih: r.beratBersih,
-                  energi: r.energi,
-                  protein: r.protein,
-                  lemak: r.lemak,
-                  karbohidrat: r.karbohidrat,
-                  serat: r.serat,
-                })),
-                detailMenuRecord.sasaranAkg || 'SD 4-6'
-              );
-              return (
-                <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
-                        <th className="py-2.5 px-3">Nama Bahan</th>
-                        <th className="py-2.5 px-2.5 text-right">Gramasi Bersih (g)</th>
-                        <th className="py-2.5 px-2.5 text-right bg-amber-50/50 dark:bg-amber-950/20">Energi (kkal)</th>
-                        <th className="py-2.5 px-2.5 text-right">Protein (g)</th>
-                        <th className="py-2.5 px-2.5 text-right">Lemak (g)</th>
-                        <th className="py-2.5 px-2.5 text-right">Karbohidrat (g)</th>
-                        <th className="py-2.5 px-2.5 text-right bg-emerald-50/50 dark:bg-emerald-950/20">Serat (g)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {detailMenuRecord.komponenBahan!.map((r) => (
-                        <tr key={r.id}>
-                          <td className="py-2 px-3 font-bold text-slate-900 dark:text-slate-100">{r.namaBahan}</td>
-                          <td className="py-2 px-2.5 text-right">{r.beratBersih}</td>
-                          <td className="py-2 px-2.5 text-right font-bold text-amber-800 dark:text-amber-300 bg-amber-50/20">{r.energi}</td>
-                          <td className="py-2 px-2.5 text-right">{r.protein}</td>
-                          <td className="py-2 px-2.5 text-right">{r.lemak}</td>
-                          <td className="py-2 px-2.5 text-right">{r.karbohidrat}</td>
-                          <td className="py-2 px-2.5 text-right font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/20">{r.serat}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-amber-400 text-amber-950 font-black border-t-2 border-amber-500">
-                        <td className="py-2 px-3 uppercase">TOTAL KANDUNGAN GIZI PER PORSI</td>
-                        <td className="py-2 px-2.5 text-right">{evalDetail.totalBeratBersih}</td>
-                        <td className="py-2 px-2.5 text-right">{evalDetail.totalEnergi}</td>
-                        <td className="py-2 px-2.5 text-right">{evalDetail.totalProtein}</td>
-                        <td className="py-2 px-2.5 text-right">{evalDetail.totalLemak}</td>
-                        <td className="py-2 px-2.5 text-right">{evalDetail.totalKarbohidrat}</td>
-                        <td className="py-2 px-2.5 text-right">{evalDetail.totalSerat}</td>
-                      </tr>
-                      <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold">
-                        <td className="py-1.5 px-3 uppercase">TARGET AKG SASARAN ({evalDetail.targetGroup})</td>
-                        <td className="py-1.5 px-2.5 text-right text-slate-400">-</td>
-                        <td className="py-1.5 px-2.5 text-right">{evalDetail.targetAkg.energi}</td>
-                        <td className="py-1.5 px-2.5 text-right">{evalDetail.targetAkg.protein}</td>
-                        <td className="py-1.5 px-2.5 text-right">{evalDetail.targetAkg.lemak}</td>
-                        <td className="py-1.5 px-2.5 text-right">{evalDetail.targetAkg.karbohidrat}</td>
-                        <td className="py-1.5 px-2.5 text-right">{evalDetail.targetAkg.serat}</td>
-                      </tr>
-                      <tr className="bg-white dark:bg-slate-900 font-extrabold">
-                        <td className="py-2 px-3 uppercase text-slate-700 dark:text-slate-200">% PENCAPAIAN AKG</td>
-                        <td className="py-2 px-2.5 text-right text-slate-400">-</td>
-                        {(['energi', 'protein', 'lemak', 'karbohidrat', 'serat'] as const).map((k) => {
-                          const pct = evalDetail.pencapaian[k].persentase;
-                          const badge =
-                            pct >= 90
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : pct >= 70
-                              ? 'bg-amber-100 text-amber-800 border-amber-300'
-                              : 'bg-rose-100 text-rose-800 border-rose-300';
-                          return (
-                            <td key={k} className="py-2 px-2.5 text-right">
-                              <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${badge}`}>
-                                {pct}%
-                              </span>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              );
-            })() : (
-              <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 space-y-3">
-                <p>Master Menu ini belum memiliki komposisi bahan TKPI.</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const rec = detailMenuRecord;
-                    setDetailMenuRecord(null);
-                    handleOpenEditMasterMenu(rec);
-                  }}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold cursor-pointer"
-                >
-                  Lengkapi Komposisi Bahan TKPI
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Kelola Database Bahan Baku TKPI */}
-      <TkpiManagerModal
-        isOpen={isTkpiModalOpen}
-        onClose={() => setIsTkpiModalOpen(false)}
-        tkpiList={tkpiList}
-        onTkpiListChange={setTkpiList}
       />
     </div>
   );
