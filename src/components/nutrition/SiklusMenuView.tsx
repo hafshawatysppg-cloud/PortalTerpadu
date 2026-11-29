@@ -43,13 +43,27 @@ import {
   compressImageToJpeg,
   isSafeImageSrc,
 } from '../../utils/imageCompression';
+import {
+  AKG_TARGET_GROUPS,
+  BahanTkpiItem,
+  DEFAULT_TKPI_BAHAN,
+  TargetGroupKey,
+  calculateIngredientFromTkpi,
+  calculateNutrition,
+  findBestTkpiMatch,
+  round1,
+} from '../../utils/nutritionCalculator';
+import { TkpiManagerModal, fetchTkpiDatabase } from './TkpiManagerModal';
 
 export interface SiklusIngredientRow {
   id: string;
   pairKey?: string; // Synchronizes rows between Porsi Kecil and Porsi Besar
   namaMasakan: string; // Belongs to a dish from Master Menu
-  bahanMasakan: string; // Manually entered in Porsi Kecil, auto-synced to Porsi Besar
-  beratBersih: number; // gram
+  bahanMasakan: string; // Nama Bahan (linked to TKPI or manual)
+  tkpiId?: string;
+  beratKotor?: number; // gram kotor sebelum BDD
+  bddPersen?: number; // % BDD
+  beratBersih: number; // gram bersih
   energi: number; // kkal
   protein: number; // gram
   lemak: number; // gram
@@ -64,6 +78,8 @@ export interface SiklusMenuData {
   porsiKecil: SiklusIngredientRow[];
   porsiBesar: SiklusIngredientRow[];
   customColumns: { id: string; label: string; unit: string }[];
+  sasaranKecil?: TargetGroupKey;
+  sasaranBesar?: TargetGroupKey;
   isLocked?: boolean;
   imageUrl?: string;
 }
@@ -140,6 +156,20 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   const [newColumnName, setNewColumnName] = useState('');
   const [newColumnUnit, setNewColumnUnit] = useState('gram');
 
+  // TKPI Database state & modal
+  const [tkpiList, setTkpiList] = useState<BahanTkpiItem[]>(DEFAULT_TKPI_BAHAN);
+  const [isTkpiModalOpen, setIsTkpiModalOpen] = useState(false);
+  const [sasaranKecil, setSasaranKecil] = useState<TargetGroupKey>('SD 1-3');
+  const [sasaranBesar, setSasaranBesar] = useState<TargetGroupKey>('SMP/SMA');
+
+  useEffect(() => {
+    void fetchTkpiDatabase().then((list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        setTkpiList(list);
+      }
+    });
+  }, []);
+
   // Stored cycles state (real-time synced from Firestore operational store)
   const [savedCycles, setSavedCycles] = useState<Record<string, SiklusMenuData>>(() => {
     const live = getSiklusCyclesSnapshot();
@@ -150,6 +180,8 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
         porsiKecil: SEED_PORSI_KECIL_20261026,
         porsiBesar: SEED_PORSI_BESAR_20261026,
         customColumns: [],
+        sasaranKecil: 'SD 1-3',
+        sasaranBesar: 'SMP/SMA',
         isLocked: true
       }
     };
@@ -251,12 +283,16 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
       setLocalPorsiKecil(currentCycleData.porsiKecil || []);
       setLocalPorsiBesar(currentCycleData.porsiBesar || []);
       setCustomColumns(currentCycleData.customColumns || []);
+      setSasaranKecil(currentCycleData.sasaranKecil || 'SD 1-3');
+      setSasaranBesar(currentCycleData.sasaranBesar || 'SMP/SMA');
       setSiklusImageUrl(currentCycleData.imageUrl || '');
       setIsLocked(Boolean(currentCycleData.isLocked));
     } else {
       setLocalPorsiKecil([]);
       setLocalPorsiBesar([]);
       setCustomColumns([]);
+      setSasaranKecil('SD 1-3');
+      setSasaranBesar('SMP/SMA');
       setSiklusImageUrl('');
       setIsLocked(false);
     }
@@ -371,8 +407,77 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     triggerToast('Baris bahan masakan dihapus dari kedua tabel porsi');
   };
 
+  // Resolve TKPI item for a row
+  const resolveTkpiForRow = (row: SiklusIngredientRow): BahanTkpiItem | null => {
+    if (row.tkpiId) {
+      const byId = tkpiList.find((t) => t.id === row.tkpiId);
+      if (byId) return byId;
+    }
+    return findBestTkpiMatch(row.bahanMasakan, tkpiList);
+  };
+
+  // Apply TKPI calculation onto a row when ingredient or weight changes
+  const applyTkpiCalcToRow = (
+    row: SiklusIngredientRow,
+    tkpi: BahanTkpiItem | null,
+    overrideWeight?: { beratBersih?: number; beratKotor?: number; bddPersen?: number }
+  ): SiklusIngredientRow => {
+    if (!tkpi) {
+      return {
+        ...row,
+        ...(overrideWeight?.beratBersih !== undefined ? { beratBersih: round1(overrideWeight.beratBersih) } : {}),
+        ...(overrideWeight?.beratKotor !== undefined ? { beratKotor: round1(overrideWeight.beratKotor) } : {}),
+        ...(overrideWeight?.bddPersen !== undefined ? { bddPersen: overrideWeight.bddPersen } : {}),
+      };
+    }
+
+    const calc = calculateIngredientFromTkpi(tkpi, {
+      beratBersih: overrideWeight?.beratBersih !== undefined ? overrideWeight.beratBersih : row.beratBersih,
+      beratKotor: overrideWeight?.beratKotor,
+      bddPersen: overrideWeight?.bddPersen ?? row.bddPersen ?? tkpi.bddPersen,
+    });
+
+    return {
+      ...row,
+      tkpiId: tkpi.id,
+      bddPersen: calc.bddPersen,
+      beratKotor: calc.beratKotor ?? row.beratKotor,
+      beratBersih: calc.beratBersih,
+      energi: calc.energi,
+      protein: calc.protein,
+      lemak: calc.lemak,
+      karbohidrat: calc.karbohidrat,
+      serat: calc.serat,
+    };
+  };
+
+  // Recalculate all rows matching TKPI automatically
+  const handleRecalculateAllTkpi = () => {
+    if (isLocked) {
+      triggerToast('Tabel sedang terkunci. Klik tombol "Edit Data" terlebih dahulu.');
+      return;
+    }
+    let matchedCount = 0;
+    const recalcRows = (rows: SiklusIngredientRow[]) =>
+      rows.map((r) => {
+        const tkpi = resolveTkpiForRow(r);
+        if (tkpi) {
+          matchedCount += 1;
+          return applyTkpiCalcToRow(r, tkpi, { beratBersih: r.beratBersih });
+        }
+        return r;
+      });
+    setLocalPorsiKecil(recalcRows);
+    setLocalPorsiBesar(recalcRows);
+    triggerToast(
+      matchedCount > 0
+        ? `Perhitungan otomatis TKPI diperbarui pada ${matchedCount} baris bahan.`
+        : 'Pilih nama bahan sesuai database TKPI agar nutrisi terhitung otomatis.'
+    );
+  };
+
   // Row update handlers:
-  // When editing 'bahanMasakan' in Porsi Kecil, immediately synchronize to Porsi Besar!
+  // When editing 'bahanMasakan' in Porsi Kecil, immediately synchronize to Porsi Besar + auto-calc TKPI!
   const handleUpdateRow = (
     portion: 'porsiKecil' | 'porsiBesar',
     id: string,
@@ -381,19 +486,61 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   ) => {
     if (isLocked) return;
 
+    const updateSingleRow = (r: SiklusIngredientRow): SiklusIngredientRow => {
+      const updated = { ...r, [field]: value };
+      if (field === 'bahanMasakan') {
+        const tkpi = findBestTkpiMatch(String(value || ''), tkpiList);
+        if (tkpi && String(value || '').trim().toLowerCase() === tkpi.namaBahan.toLowerCase()) {
+          return applyTkpiCalcToRow(
+            { ...updated, tkpiId: tkpi.id, bddPersen: tkpi.bddPersen },
+            tkpi,
+            { beratBersih: updated.beratBersih }
+          );
+        }
+        return { ...updated, tkpiId: tkpi?.id };
+      }
+      if (field === 'beratBersih') {
+        const tkpi = resolveTkpiForRow(updated);
+        return applyTkpiCalcToRow(updated, tkpi, { beratBersih: Number(value) || 0 });
+      }
+      if (field === 'beratKotor') {
+        const tkpi = resolveTkpiForRow(updated);
+        const bdd = updated.bddPersen ?? tkpi?.bddPersen ?? 100;
+        if (tkpi) {
+          return applyTkpiCalcToRow(updated, tkpi, { beratKotor: Number(value) || 0, bddPersen: bdd });
+        }
+        const net = round1((Number(value) || 0) * (bdd / 100));
+        return { ...updated, beratKotor: Number(value) || 0, beratBersih: net };
+      }
+      return updated;
+    };
+
     if (portion === 'porsiKecil') {
       const targetRow = localPorsiKecil.find(r => r.id === id);
       const pairKey = targetRow?.pairKey;
 
       setLocalPorsiKecil(prev =>
-        prev.map(r => (r.id === id ? { ...r, [field]: value } : r))
+        prev.map(r => (r.id === id ? updateSingleRow(r) : r))
       );
 
-      // Automatic sync of Bahan Masakan from Porsi Kecil to Porsi Besar
+      // Automatic sync of Bahan Masakan from Porsi Kecil to Porsi Besar (and auto-recalc Porsi Besar!)
       if (field === 'bahanMasakan') {
+        const matchedTkpi = findBestTkpiMatch(String(value || ''), tkpiList);
+        const isExactTkpi =
+          matchedTkpi &&
+          String(value || '').trim().toLowerCase() === matchedTkpi.namaBahan.toLowerCase();
+
+        const syncBahanToBesarRow = (r: SiklusIngredientRow): SiklusIngredientRow => {
+          const base = { ...r, bahanMasakan: value, tkpiId: matchedTkpi?.id };
+          if (isExactTkpi && matchedTkpi) {
+            return applyTkpiCalcToRow(base, matchedTkpi, { beratBersih: base.beratBersih });
+          }
+          return base;
+        };
+
         setLocalPorsiBesar(prev => {
           if (pairKey) {
-            return prev.map(r => (r.pairKey === pairKey ? { ...r, bahanMasakan: value } : r));
+            return prev.map(r => (r.pairKey === pairKey ? syncBahanToBesarRow(r) : r));
           }
           if (targetRow) {
             const sameDishKecil = localPorsiKecil.filter(r => r.namaMasakan === targetRow.namaMasakan);
@@ -403,7 +550,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               if (r.namaMasakan === targetRow.namaMasakan) {
                 if (countInDish === indexInDish) {
                   countInDish++;
-                  return { ...r, bahanMasakan: value };
+                  return syncBahanToBesarRow(r);
                 }
                 countInDish++;
               }
@@ -416,7 +563,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     } else {
       // Direct update on Porsi Besar fields (nutritional gramature or custom values)
       setLocalPorsiBesar(prev =>
-        prev.map(r => (r.id === id ? { ...r, [field]: value } : r))
+        prev.map(r => (r.id === id ? updateSingleRow(r) : r))
       );
     }
   };
@@ -514,6 +661,8 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
         porsiKecil: localPorsiKecil,
         porsiBesar: localPorsiBesar,
         customColumns,
+        sasaranKecil,
+        sasaranBesar,
         isLocked: true,
         imageUrl: finalImageUrl
       };
@@ -521,11 +670,14 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
       const savedDoc = await saveSiklusMenuCycleDoc(selectedDate, payload);
 
       try {
-        await fetch('/api/mysql/siklus-menu', {
+        await fetch('/api/siklus-menu', {
           method: 'POST',
           headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             ...savedDoc,
+            sasaranKecil,
+            sasaranBesar,
+            serat: totalsBesar.serat,
             image_url: finalImageUrl
           })
         });
@@ -594,7 +746,9 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
           porsiKecil: localPorsiKecil,
           porsiBesar: localPorsiBesar,
           customColumns,
-          masterMenuDishes: currentMasterMenu.menuItems || []
+          masterMenuDishes: currentMasterMenu.menuItems || [],
+          sasaranKecil,
+          sasaranBesar
         };
       }
       if (savedCycles[dt]) {
@@ -603,7 +757,9 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
           porsiKecil: savedCycles[dt].porsiKecil || [],
           porsiBesar: savedCycles[dt].porsiBesar || [],
           customColumns: savedCycles[dt].customColumns || [],
-          masterMenuDishes: mm?.menuItems || []
+          masterMenuDishes: mm?.menuItems || [],
+          sasaranKecil: savedCycles[dt].sasaranKecil || 'SD 1-3',
+          sasaranBesar: savedCycles[dt].sasaranBesar || 'SMP/SMA'
         };
       }
       const generated = buildDefaultRowsFromMaster(dt, mm?.menuItems || []);
@@ -612,7 +768,9 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
         porsiKecil: generated.pk,
         porsiBesar: generated.pb,
         customColumns: [],
-        masterMenuDishes: mm?.menuItems || []
+        masterMenuDishes: mm?.menuItems || [],
+        sasaranKecil: 'SD 1-3' as TargetGroupKey,
+        sasaranBesar: 'SMP/SMA' as TargetGroupKey
       };
     });
   }, [
@@ -623,6 +781,8 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     localPorsiKecil,
     localPorsiBesar,
     customColumns,
+    sasaranKecil,
+    sasaranBesar,
     masterMenus,
     savedCycles
   ]);
@@ -695,18 +855,44 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     });
 
     return {
-      beratBersih: parseFloat(totals.beratBersih.toFixed(2)),
-      energi: parseFloat(totals.energi.toFixed(2)),
-      protein: parseFloat(totals.protein.toFixed(2)),
-      lemak: parseFloat(totals.lemak.toFixed(2)),
-      karbohidrat: parseFloat(totals.karbohidrat.toFixed(2)),
-      serat: parseFloat(totals.serat.toFixed(2)),
+      beratBersih: round1(totals.beratBersih),
+      energi: round1(totals.energi),
+      protein: round1(totals.protein),
+      lemak: round1(totals.lemak),
+      karbohidrat: round1(totals.karbohidrat),
+      serat: round1(totals.serat),
       customs: totals.customs
     };
   };
 
   const totalsKecil = useMemo(() => calculateTotals(localPorsiKecil), [localPorsiKecil]);
   const totalsBesar = useMemo(() => calculateTotals(localPorsiBesar), [localPorsiBesar]);
+
+  const evalKecil = useMemo(
+    () => calculateNutrition(localPorsiKecil.map(r => ({
+      namaBahan: r.bahanMasakan,
+      beratBersih: r.beratBersih,
+      energi: r.energi,
+      protein: r.protein,
+      lemak: r.lemak,
+      karbohidrat: r.karbohidrat,
+      serat: r.serat,
+    })), sasaranKecil),
+    [localPorsiKecil, sasaranKecil]
+  );
+
+  const evalBesar = useMemo(
+    () => calculateNutrition(localPorsiBesar.map(r => ({
+      namaBahan: r.bahanMasakan,
+      beratBersih: r.beratBersih,
+      energi: r.energi,
+      protein: r.protein,
+      lemak: r.lemak,
+      karbohidrat: r.karbohidrat,
+      serat: r.serat,
+    })), sasaranBesar),
+    [localPorsiBesar, sasaranBesar]
+  );
 
   // Group rows by dish to enable multi-row grouping under each dish
   const groupRowsByDish = (rows: SiklusIngredientRow[]) => {
@@ -722,6 +908,16 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     return groups;
   };
 
+  const getAkgBadgeClass = (pct: number) => {
+    if (pct >= 90) {
+      return 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700';
+    }
+    if (pct >= 70) {
+      return 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700';
+    }
+    return 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-700';
+  };
+
   // Render Single Table Component
   const renderNutritionTable = (
     title: string,
@@ -729,22 +925,40 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     rows: SiklusIngredientRow[],
     totals: ReturnType<typeof calculateTotals>,
     headerBg: string,
-    targetKalori: string
+    sasaranGroup: TargetGroupKey,
+    onChangeSasaran: (next: TargetGroupKey) => void,
+    evalResult: ReturnType<typeof calculateNutrition>
   ) => {
     const grouped = groupRowsByDish(rows);
     const isPorsiKecil = portion === 'porsiKecil';
 
     return (
       <div className="flex-1 min-w-[340px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs flex flex-col">
-        {/* Table Banner Header matching user's Excel style */}
-        <div className={`${headerBg} text-amber-950 px-4 py-2 text-center border-b border-amber-300 font-black tracking-wider text-xs sm:text-sm uppercase shadow-2xs flex items-center justify-center gap-2`}>
-          <span>{title}</span>
-          {!isPorsiKecil && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-600/30 text-amber-950 border border-amber-600/40 normal-case flex items-center gap-1">
-              <Link className="w-3 h-3" />
-              <span>Sinkron dari Porsi Kecil</span>
-            </span>
-          )}
+        {/* Table Banner Header */}
+        <div className={`${headerBg} text-amber-950 px-4 py-2 text-center border-b border-amber-300 font-black tracking-wider text-xs sm:text-sm uppercase shadow-2xs flex flex-wrap items-center justify-between gap-2`}>
+          <div className="flex items-center gap-2">
+            <span>{title}</span>
+            {!isPorsiKecil && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-600/30 text-amber-950 border border-amber-600/40 normal-case flex items-center gap-1">
+                <Link className="w-3 h-3" />
+                <span>Sinkron dari Porsi Kecil</span>
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 normal-case">
+            <span className="text-[10px] font-bold text-amber-950">Sasaran AKG:</span>
+            <select
+              value={sasaranGroup}
+              onChange={(e) => onChangeSasaran(e.target.value as TargetGroupKey)}
+              className="px-2 py-0.5 rounded-lg bg-white/90 text-amber-950 border border-amber-600/40 text-[11px] font-bold outline-none cursor-pointer"
+            >
+              {Object.values(AKG_TARGET_GROUPS).map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.key}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <div className="bg-amber-100/90 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-4 py-1.5 text-center text-xs font-bold border-b border-amber-200 dark:border-amber-900 flex items-center justify-center gap-2">
           <span>{formatDateIndo(selectedDate)}</span>
@@ -764,26 +978,26 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 <th className="py-2 px-3 border-r border-slate-200 dark:border-slate-700 w-36 whitespace-nowrap">
                   Nama Masakan
                 </th>
-                <th className="py-2 px-3 border-r border-slate-200 dark:border-slate-700 min-w-[130px]">
-                  Bahan Masakan {!isPorsiKecil && <span className="text-[10px] text-emerald-600 font-medium">(Otomatis)</span>}
+                <th className="py-2 px-3 border-r border-slate-200 dark:border-slate-700 min-w-[140px]">
+                  Nama Bahan {!isPorsiKecil && <span className="text-[10px] text-emerald-600 font-medium">(Otomatis)</span>}
                 </th>
-                <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-20 whitespace-nowrap">
-                  Berat Bersih (gr)
+                <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-24 whitespace-nowrap">
+                  Gramasi Bersih (g)
                 </th>
                 <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-20 whitespace-nowrap bg-amber-50/50 dark:bg-amber-950/20">
                   Energi (kkal)
                 </th>
                 <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-16 whitespace-nowrap">
-                  Protein (gr)
+                  Protein (g)
                 </th>
                 <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-16 whitespace-nowrap">
-                  Lemak (gr)
+                  Lemak (g)
                 </th>
-                <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-16 whitespace-nowrap">
-                  Karbo (gr)
+                <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-20 whitespace-nowrap">
+                  Karbohidrat (g)
                 </th>
-                <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-16 whitespace-nowrap">
-                  Serat (gr)
+                <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-16 whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20">
+                  Serat (g)
                 </th>
                 {customColumns.map(col => (
                   <th key={col.id} className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-20 whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20">
@@ -841,7 +1055,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                         </td>
                       )}
 
-                      {/* Bahan Masakan: In Porsi Kecil it's the master input; in Porsi Besar it reflects Porsi Kecil */}
+                      {/* Nama Bahan (TKPI linked / searchable datalist): In Porsi Kecil it's master input */}
                       <td className="py-1 px-2 border-r border-slate-200 dark:border-slate-700">
                         {isLocked ? (
                           <span className="px-2 py-1 block text-slate-800 dark:text-slate-200 font-medium">
@@ -850,11 +1064,12 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                         ) : isPorsiKecil ? (
                           <input
                             type="text"
+                            list="tkpi-bahan-options"
                             value={row.bahanMasakan}
                             onChange={(e) =>
                               handleUpdateRow('porsiKecil', row.id, 'bahanMasakan', e.target.value)
                             }
-                            placeholder="Nama bahan..."
+                            placeholder="Ketik / pilih TKPI..."
                             className="w-full px-2 py-1 bg-transparent hover:bg-white dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 border border-transparent focus:border-emerald-400 rounded text-slate-800 dark:text-slate-200 font-medium outline-none transition-all"
                           />
                         ) : (
@@ -1026,11 +1241,11 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               ))}
             </tbody>
 
-            {/* Total Footer Row matching the gold bar in image */}
+            {/* 3-Row Nutritional Footer: Total, Target AKG Sasaran, % Pencapaian AKG */}
             <tfoot>
               <tr className="bg-amber-400 text-amber-950 font-black text-xs border-t-2 border-amber-500">
-                <td colSpan={2} className="py-2 px-3 text-center uppercase tracking-wider border-r border-amber-500">
-                  TOTAL
+                <td colSpan={2} className="py-2 px-3 text-left uppercase tracking-wider border-r border-amber-500">
+                  TOTAL KANDUNGAN GIZI PER PORSI
                 </td>
                 <td className="py-2 px-2 text-right border-r border-amber-500">
                   {totals.beratBersih}
@@ -1057,6 +1272,74 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 ))}
                 {!isLocked && <td></td>}
               </tr>
+              <tr className="bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-bold text-[11px] border-t border-slate-300 dark:border-slate-700">
+                <td colSpan={2} className="py-1.5 px-3 text-left uppercase border-r border-slate-200 dark:border-slate-700">
+                  TARGET AKG SASARAN ({evalResult.targetGroup})
+                </td>
+                <td className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700 text-slate-400">
+                  -
+                </td>
+                <td className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  {evalResult.targetAkg.energi}
+                </td>
+                <td className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  {evalResult.targetAkg.protein}
+                </td>
+                <td className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  {evalResult.targetAkg.lemak}
+                </td>
+                <td className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  {evalResult.targetAkg.karbohidrat}
+                </td>
+                <td className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  {evalResult.targetAkg.serat}
+                </td>
+                {customColumns.map(col => (
+                  <td key={col.id} className="py-1.5 px-2 text-right border-r border-slate-200 dark:border-slate-700 text-slate-400">
+                    -
+                  </td>
+                ))}
+                {!isLocked && <td></td>}
+              </tr>
+              <tr className="bg-white dark:bg-slate-900 font-extrabold text-[11px] border-t border-slate-200 dark:border-slate-700">
+                <td colSpan={2} className="py-2 px-3 text-left uppercase text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700">
+                  % PENCAPAIAN AKG
+                </td>
+                <td className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700 text-slate-400">
+                  -
+                </td>
+                <td className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${getAkgBadgeClass(evalResult.pencapaian.energi.persentase)}`}>
+                    {evalResult.pencapaian.energi.persentase}%
+                  </span>
+                </td>
+                <td className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${getAkgBadgeClass(evalResult.pencapaian.protein.persentase)}`}>
+                    {evalResult.pencapaian.protein.persentase}%
+                  </span>
+                </td>
+                <td className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${getAkgBadgeClass(evalResult.pencapaian.lemak.persentase)}`}>
+                    {evalResult.pencapaian.lemak.persentase}%
+                  </span>
+                </td>
+                <td className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${getAkgBadgeClass(evalResult.pencapaian.karbohidrat.persentase)}`}>
+                    {evalResult.pencapaian.karbohidrat.persentase}%
+                  </span>
+                </td>
+                <td className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700">
+                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-black ${getAkgBadgeClass(evalResult.pencapaian.serat.persentase)}`}>
+                    {evalResult.pencapaian.serat.persentase}%
+                  </span>
+                </td>
+                {customColumns.map(col => (
+                  <td key={col.id} className="py-2 px-2 text-right border-r border-slate-200 dark:border-slate-700 text-slate-400">
+                    -
+                  </td>
+                ))}
+                {!isLocked && <td></td>}
+              </tr>
             </tfoot>
           </table>
         </div>
@@ -1064,19 +1347,31 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
         {/* Nutritional Summary Footer Card */}
         <div className="p-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-600 dark:text-slate-300">Target AKG SPPG:</span>
+            <span className="font-bold text-slate-600 dark:text-slate-300">Target AKG ({evalResult.targetAkg.label}):</span>
             <span className="px-2 py-0.5 rounded-full font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
-              {targetKalori}
+              {evalResult.targetAkg.energi} kkal | Serat {evalResult.targetAkg.serat}g
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="font-bold text-slate-600 dark:text-slate-300">Status Evaluasi:</span>
             {totals.energi > 0 ? (
-              <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Memenuhi Standar AKG</span>
-              </span>
+              evalResult.overallStatus === 'memenuhi' ? (
+                <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Memenuhi Standar AKG ({evalResult.pencapaian.energi.persentase}%)</span>
+                </span>
+              ) : evalResult.overallStatus === 'mendekati' ? (
+                <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 px-2 py-0.5 rounded-full border border-amber-300 dark:border-amber-700">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Mendekati Target AKG ({evalResult.pencapaian.energi.persentase}%)</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 font-bold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950 px-2 py-0.5 rounded-full border border-rose-300 dark:border-rose-700">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Kurang dari Target AKG ({evalResult.pencapaian.energi.persentase}%)</span>
+                </span>
+              )
             ) : (
               <span className="text-slate-400">Belum ada isian</span>
             )}
@@ -1175,6 +1470,29 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 Porsi Besar
               </button>
             </div>
+
+            {/* Database Bahan TKPI & Hitung Otomatis */}
+            <button
+              type="button"
+              onClick={() => setIsTkpiModalOpen(true)}
+              className="px-3.5 py-2 rounded-2xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-all cursor-pointer flex items-center gap-1.5"
+              title="Kelola Master Bahan Baku Gizi (TKPI per 100g BDD)"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Database TKPI ({tkpiList.length})</span>
+            </button>
+
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={handleRecalculateAllTkpi}
+                className="px-3.5 py-2 rounded-2xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition-all cursor-pointer flex items-center gap-1.5"
+                title="Hitung ulang otomatis kandungan gizi berdasarkan gramasi & TKPI"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Hitung Ulang TKPI</span>
+              </button>
+            )}
 
             {/* Manage/Add Columns (active when unlocked) */}
             <button
@@ -1429,7 +1747,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
           </div>
         </div>
       ) : (
-        /* Data Tables matching user screenshot */
+        /* Data Tables with TKPI Calculation & AKG Evaluation */
         <div className="space-y-4">
           <div className="flex flex-col xl:flex-row gap-5 items-stretch">
             {(activeTab === 'both' || activeTab === 'porsiKecil') &&
@@ -1439,7 +1757,9 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 localPorsiKecil,
                 totalsKecil,
                 'bg-amber-500',
-                '625 - 710 Kkal'
+                sasaranKecil,
+                setSasaranKecil,
+                evalKecil
               )}
 
             {(activeTab === 'both' || activeTab === 'porsiBesar') &&
@@ -1449,11 +1769,30 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 localPorsiBesar,
                 totalsBesar,
                 'bg-amber-500',
-                '710 - 800 Kkal'
+                sasaranBesar,
+                setSasaranBesar,
+                evalBesar
               )}
           </div>
         </div>
       )}
+
+      {/* Shared TKPI Datalist for fast ingredient lookup */}
+      <datalist id="tkpi-bahan-options">
+        {tkpiList.map((item) => (
+          <option key={item.id} value={item.namaBahan}>
+            {item.kategori} • BDD {item.bddPersen}% • {item.energiKkal} kkal / 100g • Serat {item.seratG}g
+          </option>
+        ))}
+      </datalist>
+
+      {/* Modal: Kelola Master Bahan TKPI */}
+      <TkpiManagerModal
+        isOpen={isTkpiModalOpen}
+        onClose={() => setIsTkpiModalOpen(false)}
+        tkpiList={tkpiList}
+        onTkpiListChange={setTkpiList}
+      />
 
       {/* Modal: Tambah Kolom Nutrisi Baru */}
       {isColumnModalOpen && (

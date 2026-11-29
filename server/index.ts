@@ -28,6 +28,7 @@ import distribusiRoutes, { laporanDistribusiRouter } from './routes/distribusi';
 import foodWasteRoutes from './routes/foodWaste';
 import petugasRoutes from './routes/petugas';
 import mysqlOperationalRoutes from './routes/mysqlOperational';
+import { bahanTkpiRouter, masterMenuRouter, siklusMenuRouter } from './routes/nutritionTkpi';
 import { initMysqlTables } from './db';
 import { swaggerSpec } from './docs/swagger';
 import {
@@ -287,6 +288,9 @@ async function startServer() {
   app.use('/api/v1/petugas', petugasRoutes);
   app.use('/api/petugas', petugasRoutes);
   app.use('/api/mysql', mysqlOperationalRoutes);
+  app.use('/api/bahan-tkpi', bahanTkpiRouter);
+  app.use('/api/master-menu', masterMenuRouter);
+  app.use('/api/siklus-menu', siklusMenuRouter);
 
   // Prevent any unmatched /api/* endpoint from falling through to SPA HTML
   app.all('/api/*', (req: Request, res: Response) => {

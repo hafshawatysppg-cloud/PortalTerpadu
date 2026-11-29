@@ -206,6 +206,42 @@ export async function initMysqlTables(): Promise<{
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS master_bahan_tkpi (
+        id VARCHAR(64) PRIMARY KEY,
+        nama_bahan VARCHAR(255) NOT NULL,
+        kategori VARCHAR(60) NOT NULL DEFAULT 'Karbohidrat',
+        bdd_persen DECIMAL(6,2) NOT NULL DEFAULT 100.00,
+        energi_kkal DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        protein_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        lemak_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        karbohidrat_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        serat_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_tkpi_nama (nama_bahan),
+        INDEX idx_tkpi_kategori (kategori)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS master_menu_mysql (
+        id VARCHAR(64) PRIMARY KEY,
+        tanggal_pelaksanaan VARCHAR(20) NOT NULL,
+        menu_items JSON NULL,
+        sasaran_akg VARCHAR(40) DEFAULT 'SD 4-6',
+        komponen_bahan JSON NULL,
+        total_energi DECIMAL(10,2) DEFAULT 0,
+        total_protein DECIMAL(10,2) DEFAULT 0,
+        total_lemak DECIMAL(10,2) DEFAULT 0,
+        total_karbohidrat DECIMAL(10,2) DEFAULT 0,
+        serat DECIMAL(10,2) DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_master_menu_tanggal (tanggal_pelaksanaan)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     // Upgrade existing VARCHAR(500) image columns safely to MEDIUMTEXT on pre-existing DBs
     const alterStatements = [
       'ALTER TABLE menu_harian_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
@@ -225,6 +261,67 @@ export async function initMysqlTables(): Promise<{
       } catch {
         // Ignore if already MEDIUMTEXT or permission restricted
       }
+    }
+
+    // Safely ensure serat and nutrition columns exist on legacy tables (compatible with MySQL 5.7/8.0 & MariaDB)
+    const columnMigrations: Array<{ table: string; column: string; ddl: string }> = [
+      { table: 'master_bahan_tkpi', column: 'serat_g', ddl: 'DECIMAL(10,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_menu_mysql', column: 'serat', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'master_menu_mysql', column: 'sasaran_akg', ddl: "VARCHAR(40) DEFAULT 'SD 4-6'" },
+      { table: 'master_menu_mysql', column: 'komponen_bahan', ddl: 'JSON NULL' },
+      { table: 'master_menu_mysql', column: 'total_energi', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'master_menu_mysql', column: 'total_protein', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'master_menu_mysql', column: 'total_lemak', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'master_menu_mysql', column: 'total_karbohidrat', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'siklus_menu_mysql', column: 'serat', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'siklus_menu_mysql', column: 'sasaran_kecil', ddl: "VARCHAR(40) DEFAULT 'SD 1-3'" },
+      { table: 'siklus_menu_mysql', column: 'sasaran_besar', ddl: "VARCHAR(40) DEFAULT 'SMP/SMA'" },
+      { table: 'menu_harian_mysql', column: 'serat_gram', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+    ];
+    for (const mig of columnMigrations) {
+      try {
+        const [cols] = await activePool.query<RowDataPacket[]>(
+          `SHOW COLUMNS FROM \`${mig.table}\` LIKE ?`,
+          [mig.column]
+        );
+        if (!Array.isArray(cols) || cols.length === 0) {
+          await activePool.execute(
+            `ALTER TABLE \`${mig.table}\` ADD COLUMN \`${mig.column}\` ${mig.ddl}`
+          );
+        }
+      } catch {
+        // Ignore if column already exists or restricted
+      }
+    }
+
+    // Seed master_bahan_tkpi if empty
+    try {
+      const [countRows] = await activePool.query<RowDataPacket[]>(
+        'SELECT COUNT(*) AS total FROM master_bahan_tkpi'
+      );
+      const total = Number(countRows?.[0]?.total || 0);
+      if (total === 0) {
+        for (const item of DEFAULT_TKPI_SEED_ROWS) {
+          await activePool.execute(
+            `INSERT IGNORE INTO master_bahan_tkpi (
+              id, nama_bahan, kategori, bdd_persen, energi_kkal, protein_g, lemak_g, karbohidrat_g, serat_g
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              item.id,
+              item.namaBahan,
+              item.kategori,
+              item.bddPersen,
+              item.energiKkal,
+              item.proteinG,
+              item.lemakG,
+              item.karbohidratG,
+              item.seratG,
+            ]
+          );
+        }
+      }
+    } catch {
+      // Ignore seed error
     }
 
     tablesInitialized = true;
@@ -263,6 +360,8 @@ export async function getMysqlStatus() {
     tables: [
       'menu_harian_mysql',
       'siklus_menu_mysql',
+      'master_menu_mysql',
+      'master_bahan_tkpi',
       'laporan_distribusi_mysql',
       'suhu_ompreng_mysql',
       'barang_datang_mysql',
@@ -437,6 +536,9 @@ export const mysqlSiklusMenu = {
       porsiKecil: safeParseJsonField(r.porsi_kecil, []),
       porsiBesar: safeParseJsonField(r.porsi_besar, []),
       customColumns: safeParseJsonField(r.custom_columns, []),
+      sasaranKecil: r.sasaran_kecil || 'SD 1-3',
+      sasaranBesar: r.sasaran_besar || 'SMP/SMA',
+      serat: Number(r.serat) || 0,
       isLocked: Boolean(r.is_locked),
       imageUrl: r.image_url || '',
       image_url: r.image_url || '',
@@ -451,14 +553,23 @@ export const mysqlSiklusMenu = {
     if (!activePool) return false;
 
     const imageUrl = sanitizeMysqlImageUrl(record.image_url ?? record.imageUrl ?? record.fotoUrl);
+    const porsiBesarArr = Array.isArray(record.porsiBesar) ? record.porsiBesar : [];
+    const computedSerat =
+      record.serat !== undefined
+        ? Number(record.serat) || 0
+        : porsiBesarArr.reduce((acc: number, row: any) => acc + (Number(row?.serat) || 0), 0);
+
     await activePool.execute<ResultSetHeader>(
       `INSERT INTO siklus_menu_mysql (
-        id, tanggal, porsi_kecil, porsi_besar, custom_columns, is_locked, image_url, petugas
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        id, tanggal, porsi_kecil, porsi_besar, custom_columns, sasaran_kecil, sasaran_besar, serat, is_locked, image_url, petugas
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         porsi_kecil = VALUES(porsi_kecil),
         porsi_besar = VALUES(porsi_besar),
         custom_columns = VALUES(custom_columns),
+        sasaran_kecil = VALUES(sasaran_kecil),
+        sasaran_besar = VALUES(sasaran_besar),
+        serat = VALUES(serat),
         is_locked = VALUES(is_locked),
         image_url = VALUES(image_url),
         petugas = VALUES(petugas)`,
@@ -468,6 +579,9 @@ export const mysqlSiklusMenu = {
         JSON.stringify(record.porsiKecil || []),
         JSON.stringify(record.porsiBesar || []),
         JSON.stringify(record.customColumns || []),
+        String(record.sasaranKecil || 'SD 1-3'),
+        String(record.sasaranBesar || 'SMP/SMA'),
+        Math.round(computedSerat * 10) / 10,
         record.isLocked ? 1 : 0,
         imageUrl,
         String(record.petugas || 'Ahli Gizi SPPG'),
@@ -873,3 +987,217 @@ export const mysqlBarangDatang = {
     return result.affectedRows > 0;
   },
 };
+
+// ============================================================================
+// 6. MASTER BAHAN TKPI MYSQL REPOSITORY
+// ============================================================================
+export const DEFAULT_TKPI_SEED_ROWS = [
+  { id: 'tkpi-beras', namaBahan: 'Beras', kategori: 'Karbohidrat', bddPersen: 100, energiKkal: 357.0, proteinG: 8.4, lemakG: 1.7, karbohidratG: 77.1, seratG: 0.2 },
+  { id: 'tkpi-nasi', namaBahan: 'Nasi Putih', kategori: 'Karbohidrat', bddPersen: 100, energiKkal: 180.0, proteinG: 3.0, lemakG: 0.3, karbohidratG: 39.8, seratG: 0.2 },
+  { id: 'tkpi-jagung', namaBahan: 'Jagung Pipil Kuning', kategori: 'Karbohidrat', bddPersen: 90, energiKkal: 147.0, proteinG: 5.1, lemakG: 0.7, karbohidratG: 31.5, seratG: 2.8 },
+  { id: 'tkpi-kentang', namaBahan: 'Kentang', kategori: 'Karbohidrat', bddPersen: 85, energiKkal: 62.0, proteinG: 2.1, lemakG: 0.2, karbohidratG: 13.5, seratG: 0.5 },
+  { id: 'tkpi-terigu', namaBahan: 'Tepung Terigu', kategori: 'Karbohidrat', bddPersen: 100, energiKkal: 333.0, proteinG: 9.0, lemakG: 1.0, karbohidratG: 77.2, seratG: 0.3 },
+  { id: 'tkpi-ayam', namaBahan: 'Daging Ayam', kategori: 'Lauk Hewani', bddPersen: 58, energiKkal: 298.0, proteinG: 18.2, lemakG: 25.0, karbohidratG: 0.0, seratG: 0.0 },
+  { id: 'tkpi-ayam-fillet', namaBahan: 'Daging Ayam Fillet (Dada)', kategori: 'Lauk Hewani', bddPersen: 100, energiKkal: 165.0, proteinG: 23.0, lemakG: 3.6, karbohidratG: 0.0, seratG: 0.0 },
+  { id: 'tkpi-telur', namaBahan: 'Telur Ayam', kategori: 'Lauk Hewani', bddPersen: 89, energiKkal: 154.0, proteinG: 12.4, lemakG: 10.8, karbohidratG: 0.7, seratG: 0.0 },
+  { id: 'tkpi-sapi', namaBahan: 'Daging Sapi', kategori: 'Lauk Hewani', bddPersen: 100, energiKkal: 273.0, proteinG: 17.5, lemakG: 22.0, karbohidratG: 0.0, seratG: 0.0 },
+  { id: 'tkpi-ikan-tuna', namaBahan: 'Ikan Tuna Segar', kategori: 'Lauk Hewani', bddPersen: 80, energiKkal: 108.0, proteinG: 23.4, lemakG: 1.0, karbohidratG: 0.0, seratG: 0.0 },
+  { id: 'tkpi-ikan-kembung', namaBahan: 'Ikan Kembung', kategori: 'Lauk Hewani', bddPersen: 80, energiKkal: 125.0, proteinG: 21.3, lemakG: 3.4, karbohidratG: 2.2, seratG: 0.0 },
+  { id: 'tkpi-tempe', namaBahan: 'Tempe', kategori: 'Lauk Nabati', bddPersen: 100, energiKkal: 201.0, proteinG: 20.8, lemakG: 8.8, karbohidratG: 13.5, seratG: 1.4 },
+  { id: 'tkpi-tahu', namaBahan: 'Tahu', kategori: 'Lauk Nabati', bddPersen: 100, energiKkal: 80.0, proteinG: 10.9, lemakG: 4.7, karbohidratG: 0.8, seratG: 0.1 },
+  { id: 'tkpi-wortel', namaBahan: 'Wortel', kategori: 'Sayur', bddPersen: 80, energiKkal: 36.0, proteinG: 1.0, lemakG: 0.6, karbohidratG: 7.9, seratG: 1.0 },
+  { id: 'tkpi-bayam', namaBahan: 'Bayam', kategori: 'Sayur', bddPersen: 71, energiKkal: 16.0, proteinG: 0.9, lemakG: 0.4, karbohidratG: 2.9, seratG: 0.7 },
+  { id: 'tkpi-buncis', namaBahan: 'Buncis', kategori: 'Sayur', bddPersen: 90, energiKkal: 34.0, proteinG: 2.4, lemakG: 0.3, karbohidratG: 7.2, seratG: 1.9 },
+  { id: 'tkpi-brokoli', namaBahan: 'Brokoli', kategori: 'Sayur', bddPersen: 75, energiKkal: 34.0, proteinG: 2.8, lemakG: 0.4, karbohidratG: 6.6, seratG: 2.6 },
+  { id: 'tkpi-tauge', namaBahan: 'Tauge Kacang Hijau', kategori: 'Sayur', bddPersen: 100, energiKkal: 34.0, proteinG: 3.7, lemakG: 1.2, karbohidratG: 4.3, seratG: 1.1 },
+  { id: 'tkpi-pisang', namaBahan: 'Pisang', kategori: 'Buah', bddPersen: 75, energiKkal: 108.0, proteinG: 1.0, lemakG: 0.8, karbohidratG: 24.3, seratG: 1.9 },
+  { id: 'tkpi-pepaya', namaBahan: 'Pepaya', kategori: 'Buah', bddPersen: 75, energiKkal: 46.0, proteinG: 0.5, lemakG: 0.1, karbohidratG: 12.2, seratG: 1.6 },
+  { id: 'tkpi-semangka', namaBahan: 'Semangka', kategori: 'Buah', bddPersen: 46, energiKkal: 28.0, proteinG: 0.5, lemakG: 0.2, karbohidratG: 6.9, seratG: 0.4 },
+  { id: 'tkpi-jeruk', namaBahan: 'Jeruk Manis', kategori: 'Buah', bddPersen: 72, energiKkal: 45.0, proteinG: 0.9, lemakG: 0.2, karbohidratG: 11.2, seratG: 1.4 },
+  { id: 'tkpi-kelengkeng', namaBahan: 'Kelengkeng', kategori: 'Buah', bddPersen: 60, energiKkal: 60.0, proteinG: 1.3, lemakG: 0.1, karbohidratG: 15.1, seratG: 1.1 },
+  { id: 'tkpi-minyak-sawit', namaBahan: 'Minyak Sawit', kategori: 'Bumbu & Minyak', bddPersen: 100, energiKkal: 884.0, proteinG: 0.0, lemakG: 100.0, karbohidratG: 0.0, seratG: 0.0 },
+  { id: 'tkpi-gula-pasir', namaBahan: 'Gula Pasir', kategori: 'Bumbu & Minyak', bddPersen: 100, energiKkal: 394.0, proteinG: 0.0, lemakG: 0.0, karbohidratG: 94.0, seratG: 0.0 },
+  { id: 'tkpi-bawang-merah', namaBahan: 'Bawang Merah', kategori: 'Bumbu & Minyak', bddPersen: 90, energiKkal: 46.0, proteinG: 1.5, lemakG: 0.3, karbohidratG: 9.2, seratG: 1.7 },
+];
+
+export const mysqlBahanTkpi = {
+  async list(filters?: { kategori?: string; search?: string }) {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (filters?.kategori?.trim() && filters.kategori !== 'Semua') {
+      conditions.push('kategori = ?');
+      params.push(filters.kategori.trim());
+    }
+    if (filters?.search?.trim()) {
+      conditions.push('nama_bahan LIKE ?');
+      params.push(`%${filters.search.trim()}%`);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      `SELECT * FROM master_bahan_tkpi ${whereClause} ORDER BY kategori ASC, nama_bahan ASC`,
+      params
+    );
+
+    return rows.map((r) => ({
+      id: r.id,
+      namaBahan: r.nama_bahan,
+      kategori: r.kategori || 'Karbohidrat',
+      bddPersen: Number(r.bdd_persen) || 100,
+      energiKkal: Number(r.energi_kkal) || 0,
+      proteinG: Number(r.protein_g) || 0,
+      lemakG: Number(r.lemak_g) || 0,
+      karbohidratG: Number(r.karbohidrat_g) || 0,
+      seratG: Number(r.serat_g) || 0,
+    }));
+  },
+
+  async upsert(record: Record<string, any>): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO master_bahan_tkpi (
+        id, nama_bahan, kategori, bdd_persen, energi_kkal, protein_g, lemak_g, karbohidrat_g, serat_g
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        nama_bahan = VALUES(nama_bahan),
+        kategori = VALUES(kategori),
+        bdd_persen = VALUES(bdd_persen),
+        energi_kkal = VALUES(energi_kkal),
+        protein_g = VALUES(protein_g),
+        lemak_g = VALUES(lemak_g),
+        karbohidrat_g = VALUES(karbohidrat_g),
+        serat_g = VALUES(serat_g)`,
+      [
+        String(record.id),
+        String(record.namaBahan || record.nama_bahan || '').trim(),
+        String(record.kategori || 'Karbohidrat'),
+        Number(record.bddPersen ?? record.bdd_persen ?? 100) || 100,
+        Number(record.energiKkal ?? record.energi_kkal ?? 0) || 0,
+        Number(record.proteinG ?? record.protein_g ?? 0) || 0,
+        Number(record.lemakG ?? record.lemak_g ?? 0) || 0,
+        Number(record.karbohidratG ?? record.karbohidrat_g ?? 0) || 0,
+        Number(record.seratG ?? record.serat_g ?? 0) || 0,
+      ]
+    );
+    return true;
+  },
+
+  async delete(id: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'DELETE FROM master_bahan_tkpi WHERE id = ?',
+      [id]
+    );
+    return result.affectedRows > 0;
+  },
+};
+
+// ============================================================================
+// 7. MASTER MENU MYSQL REPOSITORY
+// ============================================================================
+export const mysqlMasterMenu = {
+  async list(filters?: { tanggal?: string; startDate?: string; endDate?: string }) {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (filters?.tanggal?.trim()) {
+      conditions.push('tanggal_pelaksanaan = ?');
+      params.push(filters.tanggal.trim());
+    }
+    if (filters?.startDate?.trim()) {
+      conditions.push('tanggal_pelaksanaan >= ?');
+      params.push(filters.startDate.trim());
+    }
+    if (filters?.endDate?.trim()) {
+      conditions.push('tanggal_pelaksanaan <= ?');
+      params.push(filters.endDate.trim());
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      `SELECT * FROM master_menu_mysql ${whereClause} ORDER BY tanggal_pelaksanaan DESC, created_at DESC`,
+      params
+    );
+
+    return rows.map((r) => ({
+      id: r.id,
+      tanggalPelaksanaan: r.tanggal_pelaksanaan,
+      menuItems: safeParseJsonField(r.menu_items, []),
+      sasaranAkg: r.sasaran_akg || 'SD 4-6',
+      komponenBahan: safeParseJsonField(r.komponen_bahan, []),
+      totalGizi: {
+        beratBersih: safeParseJsonField<any[]>(r.komponen_bahan, []).reduce(
+          (acc, x) => acc + (Number(x?.beratBersih) || 0),
+          0
+        ),
+        energi: Number(r.total_energi) || 0,
+        protein: Number(r.total_protein) || 0,
+        lemak: Number(r.total_lemak) || 0,
+        karbohidrat: Number(r.total_karbohidrat) || 0,
+        serat: Number(r.serat) || 0,
+      },
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
+    }));
+  },
+
+  async upsert(record: Record<string, any>): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+
+    const komponenBahan = Array.isArray(record.komponenBahan) ? record.komponenBahan : [];
+    const totalGizi = record.totalGizi || {};
+    const totalEnergi = Number(totalGizi.energi ?? record.totalEnergi ?? 0) || 0;
+    const totalProtein = Number(totalGizi.protein ?? record.totalProtein ?? 0) || 0;
+    const totalLemak = Number(totalGizi.lemak ?? record.totalLemak ?? 0) || 0;
+    const totalKarbohidrat = Number(totalGizi.karbohidrat ?? record.totalKarbohidrat ?? 0) || 0;
+    const totalSerat = Number(totalGizi.serat ?? record.serat ?? 0) || 0;
+
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO master_menu_mysql (
+        id, tanggal_pelaksanaan, menu_items, sasaran_akg, komponen_bahan,
+        total_energi, total_protein, total_lemak, total_karbohidrat, serat
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        tanggal_pelaksanaan = VALUES(tanggal_pelaksanaan),
+        menu_items = VALUES(menu_items),
+        sasaran_akg = VALUES(sasaran_akg),
+        komponen_bahan = VALUES(komponen_bahan),
+        total_energi = VALUES(total_energi),
+        total_protein = VALUES(total_protein),
+        total_lemak = VALUES(total_lemak),
+        total_karbohidrat = VALUES(total_karbohidrat),
+        serat = VALUES(serat)`,
+      [
+        String(record.id),
+        String(record.tanggalPelaksanaan || record.tanggal_pelaksanaan || ''),
+        JSON.stringify(Array.isArray(record.menuItems) ? record.menuItems : []),
+        String(record.sasaranAkg || 'SD 4-6'),
+        JSON.stringify(komponenBahan),
+        totalEnergi,
+        totalProtein,
+        totalLemak,
+        totalKarbohidrat,
+        totalSerat,
+      ]
+    );
+    return true;
+  },
+
+  async delete(id: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'DELETE FROM master_menu_mysql WHERE id = ?',
+      [id]
+    );
+    return result.affectedRows > 0;
+  },
+};
+

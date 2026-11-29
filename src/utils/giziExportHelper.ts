@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { MasterMenuRecord } from '../types/masterMenu';
 import { SiklusIngredientRow } from '../components/nutrition/SiklusMenuView';
+import { AKG_TARGET_GROUPS, TargetGroupKey, round1 } from './nutritionCalculator';
 
 export interface DateRangeFilterInfo {
   dateFilter?: string;
@@ -17,6 +18,8 @@ export interface SiklusMenuPrintEntry {
   porsiBesar: SiklusIngredientRow[];
   customColumns: { id: string; label: string; unit: string }[];
   masterMenuDishes: string[];
+  sasaranKecil?: TargetGroupKey;
+  sasaranBesar?: TargetGroupKey;
 }
 
 // Helper formatting dates in Indonesian
@@ -169,7 +172,13 @@ export const exportMasterMenuToExcel = (
     'Menu 4 (Sayuran)',
     'Menu 5 (Buah / Pelengkap)',
     'Menu Tambahan',
-    'Seluruh Susunan Menu'
+    'Seluruh Susunan Menu',
+    'Sasaran AKG',
+    'Energi (kkal)',
+    'Protein (g)',
+    'Lemak (g)',
+    'Karbohidrat (g)',
+    'Serat (g)'
   ]);
 
   sortedRecords.forEach((rec, idx) => {
@@ -199,7 +208,13 @@ export const exportMasterMenuToExcel = (
       m4,
       m5,
       extra,
-      fullMenu
+      fullMenu,
+      rec.sasaranAkg || 'SD 1-3',
+      rec.totalGizi ? round1(rec.totalGizi.energi) : '-',
+      rec.totalGizi ? round1(rec.totalGizi.protein) : '-',
+      rec.totalGizi ? round1(rec.totalGizi.lemak) : '-',
+      rec.totalGizi ? round1(rec.totalGizi.karbohidrat) : '-',
+      rec.totalGizi ? round1(rec.totalGizi.serat) : '-'
     ]);
   });
 
@@ -214,7 +229,13 @@ export const exportMasterMenuToExcel = (
     { wch: 26 },
     { wch: 26 },
     { wch: 22 },
-    { wch: 45 }
+    { wch: 45 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 12 },
+    { wch: 16 },
+    { wch: 12 }
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Master Menu SPPG');
@@ -591,27 +612,74 @@ export const exportSiklusMenuRangeToExcel = (
 
     const totK = calcSiklusSum(entry.porsiKecil, cols);
     const totB = calcSiklusSum(entry.porsiBesar, cols);
+    const akgK = AKG_TARGET_GROUPS[entry.sasaranKecil || 'SD 1-3'] || AKG_TARGET_GROUPS['SD 1-3'];
+    const akgB = AKG_TARGET_GROUPS[entry.sasaranBesar || 'SMP/SMA'] || AKG_TARGET_GROUPS['SMP/SMA'];
 
     rekap.push([
-      'TOTAL',
+      'TOTAL KANDUNGAN GIZI PER PORSI',
       '-',
-      parseFloat(totK.bb.toFixed(2)),
-      parseFloat(totK.e.toFixed(1)),
-      parseFloat(totK.p.toFixed(2)),
-      parseFloat(totK.l.toFixed(2)),
-      parseFloat(totK.kh.toFixed(2)),
-      parseFloat(totK.s.toFixed(2)),
-      ...cols.map(c => parseFloat((totK.customs[c.id] || 0).toFixed(2))),
+      round1(totK.bb),
+      round1(totK.e),
+      round1(totK.p),
+      round1(totK.l),
+      round1(totK.kh),
+      round1(totK.s),
+      ...cols.map(c => round1(totK.customs[c.id] || 0)),
       '',
-      'TOTAL',
+      'TOTAL KANDUNGAN GIZI PER PORSI',
       '-',
-      parseFloat(totB.bb.toFixed(2)),
-      parseFloat(totB.e.toFixed(1)),
-      parseFloat(totB.p.toFixed(2)),
-      parseFloat(totB.l.toFixed(2)),
-      parseFloat(totB.kh.toFixed(2)),
-      parseFloat(totB.s.toFixed(2)),
-      ...cols.map(c => parseFloat((totB.customs[c.id] || 0).toFixed(2)))
+      round1(totB.bb),
+      round1(totB.e),
+      round1(totB.p),
+      round1(totB.l),
+      round1(totB.kh),
+      round1(totB.s),
+      ...cols.map(c => round1(totB.customs[c.id] || 0))
+    ]);
+
+    rekap.push([
+      `TARGET AKG (${akgK.key})`,
+      '-',
+      '-',
+      akgK.energi,
+      akgK.protein,
+      akgK.lemak,
+      akgK.karbohidrat,
+      akgK.serat,
+      ...cols.map(() => '-'),
+      '',
+      `TARGET AKG (${akgB.key})`,
+      '-',
+      '-',
+      akgB.energi,
+      akgB.protein,
+      akgB.lemak,
+      akgB.karbohidrat,
+      akgB.serat,
+      ...cols.map(() => '-')
+    ]);
+
+    const pct = (val: number, tgt: number) => (tgt > 0 ? `${round1((val / tgt) * 100)}%` : '0%');
+    rekap.push([
+      '% PENCAPAIAN AKG',
+      '-',
+      '-',
+      pct(totK.e, akgK.energi),
+      pct(totK.p, akgK.protein),
+      pct(totK.l, akgK.lemak),
+      pct(totK.kh, akgK.karbohidrat),
+      pct(totK.s, akgK.serat),
+      ...cols.map(() => '-'),
+      '',
+      '% PENCAPAIAN AKG',
+      '-',
+      '-',
+      pct(totB.e, akgB.energi),
+      pct(totB.p, akgB.protein),
+      pct(totB.l, akgB.lemak),
+      pct(totB.kh, akgB.karbohidrat),
+      pct(totB.s, akgB.serat),
+      ...cols.map(() => '-')
     ]);
 
     const ws = XLSX.utils.aoa_to_sheet(rekap);
@@ -704,8 +772,15 @@ export const exportSiklusMenuRangeToPdf = async (
 
     const totK = calcSiklusSum(entry.porsiKecil, cols);
     const totB = calcSiklusSum(entry.porsiBesar, cols);
+    const akgK = AKG_TARGET_GROUPS[entry.sasaranKecil || 'SD 1-3'] || AKG_TARGET_GROUPS['SD 1-3'];
+    const akgB = AKG_TARGET_GROUPS[entry.sasaranBesar || 'SMP/SMA'] || AKG_TARGET_GROUPS['SMP/SMA'];
 
-    const buildPdfTableData = (rows: SiklusIngredientRow[], tot: ReturnType<typeof calcSiklusSum>) => {
+    const buildPdfTableData = (
+      rows: SiklusIngredientRow[],
+      tot: ReturnType<typeof calcSiklusSum>,
+      akg: typeof akgK
+    ) => {
+      const pct = (val: number, tgt: number) => (tgt > 0 ? `${round1((val / tgt) * 100)}%` : '0%');
       const body: any[] = rows.map(r => [
         r.namaMasakan,
         r.bahanMasakan,
@@ -719,15 +794,37 @@ export const exportSiklusMenuRangeToPdf = async (
       ]);
 
       body.push([
-        'TOTAL',
+        'TOTAL PER PORSI',
         '-',
-        String(parseFloat(tot.bb.toFixed(2))),
-        tot.e.toFixed(1),
-        tot.p.toFixed(2),
-        tot.l.toFixed(2),
-        tot.kh.toFixed(2),
-        tot.s.toFixed(2),
-        ...cols.map(c => parseFloat((tot.customs[c.id] || 0).toFixed(2)).toString())
+        String(round1(tot.bb)),
+        String(round1(tot.e)),
+        String(round1(tot.p)),
+        String(round1(tot.l)),
+        String(round1(tot.kh)),
+        String(round1(tot.s)),
+        ...cols.map(c => String(round1(tot.customs[c.id] || 0)))
+      ]);
+      body.push([
+        `TARGET AKG (${akg.key})`,
+        '-',
+        '-',
+        String(akg.energi),
+        String(akg.protein),
+        String(akg.lemak),
+        String(akg.karbohidrat),
+        String(akg.serat),
+        ...cols.map(() => '-')
+      ]);
+      body.push([
+        '% PENCAPAIAN AKG',
+        '-',
+        '-',
+        pct(tot.e, akg.energi),
+        pct(tot.p, akg.protein),
+        pct(tot.l, akg.lemak),
+        pct(tot.kh, akg.karbohidrat),
+        pct(tot.s, akg.serat),
+        ...cols.map(() => '-')
       ]);
       return body;
     };
@@ -748,12 +845,12 @@ export const exportSiklusMenuRangeToPdf = async (
     doc.setFont('times', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(180, 83, 9);
-    doc.text('1. PORSI KECIL (SD / MI) - Target AKG: 625 - 710 Kkal', 14, startY1);
+    doc.text(`1. PORSI KECIL (${akgK.label}) - Target AKG: ${akgK.energi} kkal`, 14, startY1);
 
     autoTable(doc, {
       startY: startY1 + 1.5,
       head: [headers],
-      body: buildPdfTableData(entry.porsiKecil, totK),
+      body: buildPdfTableData(entry.porsiKecil, totK, akgK),
       theme: 'grid',
       styles: {
         font: 'times',
@@ -785,6 +882,12 @@ export const exportSiklusMenuRangeToPdf = async (
         if (data.row.index === entry.porsiKecil.length) {
           data.cell.styles.fontStyle = 'bold';
           data.cell.styles.fillColor = [254, 243, 199];
+        } else if (data.row.index === entry.porsiKecil.length + 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        } else if (data.row.index === entry.porsiKecil.length + 2) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [236, 253, 245];
         }
       },
       margin: { left: 14, right: 14 }
@@ -800,12 +903,12 @@ export const exportSiklusMenuRangeToPdf = async (
     doc.setFont('times', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(180, 83, 9);
-    doc.text('2. PORSI BESAR (SMP / SMA / MA) - Target AKG: 710 - 800 Kkal', 14, startY2);
+    doc.text(`2. PORSI BESAR (${akgB.label}) - Target AKG: ${akgB.energi} kkal`, 14, startY2);
 
     autoTable(doc, {
       startY: startY2 + 1.5,
       head: [headers],
-      body: buildPdfTableData(entry.porsiBesar, totB),
+      body: buildPdfTableData(entry.porsiBesar, totB, akgB),
       theme: 'grid',
       styles: {
         font: 'times',
@@ -837,6 +940,12 @@ export const exportSiklusMenuRangeToPdf = async (
         if (data.row.index === entry.porsiBesar.length) {
           data.cell.styles.fontStyle = 'bold';
           data.cell.styles.fillColor = [254, 243, 199];
+        } else if (data.row.index === entry.porsiBesar.length + 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        } else if (data.row.index === entry.porsiBesar.length + 2) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [236, 253, 245];
         }
       },
       margin: { left: 14, right: 14 }
@@ -878,11 +987,13 @@ export const printSiklusMenuA4 = async (
 
   const renderPortionTableHtml = (
     heading: string,
-    targetAkg: string,
+    sasaranKey: TargetGroupKey,
     rows: SiklusIngredientRow[],
     cols: { id: string; label: string; unit: string }[]
   ) => {
     const tot = calcSiklusSum(rows, cols);
+    const akg = AKG_TARGET_GROUPS[sasaranKey] || AKG_TARGET_GROUPS['SD 1-3'];
+    const pct = (val: number, tgt: number) => (tgt > 0 ? `${round1((val / tgt) * 100)}%` : '0%');
     const extraHead = cols
       .map(c => `<th class="r">${escapeHtml(c.label)} (${escapeHtml(c.unit)})</th>`)
       .join('');
@@ -906,7 +1017,7 @@ export const printSiklusMenuA4 = async (
 
     return `
       <div class="portion-block">
-        <div class="portion-title">${escapeHtml(heading)} <span>(Target AKG: ${escapeHtml(targetAkg)})</span></div>
+        <div class="portion-title">${escapeHtml(heading)} <span>(Target AKG ${escapeHtml(akg.label)}: ${akg.energi} kkal)</span></div>
         <table class="gizi-table">
           <thead>
             <tr>
@@ -924,14 +1035,34 @@ export const printSiklusMenuA4 = async (
           <tbody>
             ${bodyHtml}
             <tr class="total-row">
-              <td colspan="2" class="c">TOTAL</td>
-              <td class="r">${parseFloat(tot.bb.toFixed(2))}</td>
-              <td class="r">${parseFloat(tot.e.toFixed(1))}</td>
-              <td class="r">${parseFloat(tot.p.toFixed(2))}</td>
-              <td class="r">${parseFloat(tot.l.toFixed(2))}</td>
-              <td class="r">${parseFloat(tot.kh.toFixed(2))}</td>
-              <td class="r">${parseFloat(tot.s.toFixed(2))}</td>
-              ${cols.map(c => `<td class="r">${parseFloat((tot.customs[c.id] || 0).toFixed(2))}</td>`).join('')}
+              <td colspan="2" class="c">TOTAL KANDUNGAN GIZI PER PORSI</td>
+              <td class="r">${round1(tot.bb)}</td>
+              <td class="r">${round1(tot.e)}</td>
+              <td class="r">${round1(tot.p)}</td>
+              <td class="r">${round1(tot.l)}</td>
+              <td class="r">${round1(tot.kh)}</td>
+              <td class="r">${round1(tot.s)}</td>
+              ${cols.map(c => `<td class="r">${round1(tot.customs[c.id] || 0)}</td>`).join('')}
+            </tr>
+            <tr class="target-row">
+              <td colspan="2" class="c">TARGET AKG (${escapeHtml(akg.key)})</td>
+              <td class="r">-</td>
+              <td class="r">${akg.energi}</td>
+              <td class="r">${akg.protein}</td>
+              <td class="r">${akg.lemak}</td>
+              <td class="r">${akg.karbohidrat}</td>
+              <td class="r">${akg.serat}</td>
+              ${cols.map(() => `<td class="r">-</td>`).join('')}
+            </tr>
+            <tr class="pct-row">
+              <td colspan="2" class="c">% PENCAPAIAN AKG</td>
+              <td class="r">-</td>
+              <td class="r">${pct(tot.e, akg.energi)}</td>
+              <td class="r">${pct(tot.p, akg.protein)}</td>
+              <td class="r">${pct(tot.l, akg.lemak)}</td>
+              <td class="r">${pct(tot.kh, akg.karbohidrat)}</td>
+              <td class="r">${pct(tot.s, akg.serat)}</td>
+              ${cols.map(() => `<td class="r">-</td>`).join('')}
             </tr>
           </tbody>
         </table>
@@ -963,8 +1094,8 @@ export const printSiklusMenuA4 = async (
               : ''
           }
           <div class="tables-grid">
-            ${renderPortionTableHtml('1. PORSI KECIL (SD / MI)', '625 - 710 Kkal', entry.porsiKecil, cols)}
-            ${renderPortionTableHtml('2. PORSI BESAR (SMP / SMA / MA)', '710 - 800 Kkal', entry.porsiBesar, cols)}
+            ${renderPortionTableHtml('1. PORSI KECIL', entry.sasaranKecil || 'SD 1-3', entry.porsiKecil, cols)}
+            ${renderPortionTableHtml('2. PORSI BESAR', entry.sasaranBesar || 'SMP/SMA', entry.porsiBesar, cols)}
           </div>
           <div class="sigs">
             <div>
@@ -1011,6 +1142,8 @@ export const printSiklusMenuA4 = async (
     .gizi-table td.c { text-align: center; }
     .gizi-table td.b { font-weight: 700; }
     .total-row td { background: #FDE68A; font-weight: 700; }
+    .target-row td { background: #F1F5F9; font-weight: 700; }
+    .pct-row td { background: #ECFDF5; font-weight: 700; }
     .sigs { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 14px; page-break-inside: avoid; font-size: 9pt; }
     .sig-space { height: 42px; }
     .sig-name { font-weight: 700; margin: 0; }
