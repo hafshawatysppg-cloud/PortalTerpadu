@@ -869,16 +869,88 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   const isRealisasiBbLocked = Boolean(realisasiBbLockedMap[selectedDate]);
   const isRealisasiOpLocked = Boolean(realisasiOpLockedMap[selectedDate]);
 
-  // Filter Realisasi strictly by selectedDate
-  const filteredRealisasiBb = useMemo(
-    () => realisasiBahanBaku.filter((item) => item.tanggal === selectedDate),
-    [realisasiBahanBaku, selectedDate]
+  const normalizeBarangKey = React.useCallback(
+    (val: string) => (val || '').trim().toLowerCase().replace(/\s+/g, ' '),
+    []
   );
 
-  const filteredRealisasiOp = useMemo(
-    () => realisasiOperasional.filter((item) => item.tanggal === selectedDate),
-    [realisasiOperasional, selectedDate]
+  const resolveKesesuaianStatus = React.useCallback(
+    (qtyRiil: number, qtyRencana: number, isInRab: boolean): 'Sesuai' | 'Tidak Sesuai' | 'Tambahan' => {
+      if (!isInRab) return 'Tambahan';
+      return Math.abs(qtyRiil - qtyRencana) < 0.001 ? 'Sesuai' : 'Tidak Sesuai';
+    },
+    []
   );
+
+  // Filter Realisasi strictly by selectedDate + sinkronkan status kesesuaian langsung dengan RAB aktif
+  const filteredRealisasiBb = useMemo(() => {
+    const rabForDate = rabBahanBaku.filter((r) => r.tanggalPelaksanaan === selectedDate);
+    return realisasiBahanBaku
+      .filter((item) => item.tanggal === selectedDate)
+      .map((item) => {
+        const key = normalizeBarangKey(item.namaBarang);
+        const matchedRab = rabForDate.find((r) => normalizeBarangKey(r.namaBarang) === key);
+        if (isRealisasiBbLocked) {
+          const normalizedStatus: RealisasiBahanBakuItem['statusKesesuaian'] =
+            item.statusKesesuaian === 'Sesuai' || item.statusKesesuaian === 'Tambahan' || item.statusKesesuaian === 'Tidak Sesuai'
+              ? item.statusKesesuaian
+              : matchedRab
+              ? resolveKesesuaianStatus(Number(item.jumlahRealisasi) || 0, Number(item.jumlahRencana) || 0, true)
+              : 'Tambahan';
+          return { ...item, statusKesesuaian: normalizedStatus };
+        }
+        const qtyRiil = Number(item.jumlahRealisasi) || 0;
+        const qtyRencana = matchedRab
+          ? Number(matchedRab.pembulatan !== undefined ? matchedRab.pembulatan : (matchedRab.totalKebutuhanKg || 0))
+          : 0;
+        const hargaRencana = matchedRab ? Number(matchedRab.hargaSatuan || 0) : 0;
+        const totalRencana = matchedRab ? Number(matchedRab.totalAnggaran ?? Math.round(qtyRencana * hargaRencana)) : 0;
+        const totalRealisasi = Math.round(qtyRiil * (Number(item.hargaSatuanRiil) || 0));
+        const statusKesesuaian = resolveKesesuaianStatus(qtyRiil, qtyRencana, Boolean(matchedRab));
+        return {
+          ...item,
+          jumlahRencana: qtyRencana,
+          hargaSatuanRencana: hargaRencana,
+          totalRencana,
+          totalRealisasi,
+          selisih: totalRealisasi - totalRencana,
+          persentaseRealisasi: totalRencana > 0 ? Number(((totalRealisasi / totalRencana) * 100).toFixed(1)) : 100,
+          statusKesesuaian
+        };
+      });
+  }, [realisasiBahanBaku, rabBahanBaku, selectedDate, isRealisasiBbLocked, normalizeBarangKey, resolveKesesuaianStatus]);
+
+  const filteredRealisasiOp = useMemo(() => {
+    return realisasiOperasional
+      .filter((item) => item.tanggal === selectedDate)
+      .map((item) => {
+        const key = normalizeBarangKey(item.namaBarang);
+        const matchedRab = rabOperasionalBarang.find((r) => normalizeBarangKey(r.namaBarang) === key);
+        if (isRealisasiOpLocked) {
+          const fallbackStatus = matchedRab
+            ? resolveKesesuaianStatus(Number(item.jumlahRiil) || 0, Number(item.jumlahRencana ?? matchedRab.jumlah ?? 0), true)
+            : 'Tambahan';
+          return {
+            ...item,
+            jumlahRencana: item.jumlahRencana ?? (matchedRab ? Number(matchedRab.jumlah || 0) : 0),
+            statusKesesuaian: item.statusKesesuaian || fallbackStatus
+          };
+        }
+        const qtyRiil = Number(item.jumlahRiil) || 0;
+        const qtyRencana = matchedRab ? Number(matchedRab.jumlah || 0) : 0;
+        const anggaranRab = matchedRab
+          ? Number(matchedRab.totalAnggaran ?? Math.round(qtyRencana * (matchedRab.hargaSatuan || 0)))
+          : 0;
+        const statusKesesuaian = resolveKesesuaianStatus(qtyRiil, qtyRencana, Boolean(matchedRab));
+        return {
+          ...item,
+          jumlahRencana: qtyRencana,
+          anggaranRab,
+          selisih: (Number(item.biayaRiil) || 0) - anggaranRab,
+          statusKesesuaian
+        };
+      });
+  }, [realisasiOperasional, rabOperasionalBarang, selectedDate, isRealisasiOpLocked, normalizeBarangKey, resolveKesesuaianStatus]);
 
   const getHargaRiilOperasional = (item: RealisasiOperasionalItem): number => {
     if (item.hargaSatuanRiil !== undefined && item.hargaSatuanRiil !== null) {
@@ -902,20 +974,18 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         if (item.id !== itemId) return item;
         const qtyRiil = Number(item.jumlahRealisasi) || 0;
         const totalRealisasi = Math.round(qtyRiil * sanitized);
-        const totalRencana = Number(item.totalRencana) || 0;
+        const rabForDate = rabBahanBaku.filter((r) => r.tanggalPelaksanaan === item.tanggal);
+        const matchedRab = rabForDate.find((r) => normalizeBarangKey(r.namaBarang) === normalizeBarangKey(item.namaBarang));
+        const qtyRencana = matchedRab
+          ? Number(matchedRab.pembulatan !== undefined ? matchedRab.pembulatan : (matchedRab.totalKebutuhanKg || 0))
+          : Number(item.jumlahRencana || 0);
+        const totalRencana = matchedRab
+          ? Number(matchedRab.totalAnggaran ?? Math.round(qtyRencana * (matchedRab.hargaSatuan || 0)))
+          : Number(item.totalRencana || 0);
         const selisih = totalRealisasi - totalRencana;
         const persentaseRealisasi = totalRencana > 0 ? Number(((totalRealisasi / totalRencana) * 100).toFixed(1)) : 100;
-        let statusKesesuaian: RealisasiBahanBakuItem['statusKesesuaian'] = 'Sesuai';
-        if (totalRealisasi === totalRencana) {
-          statusKesesuaian = 'Sesuai';
-        } else if (sanitized !== item.hargaSatuanRencana && item.jumlahRealisasi === item.jumlahRencana) {
-          statusKesesuaian = 'Harga Berubah';
-        } else if (totalRealisasi > totalRencana) {
-          statusKesesuaian = 'Lebih';
-        } else {
-          statusKesesuaian = 'Kurang';
-        }
-        const updatedItem = {
+        const statusKesesuaian = resolveKesesuaianStatus(qtyRiil, qtyRencana, Boolean(matchedRab));
+        const updatedItem: RealisasiBahanBakuItem = {
           ...item,
           hargaSatuanRiil: sanitized,
           totalRealisasi,
@@ -938,7 +1008,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   const handleSimpanRealisasiBb = async () => {
     const updatedMap = { ...realisasiBbLockedMap, [selectedDate]: true };
     try {
-      const forDate = realisasiBahanBaku.filter((item) => item.tanggal === selectedDate);
+      const forDate = filteredRealisasiBb;
       const existingForDate = getRealisasiBbSnapshot().filter((item) => item.tanggal === selectedDate);
       await replaceAkuntanDocsForPredicate('akuntan_realisasi_bb', forDate, existingForDate);
       await updateAkuntanConfigDoc({ realisasiBbLockedMap: updatedMap });
@@ -973,18 +1043,31 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         if (item.id !== itemId) return item;
         const qtyRiil = Number(item.jumlahRiil) || 0;
         const biayaRiil = qtyRiil > 0 ? Math.round(qtyRiil * sanitized) : Math.round(sanitized);
-        const anggaranRab = Number(item.anggaranRab) || 0;
+        const matchedRab = rabOperasionalBarang.find(
+          (r) => normalizeBarangKey(r.namaBarang) === normalizeBarangKey(item.namaBarang)
+        );
+        const qtyRencana = matchedRab ? Number(matchedRab.jumlah || 0) : Number(item.jumlahRencana || 0);
+        const anggaranRab = matchedRab
+          ? Number(matchedRab.totalAnggaran ?? Math.round(qtyRencana * (matchedRab.hargaSatuan || 0)))
+          : Number(item.anggaranRab || 0);
         const selisih = biayaRiil - anggaranRab;
+        const statusKesesuaian = resolveKesesuaianStatus(qtyRiil, qtyRencana, Boolean(matchedRab));
         scheduleItemFieldsSync('akuntan_realisasi_op', item.id, {
           hargaSatuanRiil: sanitized,
           biayaRiil,
-          selisih
+          anggaranRab,
+          jumlahRencana: qtyRencana,
+          selisih,
+          statusKesesuaian
         });
         return {
           ...item,
           hargaSatuanRiil: sanitized,
           biayaRiil,
-          selisih
+          anggaranRab,
+          jumlahRencana: qtyRencana,
+          selisih,
+          statusKesesuaian
         };
       })
     );
@@ -993,7 +1076,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   const handleSimpanRealisasiOp = async () => {
     const updatedMap = { ...realisasiOpLockedMap, [selectedDate]: true };
     try {
-      const forDate = realisasiOperasional.filter((item) => item.tanggal === selectedDate);
+      const forDate = filteredRealisasiOp;
       const existingForDate = getRealisasiOpSnapshot().filter((item) => item.tanggal === selectedDate);
       await replaceAkuntanDocsForPredicate('akuntan_realisasi_op', forDate, existingForDate);
       await updateAkuntanConfigDoc({ realisasiOpLockedMap: updatedMap });
@@ -1162,6 +1245,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       try {
         if (!isAuto) setIsSyncing(true);
         let incomingItems: any[] = [];
+        let apiSucceeded = false;
 
         try {
           const res = await fetch('/api/v1/barang-datang');
@@ -1169,20 +1253,16 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             const json = await res.json();
             if (json.success && Array.isArray(json.data)) {
               incomingItems = json.data;
+              apiSucceeded = true;
             }
           }
         } catch (_) {}
 
-        // Gabungkan data kedatangan barang langsung dari Firestore operational store
-        const firestoreIncoming = getBarangDatangSnapshot();
-        if (Array.isArray(firestoreIncoming) && firestoreIncoming.length > 0) {
-          if (incomingItems.length === 0) {
+        // Fallback ke snapshot store hanya jika API gagal atau belum tersedia
+        if (!apiSucceeded) {
+          const firestoreIncoming = getBarangDatangSnapshot();
+          if (Array.isArray(firestoreIncoming) && firestoreIncoming.length > 0) {
             incomingItems = firestoreIncoming;
-          } else {
-            const existingIds = new Set(incomingItems.map((it: any) => it.id));
-            firestoreIncoming.forEach((it: any) => {
-              if (!existingIds.has(it.id)) incomingItems.push(it);
-            });
           }
         }
 
@@ -1193,42 +1273,47 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             return isBb && itemDate === targetDate;
           });
 
+          const rabForDate = currentRabBahanBaku.filter((r) => r.tanggalPelaksanaan === targetDate);
+          const otherDates = currentRealisasiBb.filter((p) => p.tanggal !== targetDate);
+          const existingForDate = currentRealisasiBb.filter((p) => p.tanggal === targetDate);
+
           if (filtered.length === 0) {
+            if (apiSucceeded) {
+              const retained = existingForDate.filter(
+                (e) => !e.idKedatangan || e.idKedatangan.startsWith('BD-20261101-')
+              );
+              if (retained.length !== existingForDate.length) {
+                await replaceAkuntanDocsForPredicate('akuntan_realisasi_bb', retained, existingForDate);
+                setRealisasiBahanBaku([...retained, ...otherDates]);
+              }
+            }
             if (!isAuto) {
               triggerToast(`Belum ada data kedatangan Bahan Baku pada tanggal ${targetDate}.`);
             }
           } else {
-            const otherDates = currentRealisasiBb.filter((p) => p.tanggal !== targetDate);
-            const existingForDate = currentRealisasiBb.filter((p) => p.tanggal === targetDate);
-
             const syncedForDate: RealisasiBahanBakuItem[] = filtered.map((item: any, idx: number) => {
               const nama = item.namaBarang || 'Bahan Baku';
-              const existingMatch = existingForDate.find(
-                (e) => e.idKedatangan === item.id || e.namaBarang.toLowerCase().trim() === nama.toLowerCase().trim()
-              );
-              const matchedRab = currentRabBahanBaku.find((r) =>
-                r.namaBarang.toLowerCase().includes(nama.toLowerCase()) ||
-                nama.toLowerCase().includes(r.namaBarang.toLowerCase())
-              );
+              const namaKey = normalizeBarangKey(nama);
+              const existingMatch =
+                existingForDate.find((e) => item.id && e.idKedatangan === item.id) ||
+                existingForDate.find((e) => normalizeBarangKey(e.namaBarang) === namaKey);
+              const matchedRab = rabForDate.find((r) => normalizeBarangKey(r.namaBarang) === namaKey);
+
               const qtyRiil = Number(item.jumlahMasuk) || 0;
-              const qtyRencana =
-                matchedRab?.pembulatan !== undefined
-                  ? Number(matchedRab.pembulatan)
-                  : matchedRab?.totalKebutuhanKg || existingMatch?.jumlahRencana || qtyRiil;
-              const hargaRencana = matchedRab?.hargaSatuan ?? existingMatch?.hargaSatuanRencana ?? 0;
+              const qtyRencana = matchedRab
+                ? Number(matchedRab.pembulatan !== undefined ? matchedRab.pembulatan : (matchedRab.totalKebutuhanKg || 0))
+                : 0;
+              const hargaRencana = matchedRab ? Number(matchedRab.hargaSatuan || 0) : 0;
               const hargaRiil =
                 existingMatch && existingMatch.hargaSatuanRiil > 0
                   ? existingMatch.hargaSatuanRiil
                   : hargaRencana;
-              const totalRencana = matchedRab?.totalAnggaran ?? Math.round(qtyRencana * hargaRencana);
+              const totalRencana = matchedRab
+                ? Number(matchedRab.totalAnggaran ?? Math.round(qtyRencana * hargaRencana))
+                : 0;
               const totalRiil = Math.round(qtyRiil * hargaRiil);
               const selisih = totalRiil - totalRencana;
-
-              let statusKesesuaian: RealisasiBahanBakuItem['statusKesesuaian'] = 'Sesuai';
-              if (totalRiil === totalRencana) statusKesesuaian = 'Sesuai';
-              else if (hargaRiil !== hargaRencana && qtyRiil === qtyRencana) statusKesesuaian = 'Harga Berubah';
-              else if (totalRiil > totalRencana) statusKesesuaian = 'Lebih';
-              else statusKesesuaian = 'Kurang';
+              const statusKesesuaian = resolveKesesuaianStatus(qtyRiil, qtyRencana, Boolean(matchedRab));
 
               return {
                 id: existingMatch?.id || generateUniqueDocId(`RLS_BB_${targetDate}`),
@@ -1255,9 +1340,8 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
             const untouchedManualRows = existingForDate.filter(
               (e) =>
-                !syncedForDate.some(
-                  (s) => s.idKedatangan === e.idKedatangan || s.namaBarang.toLowerCase().trim() === e.namaBarang.toLowerCase().trim()
-                )
+                !e.idKedatangan &&
+                !syncedForDate.some((s) => normalizeBarangKey(s.namaBarang) === normalizeBarangKey(e.namaBarang))
             );
             const nextForDate = [...syncedForDate, ...untouchedManualRows];
             await replaceAkuntanDocsForPredicate('akuntan_realisasi_bb', nextForDate, existingForDate);
@@ -1275,34 +1359,49 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             return item.jenisBarang === 'Operasional' && itemDate === targetDate;
           });
 
+          const otherDates = currentRealisasiOp.filter((p) => p.tanggal !== targetDate);
+          const existingForDate = currentRealisasiOp.filter((p) => p.tanggal === targetDate);
+
           if (filtered.length === 0) {
+            if (apiSucceeded) {
+              const retained = existingForDate.filter(
+                (e) => !e.idKedatangan || e.idKedatangan.startsWith('BD-OP-')
+              );
+              if (retained.length !== existingForDate.length) {
+                await replaceAkuntanDocsForPredicate('akuntan_realisasi_op', retained, existingForDate);
+                setRealisasiOperasional([...retained, ...otherDates]);
+              }
+            }
             if (!isAuto) {
               triggerToast(`Belum ada data kedatangan Operasional pada tanggal ${targetDate}.`);
             }
           } else {
-            const otherDates = currentRealisasiOp.filter((p) => p.tanggal !== targetDate);
-            const existingForDate = currentRealisasiOp.filter((p) => p.tanggal === targetDate);
-
             const syncedForDate: RealisasiOperasionalItem[] = filtered.map((item: any, idx: number) => {
               const nama = item.namaBarang || 'Barang Operasional';
-              const existingMatch = existingForDate.find(
-                (e) => e.id === `RLS-OP-${targetDate}-${item.id}` || e.namaBarang.toLowerCase().trim() === nama.toLowerCase().trim()
-              );
-              const matchedRab = currentRabOpBarang.find((r) =>
-                r.namaBarang.toLowerCase().includes(nama.toLowerCase()) ||
-                nama.toLowerCase().includes(r.namaBarang.toLowerCase())
-              );
+              const namaKey = normalizeBarangKey(nama);
+              const existingMatch =
+                existingForDate.find((e) => item.id && e.idKedatangan === item.id) ||
+                existingForDate.find((e) => e.id === `RLS-OP-${targetDate}-${item.id}`) ||
+                existingForDate.find((e) => normalizeBarangKey(e.namaBarang) === namaKey);
+              const matchedRab = currentRabOpBarang.find((r) => normalizeBarangKey(r.namaBarang) === namaKey);
+
               const qtyRiil = Number(item.jumlahMasuk) || 0;
+              const qtyRencana = matchedRab ? Number(matchedRab.jumlah || 0) : 0;
               const existingHarga = existingMatch ? getHargaRiilOperasional(existingMatch) : 0;
               const hargaRiil = existingHarga > 0 ? existingHarga : matchedRab?.hargaSatuan ?? 0;
               const biayaRiil = qtyRiil > 0 ? Math.round(qtyRiil * hargaRiil) : Math.round(hargaRiil);
-              const anggaranRab = matchedRab?.totalAnggaran ?? existingMatch?.anggaranRab ?? 0;
+              const anggaranRab = matchedRab
+                ? Number(matchedRab.totalAnggaran ?? Math.round(qtyRencana * (matchedRab.hargaSatuan || 0)))
+                : 0;
+              const statusKesesuaian = resolveKesesuaianStatus(qtyRiil, qtyRencana, Boolean(matchedRab));
 
               return {
                 id: existingMatch?.id || generateUniqueDocId(`RLS_OP_${targetDate}`),
+                idKedatangan: item.id || `BD-OP-${targetDate}-${idx}`,
                 tanggal: targetDate,
                 namaBarang: nama,
                 kategori: matchedRab?.kategori || 'Operasional Dapur',
+                jumlahRencana: qtyRencana,
                 jumlahRiil: qtyRiil,
                 satuan: item.satuan || matchedRab?.satuan || 'Pcs',
                 hargaSatuanRiil: hargaRiil,
@@ -1310,15 +1409,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 anggaranRab,
                 selisih: biayaRiil - anggaranRab,
                 supplierPetugas: item.petugas || item.supplier || 'Petugas Gudang / Penyedia',
-                keterangan: item.keterangan || 'Sinkronisasi Kedatangan Barang'
+                keterangan: item.keterangan || 'Sinkronisasi Kedatangan Barang',
+                statusKesesuaian
               };
             });
 
             const untouchedManualRows = existingForDate.filter(
               (e) =>
-                !syncedForDate.some(
-                  (s) => s.id === e.id || s.namaBarang.toLowerCase().trim() === e.namaBarang.toLowerCase().trim()
-                )
+                !e.idKedatangan &&
+                !syncedForDate.some((s) => normalizeBarangKey(s.namaBarang) === normalizeBarangKey(e.namaBarang))
             );
             const nextForDate = [...syncedForDate, ...untouchedManualRows];
             await replaceAkuntanDocsForPredicate('akuntan_realisasi_op', nextForDate, existingForDate);
@@ -1342,7 +1441,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         }
       }
     },
-    []
+    [normalizeBarangKey, resolveKesesuaianStatus]
   );
 
   // Sinkronisasi Pagu Formula dari target PM
@@ -1362,6 +1461,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       (it) => it.tanggalPelaksanaan === targetDate
     );
     if (savedForDate.length > 0 && !isManual) {
+      akuntanStateRef.current.rabBahanBaku = savedForDate;
       setRabBahanBaku(savedForDate);
       return;
     }
@@ -1418,12 +1518,14 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       // C. Jika di Food Cost BELUM ada data, kembalikan tersimpan jika ada atau kosong []
       if (foodCostItems.length === 0) {
         if (savedForDate.length > 0) {
+          akuntanStateRef.current.rabBahanBaku = savedForDate;
           setRabBahanBaku(savedForDate);
           if (isManual) {
             triggerToast(`Memuat ${savedForDate.length} bahan baku tersimpan untuk tanggal ${targetDate}.`);
           }
           return;
         }
+        akuntanStateRef.current.rabBahanBaku = [];
         setRabBahanBaku([]);
         if (isManual) {
           triggerToast(`Belum ada data perencanaan Food Cost untuk tanggal ${targetDate}. Data RAB Bahan Baku tidak dimunculkan.`);
@@ -1475,6 +1577,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       });
 
       await replaceAkuntanDocsForPredicate('akuntan_rab_bahan_baku', newRabBahanBaku, savedForDate);
+      akuntanStateRef.current.rabBahanBaku = newRabBahanBaku;
       setRabBahanBaku(newRabBahanBaku);
       if (isManual) {
         triggerToast(`Berhasil menarik ${newRabBahanBaku.length} bahan baku dari menu Food Cost & disimpan ke Firebase!`);
@@ -2086,20 +2189,38 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     }
   }, [fetchDivisiFallback, fetchJabatanFallback, fetchPetugasFallback]);
 
-  // Auto-sinkronisasi Food Cost & Realisasi saat tanggal aktif berubah
+  // Auto-sinkronisasi Food Cost & Realisasi saat tanggal aktif berubah atau tab realisasi dibuka
   useEffect(() => {
-    syncRabBahanBakuWithFoodCost(selectedDate, false);
-    handleTarikDataKedatanganBarang('Bahan Baku', true, selectedDate);
-    handleTarikDataKedatanganBarang('Operasional', true, selectedDate);
-    const cfg = getAkuntanConfigsSnapshot();
-    if (cfg.gajiKaryawanConfigured) {
-      syncGajiKaryawanFromPetugas(selectedDate, true);
-    }
-    if (cfg.picLembagaConfigured) {
-      handleSyncPicDariPenerimaManfaat(selectedDate, false);
-    }
+    let active = true;
+    const runAutoSync = async () => {
+      await syncRabBahanBakuWithFoodCost(selectedDate, false);
+      if (!active) return;
+      await Promise.all([
+        handleTarikDataKedatanganBarang('Bahan Baku', true, selectedDate),
+        handleTarikDataKedatanganBarang('Operasional', true, selectedDate)
+      ]);
+      const cfg = getAkuntanConfigsSnapshot();
+      if (cfg.gajiKaryawanConfigured) {
+        syncGajiKaryawanFromPetugas(selectedDate, true);
+      }
+      if (cfg.picLembagaConfigured) {
+        handleSyncPicDariPenerimaManfaat(selectedDate, false);
+      }
+    };
+    void runAutoSync();
+
+    const unsubBarangDatang = subscribeOperationalSlice('barangDatang', () => {
+      void handleTarikDataKedatanganBarang('Bahan Baku', true, selectedDate);
+      void handleTarikDataKedatanganBarang('Operasional', true, selectedDate);
+    });
+
+    return () => {
+      active = false;
+      unsubBarangDatang();
+    };
   }, [
     selectedDate,
+    currentPath,
     syncRabBahanBakuWithFoodCost,
     handleTarikDataKedatanganBarang,
     syncGajiKaryawanFromPetugas,
@@ -5668,7 +5789,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={() => {
-                    const headers = ['No', 'Tanggal', 'Nama Barang', 'Satuan', 'Qty Rencana', 'Qty Realisasi', 'Harga Rencana (Rp)', 'Harga Riil (Rp)', 'Total Rencana (Rp)', 'Total Realisasi (Rp)', 'Selisih (Rp)', 'Kesesuaian', 'Supplier'];
+                    const headers = ['No', 'Tanggal', 'Nama Barang', 'Satuan', 'Qty Rencana (RAB)', 'Qty Realisasi', 'Harga Rencana (Rp)', 'Harga Riil (Rp)', 'Total Rencana (Rp)', 'Total Realisasi (Rp)', 'Selisih (Rp)', 'Kesesuaian', 'Supplier'];
                     const data = filteredRealisasiBb.map((r, i) => [i + 1, r.tanggal, r.namaBarang, r.satuan, r.jumlahRencana, r.jumlahRealisasi, r.hargaSatuanRencana, r.hargaSatuanRiil, r.totalRencana, r.totalRealisasi, r.selisih, r.statusKesesuaian, r.supplier]);
                     exportTableToExcel(data, headers, `Realisasi_Bahan_Baku_${selectedDate}`, 'Realisasi Bahan Baku');
                     triggerToast(`Realisasi Bahan Baku (${selectedDate}) berhasil diekspor!`);
@@ -5681,6 +5802,45 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               </div>
             </div>
 
+            {/* Pemberitahuan Otomatis Kesesuaian vs RAB Bahan Baku */}
+            {filteredRealisasiBb.length > 0 && (() => {
+              const jmlSesuai = filteredRealisasiBb.filter((x) => x.statusKesesuaian === 'Sesuai').length;
+              const jmlTidakSesuai = filteredRealisasiBb.filter((x) => x.statusKesesuaian === 'Tidak Sesuai').length;
+              const jmlTambahan = filteredRealisasiBb.filter((x) => x.statusKesesuaian === 'Tambahan').length;
+              const hasIssue = jmlTidakSesuai > 0 || jmlTambahan > 0;
+              return (
+                <div className={`rounded-2xl border p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                  hasIssue
+                    ? 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                    : 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                }`}>
+                  <div className="flex items-center gap-2">
+                    {hasIssue ? (
+                      <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      {!hasIssue
+                        ? 'Pemberitahuan Kesesuaian RAB: Seluruh barang kedatangan telah Sesuai dengan RAB Bahan Baku.'
+                        : `Pemberitahuan Kesesuaian RAB: ${jmlSesuai} Sesuai, ${jmlTidakSesuai} Tidak Sesuai kuantiti RAB, dan ${jmlTambahan} Tambahan di luar RAB Bahan Baku.`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      Sesuai: {jmlSesuai}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                      Tidak Sesuai: {jmlTidakSesuai}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                      Tambahan: {jmlTambahan}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
@@ -5688,7 +5848,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     <th className="py-3 px-3 w-10 text-center">No</th>
                     <th className="py-3 px-3">Tanggal Datang</th>
                     <th className="py-3 px-3">Nama Bahan Baku</th>
-                    <th className="py-3 px-3 text-right">Rencana Qty</th>
+                    <th className="py-3 px-3 text-right">Rencana Qty (RAB)</th>
                     <th className="py-3 px-3 text-right">Realisasi Qty</th>
                     <th className="py-3 px-3 text-right min-w-[160px]">
                       {isRealisasiBbLocked ? 'Harga Riil (Rp)' : 'Harga Riil (Rp) [Editable]'}
@@ -5711,7 +5871,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             Belum Ada Data Realisasi Bahan Baku pada Tanggal {selectedDate}
                           </div>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Tabel ini menampilkan data khusus untuk tanggal <strong>{selectedDate}</strong>. Klik tombol Tarik Data Kedatangan Barang atau ubah pilihan tanggal di bagian atas.
+                            Tabel ini menampilkan data otomatis dari Kedatangan Barang untuk tanggal <strong>{selectedDate}</strong>. Silakan input di menu Kedatangan Barang atau klik Tarik Data Kedatangan Barang.
                           </p>
                         </div>
                       </td>
@@ -5728,7 +5888,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                           <div className="text-[10px] text-slate-400">Kualitas: {item.kualitas}</div>
                         </td>
                         <td className="py-2.5 px-3 text-right text-slate-500 font-medium tabular-nums">
-                          {item.jumlahRencana} {item.satuan}
+                          {item.statusKesesuaian === 'Tambahan' ? '-' : `${item.jumlahRencana} ${item.satuan}`}
                         </td>
                         <td className="py-2.5 px-3 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                           {item.jumlahRealisasi} {item.satuan}
@@ -5761,15 +5921,27 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                           {item.selisih > 0 ? `+${formatRupiah(item.selisih)}` : item.selisih < 0 ? `-${formatRupiah(Math.abs(item.selisih))}` : 'Rp 0'}
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            item.statusKesesuaian === 'Sesuai'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : item.statusKesesuaian === 'Lebih'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}>
-                            {item.statusKesesuaian}
-                          </span>
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${
+                              item.statusKesesuaian === 'Sesuai'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : item.statusKesesuaian === 'Tambahan'
+                                ? 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                            }`}>
+                              {item.statusKesesuaian}
+                            </span>
+                            {item.statusKesesuaian === 'Tidak Sesuai' && (
+                              <span className="text-[9px] text-rose-600 dark:text-rose-400 font-medium whitespace-nowrap">
+                                RAB: {item.jumlahRencana} | Riil: {item.jumlahRealisasi}
+                              </span>
+                            )}
+                            {item.statusKesesuaian === 'Tambahan' && (
+                              <span className="text-[9px] text-sky-600 dark:text-sky-400 font-medium whitespace-nowrap">
+                                Di luar RAB Bahan Baku
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 text-[11px]">
                           <div className="font-medium text-slate-800 dark:text-slate-200">{item.supplier}</div>
@@ -5918,17 +6090,19 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={() => {
-                    const headers = ['No', 'Tanggal', 'Nama Barang Operasional', 'Kategori', 'Jumlah Riil', 'Satuan', 'Harga Riil (Rp)', 'Total Biaya Riil (Rp)', 'Anggaran RAB (Rp)', 'Supplier / Petugas'];
+                    const headers = ['No', 'Tanggal', 'Nama Barang Operasional', 'Kategori', 'Qty Rencana (RAB)', 'Qty Riil', 'Satuan', 'Harga Riil (Rp)', 'Total Biaya Riil (Rp)', 'Anggaran RAB (Rp)', 'Kesesuaian', 'Supplier / Petugas'];
                     const data = filteredRealisasiOp.map((r, i) => [
                       i + 1,
                       r.tanggal,
                       r.namaBarang,
                       r.kategori,
+                      r.jumlahRencana || 0,
                       r.jumlahRiil,
                       r.satuan,
                       getHargaRiilOperasional(r),
                       r.biayaRiil,
                       r.anggaranRab,
+                      r.statusKesesuaian || 'Tambahan',
                       r.supplierPetugas
                     ]);
                     exportTableToExcel(data, headers, `Realisasi_Operasional_${selectedDate}`, 'Realisasi Operasional');
@@ -5942,6 +6116,45 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               </div>
             </div>
 
+            {/* Pemberitahuan Otomatis Kesesuaian vs RAB Operasional */}
+            {filteredRealisasiOp.length > 0 && (() => {
+              const jmlSesuai = filteredRealisasiOp.filter((x) => x.statusKesesuaian === 'Sesuai').length;
+              const jmlTidakSesuai = filteredRealisasiOp.filter((x) => x.statusKesesuaian === 'Tidak Sesuai').length;
+              const jmlTambahan = filteredRealisasiOp.filter((x) => x.statusKesesuaian === 'Tambahan').length;
+              const hasIssue = jmlTidakSesuai > 0 || jmlTambahan > 0;
+              return (
+                <div className={`rounded-2xl border p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                  hasIssue
+                    ? 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                    : 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                }`}>
+                  <div className="flex items-center gap-2">
+                    {hasIssue ? (
+                      <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      {!hasIssue
+                        ? 'Pemberitahuan Kesesuaian RAB: Seluruh barang kedatangan telah Sesuai dengan RAB Operasional.'
+                        : `Pemberitahuan Kesesuaian RAB: ${jmlSesuai} Sesuai, ${jmlTidakSesuai} Tidak Sesuai kuantiti RAB, dan ${jmlTambahan} Tambahan di luar RAB Operasional.`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      Sesuai: {jmlSesuai}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                      Tidak Sesuai: {jmlTidakSesuai}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                      Tambahan: {jmlTambahan}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
@@ -5950,12 +6163,14 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     <th className="py-3 px-3">Tanggal</th>
                     <th className="py-3 px-3">Nama Barang Operasional</th>
                     <th className="py-3 px-3">Kategori</th>
-                    <th className="py-3 px-3 text-right">Jumlah Riil</th>
+                    <th className="py-3 px-3 text-right">Rencana Qty (RAB)</th>
+                    <th className="py-3 px-3 text-right">Realisasi Qty</th>
                     <th className="py-3 px-3 text-right min-w-[160px]">
                       {isRealisasiOpLocked ? 'Harga Riil (Rp)' : 'Harga Riil (Rp) [Editable]'}
                     </th>
                     <th className="py-3 px-3 text-right">Total Biaya Riil (Rp)</th>
                     <th className="py-3 px-3 text-right">Anggaran RAB (Rp)</th>
+                    <th className="py-3 px-3 text-center">Kesesuaian</th>
                     <th className="py-3 px-3">Petugas / Penyedia</th>
                     <th className="py-3 px-3">Keterangan</th>
                   </tr>
@@ -5963,7 +6178,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredRealisasiOp.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-12 px-4 text-center">
+                      <td colSpan={12} className="py-12 px-4 text-center">
                         <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-2.5">
                           <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center">
                             <Truck className="w-5 h-5" />
@@ -5972,7 +6187,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             Belum Ada Data Realisasi Operasional pada Tanggal {selectedDate}
                           </div>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Tabel ini menampilkan data khusus untuk tanggal <strong>{selectedDate}</strong>. Klik tombol Tarik Data Kedatangan Barang atau ubah pilihan tanggal di bagian atas.
+                            Tabel ini menampilkan data otomatis dari Kedatangan Barang untuk tanggal <strong>{selectedDate}</strong>. Silakan input di menu Kedatangan Barang atau klik Tarik Data Kedatangan Barang.
                           </p>
                         </div>
                       </td>
@@ -5980,6 +6195,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   ) : (
                     filteredRealisasiOp.map((item, idx) => {
                       const hargaRiilVal = getHargaRiilOperasional(item);
+                      const status = item.statusKesesuaian || 'Tambahan';
                       return (
                         <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                           <td className="py-2.5 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
@@ -5989,6 +6205,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                               {item.kategori}
                             </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-500 font-medium tabular-nums">
+                            {status === 'Tambahan' ? '-' : `${item.jumlahRencana || 0} ${item.satuan}`}
                           </td>
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                             {item.jumlahRiil} {item.satuan}
@@ -6020,6 +6239,29 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                           <td className="py-2.5 px-3 text-right font-medium text-slate-500 tabular-nums">
                             {formatRupiah(item.anggaranRab)}
                           </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <div className="flex flex-col items-center gap-0.5">
+                              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${
+                                status === 'Sesuai'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : status === 'Tambahan'
+                                  ? 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+                                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                              }`}>
+                                {status}
+                              </span>
+                              {status === 'Tidak Sesuai' && (
+                                <span className="text-[9px] text-rose-600 dark:text-rose-400 font-medium whitespace-nowrap">
+                                  RAB: {item.jumlahRencana || 0} | Riil: {item.jumlahRiil}
+                                </span>
+                              )}
+                              {status === 'Tambahan' && (
+                                <span className="text-[9px] text-sky-600 dark:text-sky-400 font-medium whitespace-nowrap">
+                                  Di luar RAB Operasional
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200">{item.supplierPetugas}</td>
                           <td className="py-2.5 px-3 text-slate-500 text-[11px]">{item.keterangan}</td>
                         </tr>
@@ -6030,7 +6272,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 {filteredRealisasiOp.length > 0 && (
                   <tfoot className="border-t-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 font-black text-xs">
                     <tr>
-                      <td colSpan={6} className="py-3 px-4 text-right uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      <td colSpan={7} className="py-3 px-4 text-right uppercase tracking-wider text-slate-700 dark:text-slate-300">
                         Total Realisasi Operasional ({selectedDate}):
                       </td>
                       <td className="py-3 px-3 text-right text-sm text-teal-800 dark:text-teal-300 tabular-nums">
@@ -6039,7 +6281,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                       <td className="py-3 px-3 text-right text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                         {formatRupiah(totalAnggaranOpTgl)}
                       </td>
-                      <td colSpan={2} className="py-3 px-3 text-[10px] font-bold text-slate-500">
+                      <td colSpan={3} className="py-3 px-3 text-[10px] font-bold text-slate-500">
                         Selisih: {formatRupiah(totalBiayaRiilOpTgl - totalAnggaranOpTgl)}
                       </td>
                     </tr>

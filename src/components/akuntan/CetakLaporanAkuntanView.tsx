@@ -695,7 +695,8 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Qty Riil</th>
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Harga Riil</th>
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Total Realisasi</th>
-                    <th className="py-2 px-2.5 text-right">Selisih</th>
+                    <th className="py-2 px-2.5 text-right border-r border-slate-300">Selisih</th>
+                    <th className="py-2 px-2.5 text-center">Kesesuaian</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -704,13 +705,16 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
                       <td className="py-1.5 px-2.5 text-center border-r border-slate-200">{idx + 1}</td>
                       <td className="py-1.5 px-2.5 text-center border-r border-slate-200 whitespace-nowrap">{item.tanggal}</td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 font-bold">{item.namaBarang}</td>
-                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">{item.jumlahRencana} {item.satuan}</td>
+                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">
+                        {item.statusKesesuaian === 'Tambahan' ? '-' : `${item.jumlahRencana} ${item.satuan}`}
+                      </td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">{item.jumlahRealisasi} {item.satuan}</td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">{formatRupiah(item.hargaSatuanRiil)}</td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 font-bold tabular-nums">{formatRupiah(item.totalRealisasi)}</td>
-                      <td className="py-1.5 px-2.5 text-right tabular-nums">
+                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">
                         {item.selisih > 0 ? `+${formatRupiah(item.selisih)}` : item.selisih < 0 ? `-${formatRupiah(Math.abs(item.selisih))}` : 'Rp 0'}
                       </td>
+                      <td className="py-1.5 px-2.5 text-center font-bold text-[11px]">{item.statusKesesuaian}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -722,12 +726,13 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
                     <td className="py-2 px-2.5 text-right text-emerald-800 tabular-nums border-r border-slate-300">
                       {formatRupiah(totalRealisasiBb)}
                     </td>
-                    <td className="py-2 px-2.5 text-right tabular-nums">
+                    <td className="py-2 px-2.5 text-right tabular-nums border-r border-slate-300">
                       {(() => {
                         const diff = totalRealisasiBb - totalRencanaBb;
                         return diff > 0 ? `+${formatRupiah(diff)}` : diff < 0 ? `-${formatRupiah(Math.abs(diff))}` : 'Rp 0';
                       })()}
                     </td>
+                    <td className="py-2 px-2.5 text-center text-[10px]">RAB vs Riil</td>
                   </tr>
                 </tfoot>
               </table>
@@ -762,10 +767,12 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
                     <th className="py-2 px-2.5 text-center border-r border-slate-300">Tanggal</th>
                     <th className="py-2 px-2.5 border-r border-slate-300">Nama Barang Operasional</th>
                     <th className="py-2 px-2.5 border-r border-slate-300">Kategori</th>
+                    <th className="py-2 px-2.5 text-right border-r border-slate-300">Qty Rencana</th>
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Qty Riil</th>
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Harga Riil</th>
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Total Biaya Riil</th>
                     <th className="py-2 px-2.5 text-right border-r border-slate-300">Anggaran RAB</th>
+                    <th className="py-2 px-2.5 text-center border-r border-slate-300">Kesesuaian</th>
                     <th className="py-2 px-2.5">Petugas / Penyedia</th>
                   </tr>
                 </thead>
@@ -776,17 +783,21 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
                       <td className="py-1.5 px-2.5 text-center border-r border-slate-200 whitespace-nowrap">{item.tanggal}</td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 font-bold">{item.namaBarang}</td>
                       <td className="py-1.5 px-2.5 border-r border-slate-200 text-[11px]">{item.kategori}</td>
+                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">
+                        {item.statusKesesuaian === 'Tambahan' ? '-' : `${item.jumlahRencana || 0} ${item.satuan}`}
+                      </td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">{item.jumlahRiil} {item.satuan}</td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">{formatRupiah(getHargaRiilOperasional(item))}</td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 font-bold tabular-nums">{formatRupiah(item.biayaRiil)}</td>
                       <td className="py-1.5 px-2.5 text-right border-r border-slate-200 tabular-nums">{formatRupiah(item.anggaranRab)}</td>
+                      <td className="py-1.5 px-2.5 text-center border-r border-slate-200 font-bold text-[11px]">{item.statusKesesuaian || 'Tambahan'}</td>
                       <td className="py-1.5 px-2.5 text-[11px]">{item.supplierPetugas}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-100 border-t-2 border-slate-400 font-black">
-                    <td colSpan={6} className="py-2 px-3 text-right uppercase text-[10px] border-r border-slate-300">
+                    <td colSpan={7} className="py-2 px-3 text-right uppercase text-[10px] border-r border-slate-300">
                       Total Realisasi Operasional ({selectedDate})
                     </td>
                     <td className="py-2 px-2.5 text-right text-indigo-800 tabular-nums border-r border-slate-300">
@@ -795,7 +806,7 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
                     <td className="py-2 px-2.5 text-right tabular-nums border-r border-slate-300">
                       {formatRupiah(totalAnggaranOp)}
                     </td>
-                    <td className="py-2 px-2.5 text-[11px] text-slate-600 flex items-center gap-1">
+                    <td colSpan={2} className="py-2 px-2.5 text-[11px] text-slate-600 flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span>Tervalidasi</span>
                     </td>

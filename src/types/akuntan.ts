@@ -188,7 +188,7 @@ export interface RealisasiBahanBakuItem {
   kualitas: string;
   supplier: string;
   petugasPenerima: string;
-  statusKesesuaian: 'Sesuai' | 'Lebih' | 'Kurang' | 'Harga Berubah';
+  statusKesesuaian: 'Sesuai' | 'Tidak Sesuai' | 'Tambahan' | 'Lebih' | 'Kurang' | 'Harga Berubah';
 }
 
 export interface RealisasiOperasionalItem {
@@ -198,6 +198,7 @@ export interface RealisasiOperasionalItem {
   namaBarang: string;
   kategori: string;
   satuan: string;
+  jumlahRencana?: number;
   jumlahRiil: number;
   hargaSatuanRiil?: number;
   biayaRiil: number;
@@ -205,4 +206,5 @@ export interface RealisasiOperasionalItem {
   selisih: number;
   supplierPetugas: string;
   keterangan: string;
+  statusKesesuaian?: 'Sesuai' | 'Tidak Sesuai' | 'Tambahan';
 }

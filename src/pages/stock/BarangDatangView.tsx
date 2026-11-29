@@ -38,6 +38,13 @@ import { useAuth } from '../../context/AuthContext';
 import { DAFTAR_SATUAN_BARANG } from '../../constants/satuanBarang';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
+  getNutritionPlansSnapshot,
+  getRabBahanBakuSnapshot,
+  getRabOpBarangSnapshot,
+  subscribeOperationalSlice
+} from '../../lib/firestoreOperationalStore';
+import type { RabBahanBakuItem, RabOperasionalBarangItem } from '../../types/akuntan';
+import {
   compressImageToJpeg,
   isSafeImageSrc,
 } from '../../utils/imageCompression';
@@ -72,37 +79,6 @@ function formatTanggalIndo(dateStr: string): { hari: string; formatted: string }
     return { hari: 'Senin', formatted: dateStr };
   }
 }
-
-// Daftar saran nama barang umum
-const SARAN_BAHAN_BAKU = [
-  'Beras Premium Ramos',
-  'Daging Ayam Broiler Segar',
-  'Telur Ayam Ras Fresh',
-  'Minyak Goreng Sawit',
-  'Bawang Merah Brebes',
-  'Bawang Putih Honan',
-  'Cabai Merah Keriting',
-  'Wortel Brastagi',
-  'Kentang Dieng',
-  'Tahu Putih Segar',
-  'Tempe Daun Tradisional',
-  'Ikan Kembung Segar',
-  'Garam Beryodium',
-  'Gula Pasir Kristal Putih'
-];
-
-const SARAN_OPERASIONAL = [
-  'Gas LPG 12 Kg',
-  'Plastik Wrap Roll Food Grade',
-  'Sabun Cuci Piring Cair 5L',
-  'Kantong Plastik Kresek Tebal',
-  'Spons Cuci Piring Heavy Duty',
-  'Kertas Minyak Pembungkus',
-  'Sarung Tangan Plastik Higienis',
-  'Masker Medis Dapur (Box)',
-  'Hairnet Pelindung Rambut',
-  'Disinfektan Cair Lantai 5L'
-];
 
 const DAFTAR_SATUAN = DAFTAR_SATUAN_BARANG;
 
@@ -211,6 +187,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   const [tanggalInput, setTanggalInput] = useState<string>(todayStr);
   const [namaBarang, setNamaBarang] = useState<string>('');
+  const [isManualNamaBarang, setIsManualNamaBarang] = useState<boolean>(false);
   const [jumlahMasuk, setJumlahMasuk] = useState<string>('');
   const [satuan, setSatuan] = useState<string>('Kg');
   const [customSatuan, setCustomSatuan] = useState<string>('');
@@ -221,6 +198,190 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   const [petugas, setPetugas] = useState<string>(user?.nama || user?.username || 'Petugas Logistik');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
+
+  // RAB Bahan Baku & RAB Operasional state for Nama Barang dropdown
+  const [rabBahanBakuList, setRabBahanBakuList] = useState<RabBahanBakuItem[]>(() => getRabBahanBakuSnapshot());
+  const [rabOpBarangList, setRabOpBarangList] = useState<RabOperasionalBarangItem[]>(() => getRabOpBarangSnapshot());
+  const [nutritionPlansList, setNutritionPlansList] = useState<any[]>(() => getNutritionPlansSnapshot());
+  const [foodCostByDateItems, setFoodCostByDateItems] = useState<Array<{ namaBarang: string; qty: number; satuan: string }>>([]);
+
+  useEffect(() => {
+    const unsubs = [
+      subscribeOperationalSlice('rabBahanBaku', () => setRabBahanBakuList(getRabBahanBakuSnapshot())),
+      subscribeOperationalSlice('rabOpBarang', () => setRabOpBarangList(getRabOpBarangSnapshot())),
+      subscribeOperationalSlice('nutritionPlans', () => setNutritionPlansList(getNutritionPlansSnapshot()))
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, []);
+
+  // Fallback fetch Food Cost / Nutrition Plan for tanggalInput if RAB Bahan Baku snapshot for that date is empty
+  useEffect(() => {
+    let cancelled = false;
+    const hasSavedRabForDate = rabBahanBakuList.some(
+      (it) => it.tanggalPelaksanaan === tanggalInput && Boolean(it.namaBarang?.trim())
+    );
+    if (hasSavedRabForDate) {
+      setFoodCostByDateItems([]);
+      return;
+    }
+
+    (async () => {
+      try {
+        const res = await fetch(`/api/v1/nutrition-plans/by-date/${tanggalInput}`);
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        if (cancelled || !json?.success || !json?.data) {
+          if (!cancelled) setFoodCostByDateItems([]);
+          return;
+        }
+        const rawList = Array.isArray(json.data.ingredientsData) && json.data.ingredientsData.length > 0
+          ? json.data.ingredientsData
+          : Array.isArray(json.data.items)
+          ? json.data.items
+          : [];
+        const mapped = rawList
+          .map((item: any) => {
+            const nama = String(item.bahanPangan || item.ingredientName || '').trim();
+            let qty = 0;
+            if (typeof item.pembulatan === 'number') qty = item.pembulatan;
+            else if (typeof item.pembulatan === 'string' && item.pembulatan !== '-') qty = parseFloat(item.pembulatan) || 0;
+            if (qty === 0) qty = Number(item.totalWithBufferKg || item.totalRequiredKg || item.requiredKg || 0);
+            const unit = String(item.satuan || item.unit || 'Kg').trim();
+            return { namaBarang: nama, qty, satuan: unit };
+          })
+          .filter((x: { namaBarang: string }) => x.namaBarang.length > 0);
+        if (!cancelled) setFoodCostByDateItems(mapped);
+      } catch {
+        if (!cancelled) setFoodCostByDateItems([]);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tanggalInput, rabBahanBakuList]);
+
+  const normalizeNamaKey = (val: string) => val.trim().toLowerCase().replace(/\s+/g, ' ');
+
+  const rabOptionsForForm = useMemo(() => {
+    const map = new Map<string, { id: string; namaBarang: string; qty: number; satuan: string }>();
+
+    if (jenisBarang === 'Bahan Baku') {
+      const savedForDate = rabBahanBakuList.filter(
+        (it) => it.tanggalPelaksanaan === tanggalInput && Boolean(it.namaBarang?.trim())
+      );
+
+      if (savedForDate.length > 0) {
+        savedForDate.forEach((it) => {
+          const nama = it.namaBarang.trim();
+          const key = normalizeNamaKey(nama);
+          if (!map.has(key)) {
+            const qty = Number(it.pembulatan !== undefined ? it.pembulatan : (it.totalKebutuhanKg || 0));
+            map.set(key, { id: it.id, namaBarang: nama, qty, satuan: it.satuan || 'Kg' });
+          }
+        });
+      } else {
+        const plan = nutritionPlansList.find((p: any) => p.tanggalPelaksanaan === tanggalInput);
+        const planList = plan
+          ? (Array.isArray(plan.ingredientsData) && plan.ingredientsData.length > 0
+              ? plan.ingredientsData
+              : Array.isArray(plan.items)
+              ? plan.items
+              : [])
+          : [];
+        const fallbackSource = planList.length > 0
+          ? planList.map((item: any) => {
+              let qty = 0;
+              if (typeof item.pembulatan === 'number') qty = item.pembulatan;
+              else if (typeof item.pembulatan === 'string' && item.pembulatan !== '-') qty = parseFloat(item.pembulatan) || 0;
+              if (qty === 0) qty = Number(item.totalWithBufferKg || item.totalRequiredKg || item.requiredKg || 0);
+              return {
+                namaBarang: String(item.bahanPangan || item.ingredientName || '').trim(),
+                qty,
+                satuan: String(item.satuan || item.unit || 'Kg').trim()
+              };
+            })
+          : foodCostByDateItems;
+
+        fallbackSource.forEach((it: { namaBarang: string; qty: number; satuan: string }, idx: number) => {
+          if (!it.namaBarang) return;
+          const key = normalizeNamaKey(it.namaBarang);
+          if (!map.has(key)) {
+            map.set(key, { id: `fc-${idx}-${key}`, namaBarang: it.namaBarang, qty: it.qty, satuan: it.satuan || 'Kg' });
+          }
+        });
+      }
+    } else {
+      const validOp = rabOpBarangList.filter((it) => Boolean(it.namaBarang?.trim()));
+      // Prioritaskan item yang periodenya cocok tanggalInput terlebih dahulu jika ada duplikat
+      const sortedOp = [...validOp].sort((a, b) => {
+        const aMatch = (a.periode || '').includes(tanggalInput) ? 0 : 1;
+        const bMatch = (b.periode || '').includes(tanggalInput) ? 0 : 1;
+        return aMatch - bMatch;
+      });
+      sortedOp.forEach((it) => {
+        const nama = it.namaBarang.trim();
+        const key = normalizeNamaKey(nama);
+        if (!map.has(key)) {
+          map.set(key, {
+            id: it.id,
+            namaBarang: nama,
+            qty: Number(it.jumlah || 0),
+            satuan: it.satuan || 'Pcs'
+          });
+        }
+      });
+    }
+
+    return Array.from(map.values());
+  }, [jenisBarang, tanggalInput, rabBahanBakuList, rabOpBarangList, nutritionPlansList, foodCostByDateItems]);
+
+  const alreadyInputtedNamesSet = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((it) => {
+      if (it.tanggal === tanggalInput && it.jenisBarang === jenisBarang && it.namaBarang) {
+        set.add(normalizeNamaKey(it.namaBarang));
+      }
+    });
+    return set;
+  }, [items, tanggalInput, jenisBarang]);
+
+  const availableRabOptions = useMemo(
+    () => rabOptionsForForm.filter((opt) => !alreadyInputtedNamesSet.has(normalizeNamaKey(opt.namaBarang))),
+    [rabOptionsForForm, alreadyInputtedNamesSet]
+  );
+
+  const selectedRabOption = useMemo(
+    () => rabOptionsForForm.find((opt) => normalizeNamaKey(opt.namaBarang) === normalizeNamaKey(namaBarang)),
+    [rabOptionsForForm, namaBarang]
+  );
+
+  // Reset namaBarang jika ganti jenisBarang/tanggal dan namaBarang saat ini tidak ada di daftar dropdown yang tersedia
+  useEffect(() => {
+    if (!isManualNamaBarang && namaBarang) {
+      const stillAvailable = availableRabOptions.some(
+        (opt) => normalizeNamaKey(opt.namaBarang) === normalizeNamaKey(namaBarang)
+      );
+      if (!stillAvailable) {
+        setNamaBarang('');
+      }
+    }
+  }, [jenisBarang, tanggalInput, isManualNamaBarang, availableRabOptions, namaBarang]);
+
+  const handleSelectRabNamaBarang = (val: string) => {
+    setNamaBarang(val);
+    const matched = availableRabOptions.find((opt) => opt.namaBarang === val);
+    if (matched?.satuan) {
+      const matchedUnit = DAFTAR_SATUAN.find((u) => u.toLowerCase() === matched.satuan.trim().toLowerCase());
+      if (matchedUnit && matchedUnit !== 'Lainnya') {
+        setSatuan(matchedUnit);
+        setCustomSatuan('');
+      } else {
+        setSatuan('Lainnya');
+        setCustomSatuan(matched.satuan.trim());
+      }
+    }
+  };
 
   // Filters State for 'data' tab
   const [filterTanggal, setFilterTanggal] = useState<string>('');
@@ -401,6 +562,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
       // 2. Bersihkan input formulir
       setNamaBarang('');
+      setIsManualNamaBarang(false);
       setJumlahMasuk('');
       setKualitasProduk('Baik');
       setDokumentasiUrl('');
@@ -1438,47 +1600,116 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
                 {/* 3. NAMA BARANG */}
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between mb-1.5 gap-2">
                     <label className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
                       <Boxes className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                       Nama Barang <span className="text-rose-500">*</span>
                     </label>
-                    <span className="text-[11px] text-slate-400">Pilih rekomendasi atau ketik baru</span>
+                    <span className="text-[11px] text-slate-400">
+                      {isManualNamaBarang
+                        ? 'Input manual di luar RAB'
+                        : `Sumber: ${jenisBarang === 'Bahan Baku' ? 'RAB Bahan Baku' : 'RAB Operasional'}`}
+                    </span>
                   </div>
 
-                  <input
-                    id="input-nama-barang"
-                    type="text"
-                    value={namaBarang}
-                    onChange={(e) => setNamaBarang(e.target.value)}
-                    placeholder={
-                      jenisBarang === 'Bahan Baku'
-                        ? 'Contoh: Beras Premium Ramos, Daging Ayam, Sayur Kol...'
-                        : 'Contoh: Gas LPG 12 Kg, Sabun Cuci Piring 5L, Plastik Wrap...'
-                    }
-                    list="barang-suggestions"
-                    required
-                    className="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-4 py-3 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-sky-500 focus:border-transparent outline-none transition"
-                  />
-                  <datalist id="barang-suggestions">
-                    {(jenisBarang === 'Bahan Baku' ? SARAN_BAHAN_BAKU : SARAN_OPERASIONAL).map((s, idx) => (
-                      <option key={idx} value={s} />
-                    ))}
-                  </datalist>
-
-                  {/* Quick Chips Rekomendasi */}
-                  <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase mr-1">Rekomendasi Cepat:</span>
-                    {(jenisBarang === 'Bahan Baku' ? SARAN_BAHAN_BAKU.slice(0, 5) : SARAN_OPERASIONAL.slice(0, 5)).map((s, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setNamaBarang(s)}
-                        className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950 text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 transition"
+                  <div className="flex items-center gap-2">
+                    {!isManualNamaBarang ? (
+                      <select
+                        id="input-nama-barang"
+                        value={namaBarang}
+                        onChange={(e) => handleSelectRabNamaBarang(e.target.value)}
+                        required
+                        className="flex-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl px-4 py-3 text-sm font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-sky-500 focus:border-transparent outline-none transition"
                       >
-                        + {s}
-                      </button>
-                    ))}
+                        <option value="">
+                          {rabOptionsForForm.length === 0
+                            ? `-- Belum ada data ${jenisBarang === 'Bahan Baku' ? 'RAB Bahan Baku' : 'RAB Operasional'} --`
+                            : availableRabOptions.length === 0
+                            ? `-- Semua barang RAB (${rabOptionsForForm.length}) sudah terinput --`
+                            : `-- Pilih dari ${jenisBarang === 'Bahan Baku' ? 'RAB Bahan Baku' : 'RAB Operasional'} (${availableRabOptions.length} tersedia) --`}
+                        </option>
+                        {availableRabOptions.map((opt) => (
+                          <option key={opt.id} value={opt.namaBarang}>
+                            {opt.namaBarang}{opt.qty > 0 ? ` (RAB: ${opt.qty} ${opt.satuan})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="input-nama-barang"
+                        type="text"
+                        value={namaBarang}
+                        onChange={(e) => setNamaBarang(e.target.value)}
+                        placeholder={
+                          jenisBarang === 'Bahan Baku'
+                            ? 'Ketik manual bahan tambahan di luar RAB Bahan Baku...'
+                            : 'Ketik manual barang tambahan di luar RAB Operasional...'
+                        }
+                        required
+                        autoFocus
+                        className="flex-1 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-400 dark:border-amber-700 rounded-xl px-4 py-3 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-amber-500 focus:border-transparent outline-none transition"
+                      />
+                    )}
+
+                    <button
+                      type="button"
+                      id="btn-toggle-manual-nama-barang"
+                      onClick={() => {
+                        setIsManualNamaBarang((prev) => !prev);
+                        setNamaBarang('');
+                      }}
+                      title={
+                        isManualNamaBarang
+                          ? 'Kembali ke pilihan dropdown RAB'
+                          : 'Input manual barang tambahan di luar RAB'
+                      }
+                      className={`p-3 rounded-xl border transition-all flex items-center justify-center shrink-0 cursor-pointer ${
+                        isManualNamaBarang
+                          ? 'bg-amber-500 text-white border-amber-600 shadow-sm hover:bg-amber-600'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-sky-950 hover:text-sky-600 dark:hover:text-sky-400 hover:border-sky-300'
+                      }`}
+                    >
+                      {isManualNamaBarang ? <X className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  {/* Info status RAB / Mode Manual */}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    {isManualNamaBarang ? (
+                      <span className="text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1.5">
+                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                        Mode input manual aktif untuk pembelian tambahan di luar {jenisBarang === 'Bahan Baku' ? 'RAB Bahan Baku' : 'RAB Operasional'}. Klik tanda silang untuk kembali ke dropdown.
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {selectedRabOption ? (
+                            <>
+                              Rencana RAB: <strong className="text-sky-700 dark:text-sky-300">{selectedRabOption.qty} {selectedRabOption.satuan}</strong>
+                            </>
+                          ) : rabOptionsForForm.length > 0 ? (
+                            <>
+                              Tersedia <strong>{availableRabOptions.length}</strong> dari <strong>{rabOptionsForForm.length}</strong> item RAB ({rabOptionsForForm.length - availableRabOptions.length} sudah terinput).
+                            </>
+                          ) : (
+                            <>
+                              Belum ada data {jenisBarang === 'Bahan Baku' ? `RAB Bahan Baku tanggal ${tanggalInput}` : 'RAB Operasional'}. Klik ikon pensil untuk input manual.
+                            </>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsManualNamaBarang(true);
+                            setNamaBarang('');
+                          }}
+                          className="text-sky-600 dark:text-sky-400 hover:underline font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Input Manual Tambahan</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 

@@ -490,11 +490,12 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
           <td class="c">${i + 1}</td>
           <td class="c">${escapeHtml(r.tanggal)}</td>
           <td>${escapeHtml(r.namaBarang)}</td>
-          <td class="r">${Number(r.jumlahRencana || 0).toLocaleString('id-ID')} ${escapeHtml(r.satuan)}</td>
+          <td class="r">${r.statusKesesuaian === 'Tambahan' ? '-' : `${Number(r.jumlahRencana || 0).toLocaleString('id-ID')} ${escapeHtml(r.satuan)}`}</td>
           <td class="r">${Number(r.jumlahRealisasi || 0).toLocaleString('id-ID')} ${escapeHtml(r.satuan)}</td>
           <td class="r">${escapeHtml(formatRupiah(r.hargaSatuanRiil))}</td>
           <td class="r b">${escapeHtml(formatRupiah(r.totalRealisasi))}</td>
           <td class="r">${r.selisih > 0 ? '+' : r.selisih < 0 ? '-' : ''}${escapeHtml(formatRupiah(Math.abs(r.selisih || 0)))}</td>
+          <td class="c b">${escapeHtml(r.statusKesesuaian || 'Sesuai')}</td>
         </tr>`
       )
       .join('');
@@ -511,9 +512,10 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
               <th>Nama Bahan Baku</th>
               <th style="width:72px">Qty Rencana</th>
               <th style="width:72px">Qty Riil</th>
-              <th style="width:88px">Harga Riil</th>
-              <th style="width:98px">Total Realisasi</th>
-              <th style="width:88px">Selisih</th>
+              <th style="width:82px">Harga Riil</th>
+              <th style="width:92px">Total Realisasi</th>
+              <th style="width:82px">Selisih</th>
+              <th style="width:74px">Kesesuaian</th>
             </tr>
           </thead>
           <tbody>${rbbRows}</tbody>
@@ -522,6 +524,7 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
               <td colspan="6" class="r">TOTAL REALISASI BAHAN BAKU (${params.realisasiBahanBaku.length} Item)</td>
               <td class="r">${escapeHtml(formatRupiah(totals.totalRealisasiBb))}</td>
               <td class="r">${totalSelisihBb > 0 ? '+' : totalSelisihBb < 0 ? '-' : ''}${escapeHtml(formatRupiah(Math.abs(totalSelisihBb)))}</td>
+              <td></td>
             </tr>
           </tfoot>
         </table>
@@ -532,16 +535,19 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     const ropRows = params.realisasiOperasional
       .map((r, i) => {
         const hRiil = getHargaRiilOperasional(r);
+        const status = r.statusKesesuaian || 'Tambahan';
         return `
           <tr>
             <td class="c">${i + 1}</td>
             <td class="c">${escapeHtml(r.tanggal)}</td>
             <td>${escapeHtml(r.namaBarang)}</td>
             <td>${escapeHtml(r.kategori)}</td>
+            <td class="r">${status === 'Tambahan' ? '-' : `${Number(r.jumlahRencana || 0).toLocaleString('id-ID')} ${escapeHtml(r.satuan)}`}</td>
             <td class="r">${Number(r.jumlahRiil || 0).toLocaleString('id-ID')} ${escapeHtml(r.satuan)}</td>
             <td class="r">${escapeHtml(formatRupiah(hRiil))}</td>
             <td class="r b">${escapeHtml(formatRupiah(r.biayaRiil))}</td>
             <td class="r">${escapeHtml(formatRupiah(r.anggaranRab))}</td>
+            <td class="c b">${escapeHtml(status)}</td>
             <td>${escapeHtml(r.supplierPetugas || '-')}</td>
           </tr>`;
       })
@@ -554,23 +560,25 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
           <thead>
             <tr>
               <th style="width:28px">No</th>
-              <th style="width:72px">Tanggal</th>
+              <th style="width:70px">Tanggal</th>
               <th>Nama Barang Operasional</th>
               <th>Kategori</th>
-              <th style="width:68px">Qty Riil</th>
-              <th style="width:86px">Harga Riil</th>
-              <th style="width:94px">Total Biaya Riil</th>
-              <th style="width:88px">Anggaran RAB</th>
+              <th style="width:64px">Qty RAB</th>
+              <th style="width:64px">Qty Riil</th>
+              <th style="width:80px">Harga Riil</th>
+              <th style="width:88px">Total Biaya Riil</th>
+              <th style="width:82px">Anggaran RAB</th>
+              <th style="width:72px">Kesesuaian</th>
               <th>Petugas / Penyedia</th>
             </tr>
           </thead>
           <tbody>${ropRows}</tbody>
           <tfoot>
             <tr class="tot-row">
-              <td colspan="6" class="r">TOTAL REALISASI OPERASIONAL (${params.realisasiOperasional.length} Item)</td>
+              <td colspan="7" class="r">TOTAL REALISASI OPERASIONAL (${params.realisasiOperasional.length} Item)</td>
               <td class="r">${escapeHtml(formatRupiah(totals.totalRealisasiOp))}</td>
               <td class="r">${escapeHtml(formatRupiah(totals.totalAnggaranRealisasiOp))}</td>
-              <td></td>
+              <td colspan="2"></td>
             </tr>
           </tfoot>
         </table>
@@ -1039,30 +1047,33 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
     drawSectionBanner(`3. REALISASI BAHAN BAKU (TANGGAL ${params.selectedDate})`);
     const totalSelisihBb = totals.totalRealisasiBb - totals.totalRencanaRealisasiBb;
     runTable(
-      [['No', 'Tanggal', 'Nama Bahan Baku', 'Qty Rencana', 'Qty Riil', 'Harga Riil', 'Total Realisasi', 'Selisih']],
+      [['No', 'Tanggal', 'Nama Bahan Baku', 'Qty Rencana', 'Qty Riil', 'Harga Riil', 'Total Realisasi', 'Selisih', 'Kesesuaian']],
       params.realisasiBahanBaku.map((r, i) => [
         i + 1,
         r.tanggal,
         r.namaBarang,
-        `${Number(r.jumlahRencana || 0).toLocaleString('id-ID')} ${r.satuan}`,
+        r.statusKesesuaian === 'Tambahan' ? '-' : `${Number(r.jumlahRencana || 0).toLocaleString('id-ID')} ${r.satuan}`,
         `${Number(r.jumlahRealisasi || 0).toLocaleString('id-ID')} ${r.satuan}`,
         formatRupiah(r.hargaSatuanRiil),
         formatRupiah(r.totalRealisasi),
-        `${r.selisih > 0 ? '+' : r.selisih < 0 ? '-' : ''}${formatRupiah(Math.abs(r.selisih || 0))}`
+        `${r.selisih > 0 ? '+' : r.selisih < 0 ? '-' : ''}${formatRupiah(Math.abs(r.selisih || 0))}`,
+        r.statusKesesuaian || 'Sesuai'
       ]),
       [[
         { content: `TOTAL REALISASI BAHAN BAKU (${params.realisasiBahanBaku.length} Item)`, colSpan: 6, styles: { halign: 'right' } },
         { content: formatRupiah(totals.totalRealisasiBb), styles: { halign: 'right' } },
-        { content: `${totalSelisihBb > 0 ? '+' : totalSelisihBb < 0 ? '-' : ''}${formatRupiah(Math.abs(totalSelisihBb))}`, styles: { halign: 'right' } }
+        { content: `${totalSelisihBb > 0 ? '+' : totalSelisihBb < 0 ? '-' : ''}${formatRupiah(Math.abs(totalSelisihBb))}`, styles: { halign: 'right' } },
+        ''
       ]],
       {
-        0: { cellWidth: 9, halign: 'center' },
-        1: { cellWidth: 20, halign: 'center' },
-        3: { cellWidth: 20, halign: 'right' },
-        4: { cellWidth: 20, halign: 'right' },
-        5: { cellWidth: 23, halign: 'right' },
-        6: { cellWidth: 25, halign: 'right', fontStyle: 'bold' },
-        7: { cellWidth: 23, halign: 'right' }
+        0: { cellWidth: 8, halign: 'center' },
+        1: { cellWidth: 18, halign: 'center' },
+        3: { cellWidth: 18, halign: 'right' },
+        4: { cellWidth: 18, halign: 'right' },
+        5: { cellWidth: 20, halign: 'right' },
+        6: { cellWidth: 23, halign: 'right', fontStyle: 'bold' },
+        7: { cellWidth: 20, halign: 'right' },
+        8: { cellWidth: 20, halign: 'center' }
       }
     );
   }
@@ -1071,31 +1082,38 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
   if (sections.realisasiOperasional && params.realisasiOperasional.length > 0) {
     drawSectionBanner(`4. REALISASI OPERASIONAL (TANGGAL ${params.selectedDate})`);
     runTable(
-      [['No', 'Tanggal', 'Nama Barang Operasional', 'Kategori', 'Qty Riil', 'Harga Riil', 'Total Biaya Riil', 'Anggaran RAB', 'Petugas / Penyedia']],
-      params.realisasiOperasional.map((r, i) => [
-        i + 1,
-        r.tanggal,
-        r.namaBarang,
-        r.kategori,
-        `${Number(r.jumlahRiil || 0).toLocaleString('id-ID')} ${r.satuan}`,
-        formatRupiah(getHargaRiilOperasional(r)),
-        formatRupiah(r.biayaRiil),
-        formatRupiah(r.anggaranRab),
-        r.supplierPetugas || '-'
-      ]),
+      [['No', 'Tanggal', 'Nama Barang Operasional', 'Kategori', 'Qty RAB', 'Qty Riil', 'Harga Riil', 'Total Biaya Riil', 'Anggaran RAB', 'Kesesuaian', 'Petugas']],
+      params.realisasiOperasional.map((r, i) => {
+        const status = r.statusKesesuaian || 'Tambahan';
+        return [
+          i + 1,
+          r.tanggal,
+          r.namaBarang,
+          r.kategori,
+          status === 'Tambahan' ? '-' : `${Number(r.jumlahRencana || 0).toLocaleString('id-ID')} ${r.satuan}`,
+          `${Number(r.jumlahRiil || 0).toLocaleString('id-ID')} ${r.satuan}`,
+          formatRupiah(getHargaRiilOperasional(r)),
+          formatRupiah(r.biayaRiil),
+          formatRupiah(r.anggaranRab),
+          status,
+          r.supplierPetugas || '-'
+        ];
+      }),
       [[
-        { content: `TOTAL REALISASI OPERASIONAL (${params.realisasiOperasional.length} Item)`, colSpan: 6, styles: { halign: 'right' } },
+        { content: `TOTAL REALISASI OPERASIONAL (${params.realisasiOperasional.length} Item)`, colSpan: 7, styles: { halign: 'right' } },
         { content: formatRupiah(totals.totalRealisasiOp), styles: { halign: 'right' } },
         { content: formatRupiah(totals.totalAnggaranRealisasiOp), styles: { halign: 'right' } },
-        ''
+        { content: '', colSpan: 2 }
       ]],
       {
-        0: { cellWidth: 8, halign: 'center' },
-        1: { cellWidth: 19, halign: 'center' },
-        4: { cellWidth: 18, halign: 'right' },
-        5: { cellWidth: 21, halign: 'right' },
-        6: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
-        7: { cellWidth: 23, halign: 'right' }
+        0: { cellWidth: 7, halign: 'center' },
+        1: { cellWidth: 17, halign: 'center' },
+        4: { cellWidth: 15, halign: 'right' },
+        5: { cellWidth: 15, halign: 'right' },
+        6: { cellWidth: 18, halign: 'right' },
+        7: { cellWidth: 21, halign: 'right', fontStyle: 'bold' },
+        8: { cellWidth: 20, halign: 'right' },
+        9: { cellWidth: 18, halign: 'center' }
       }
     );
   }
