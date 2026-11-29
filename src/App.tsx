@@ -1,4 +1,11 @@
 import React, { useState } from 'react';
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginView } from './pages/auth/LoginView';
 import { Header } from './components/layout/Header';
@@ -37,9 +44,36 @@ import { GiziView } from './pages/gizi/GiziView';
 import { AkuntanView } from './pages/akuntan/AkuntanView';
 import { FIRESTORE_UPGRADE_URL, subscribeFirebaseErrorToast } from './lib/firestoreHelper';
 
+export const normalizeRoutePath = (rawPath: string): string => {
+  if (!rawPath) return '/';
+  const [pathnameOnly, query] = rawPath.split('?');
+  const cleaned = pathnameOnly.replace(/\/+/g, '/').replace(/\/+$/, '') || '/';
+  return query ? `${cleaned}?${query}` : cleaned;
+};
+
+const mapMonitoringSuhuToGiziPath = (path: string): string => {
+  if (path === '/monitoring-suhu') return '/gizi/suhu/makanan/pengolahan/form';
+  if (path === '/monitoring-suhu/pengolahan') return '/gizi/suhu/makanan/pengolahan/form';
+  if (path.startsWith('/monitoring-suhu/pengolahan/')) {
+    return path.replace('/monitoring-suhu/pengolahan', '/gizi/suhu/makanan/pengolahan');
+  }
+  if (path === '/monitoring-suhu/masuk-ompreng') return '/gizi/suhu/makanan/masuk-ompreng/form';
+  if (path.startsWith('/monitoring-suhu/masuk-ompreng/')) {
+    return path.replace('/monitoring-suhu/masuk-ompreng', '/gizi/suhu/makanan/masuk-ompreng');
+  }
+  if (path === '/monitoring-suhu/cetak-laporan') {
+    return '/gizi/suhu/makanan/cetak-laporan';
+  }
+  return path.replace('/monitoring-suhu', '/gizi/suhu');
+};
+
 const PortalMain: React.FC = () => {
-  const { user, isAuthenticated, isAuthLoading } = useAuth();
-  const [currentPath, setCurrentPath] = useState('/dashboard');
+  const { user, isAuthLoading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const currentPath = normalizeRoutePath(location.pathname);
+
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [firebaseErrorBanner, setFirebaseErrorBanner] = useState<string | null>(null);
@@ -51,9 +85,15 @@ const PortalMain: React.FC = () => {
     return unsub;
   }, []);
 
-  const handleNavigate = React.useCallback((path: string) => {
-    setCurrentPath(path);
-  }, []);
+  const handleNavigate = React.useCallback(
+    (path: string) => {
+      const normalizedTarget = normalizeRoutePath(path);
+      if (normalizedTarget !== normalizeRoutePath(`${location.pathname}${location.search}`)) {
+        navigate(normalizedTarget);
+      }
+    },
+    [navigate, location.pathname, location.search]
+  );
 
   const handleToggleSidebar = React.useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
@@ -67,10 +107,13 @@ const PortalMain: React.FC = () => {
     setIsSearchOpen(false);
   }, []);
 
-  const handleSearchNavigate = React.useCallback((url: string) => {
-    setIsSearchOpen(false);
-    setCurrentPath(url);
-  }, []);
+  const handleSearchNavigate = React.useCallback(
+    (url: string) => {
+      setIsSearchOpen(false);
+      handleNavigate(url);
+    },
+    [handleNavigate]
+  );
 
   const [darkMode, setDarkMode] = useState(() => {
     return document.documentElement.classList.contains('dark');
@@ -88,12 +131,12 @@ const PortalMain: React.FC = () => {
     });
   }, []);
 
-  // Auto-redirect to dashboard if user is authenticated while on /login
+  // Auto-redirect to dashboard root if user is authenticated while on /login
   React.useEffect(() => {
     if (user && currentPath === '/login') {
-      setCurrentPath('/dashboard');
+      navigate('/', { replace: true });
     }
-  }, [user, currentPath]);
+  }, [user, currentPath, navigate]);
 
   if (isAuthLoading) {
     return (
@@ -110,8 +153,8 @@ const PortalMain: React.FC = () => {
   if (currentPath === '/login' && !user) {
     return (
       <LoginView
-        onBackToVisitor={() => setCurrentPath('/dashboard')}
-        onLoginSuccess={() => setCurrentPath('/dashboard')}
+        onBackToVisitor={() => handleNavigate('/')}
+        onLoginSuccess={() => handleNavigate('/')}
       />
     );
   }
@@ -119,34 +162,61 @@ const PortalMain: React.FC = () => {
   const checkAccess = (path: string): boolean => {
     // Unauthenticated Visitors
     if (!user) {
-      // Visitors can access Dashboard, Docs, and Supplier Portal (for external vendor access)
-      if (path === '/dashboard' || path.startsWith('/docs') || path.startsWith('/portal-supplier')) return true;
-      return false; // Protected routes require login
+      if (
+        path === '/' ||
+        path === '/dashboard' ||
+        path.startsWith('/docs') ||
+        path.startsWith('/portal-supplier')
+      ) {
+        return true;
+      }
+      return false;
     }
 
     const role = user.role;
 
-    // Supplier Portal is accessible to all authenticated users & partners
     if (path.startsWith('/portal-supplier')) return true;
-
-    // Admin Penuh & Super Admin have full access
     if (role === 'Admin Penuh' || role === 'Super Admin' || role === 'Admin') return true;
+    if (path === '/' || path === '/dashboard') return true;
 
-    // Dashboard is accessible to all logged in users
-    if (path === '/dashboard') return true;
-
-    // Staff Kantor & Akuntan
     if (role === 'Staff Kantor' || role === 'Akuntan') {
-      return path.startsWith('/esurat') || path.startsWith('/stock') || path.startsWith('/tugas-divisi') || path.startsWith('/menu-harian') || path.startsWith('/food-waste') || path.startsWith('/petugas') || path.startsWith('/gizi') || path.startsWith('/akuntan') || path === '/dashboard';
+      return (
+        path.startsWith('/e-surat') ||
+        path.startsWith('/esurat') ||
+        path.startsWith('/stock') ||
+        path.startsWith('/tugas-divisi') ||
+        path.startsWith('/menu-harian') ||
+        path.startsWith('/food-waste') ||
+        path.startsWith('/petugas') ||
+        path.startsWith('/sdm') ||
+        path.startsWith('/jadwal') ||
+        path.startsWith('/gizi') ||
+        path.startsWith('/master-menu') ||
+        path.startsWith('/siklus-menu') ||
+        path.startsWith('/food-cost') ||
+        path.startsWith('/organoleptik') ||
+        path.startsWith('/monitoring-suhu') ||
+        path.startsWith('/akuntan') ||
+        path.startsWith('/barang-datang') ||
+        path.startsWith('/laporan-distribusi') ||
+        path.startsWith('/penerima-manfaat')
+      );
     }
 
-    // Distribusi
     if (role === 'Distribusi') {
-      return path.startsWith('/bbm') || path.startsWith('/tugas-divisi') || path.startsWith('/menu-harian') || path.startsWith('/food-waste') || path.startsWith('/petugas') || path === '/dashboard';
+      return (
+        path.startsWith('/bbm') ||
+        path.startsWith('/laporan-distribusi') ||
+        path.startsWith('/tugas-divisi') ||
+        path.startsWith('/menu-harian') ||
+        path.startsWith('/food-waste') ||
+        path.startsWith('/petugas') ||
+        path.startsWith('/sdm') ||
+        path.startsWith('/jadwal')
+      );
     }
 
-    // Role specific default fallback
-    if (path.startsWith('/esurat') || path.startsWith('/stock')) {
+    if (path.startsWith('/e-surat') || path.startsWith('/esurat') || path.startsWith('/stock')) {
       return ['Operator', 'Supervisor', 'Manager', 'Staff'].includes(role);
     }
     if (path.startsWith('/bbm')) {
@@ -159,9 +229,9 @@ const PortalMain: React.FC = () => {
     return true;
   };
 
-  const renderView = () => {
+  const guardRoute = (element: React.ReactNode): React.ReactNode => {
     if (currentPath.startsWith('/akuntan')) {
-      return <AkuntanView currentPath={currentPath} onNavigate={handleNavigate} />;
+      return element;
     }
 
     if (!checkAccess(currentPath)) {
@@ -187,13 +257,13 @@ const PortalMain: React.FC = () => {
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
               <button
                 onClick={() => handleNavigate('/login')}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center gap-1.5"
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center gap-1.5 cursor-pointer"
               >
                 Login Pengguna Sekarang
               </button>
               <button
-                onClick={() => handleNavigate('/dashboard')}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs rounded-xl transition"
+                onClick={() => handleNavigate('/')}
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs rounded-xl transition cursor-pointer"
               >
                 Kembali ke Dashboard Utama
               </button>
@@ -228,8 +298,8 @@ const PortalMain: React.FC = () => {
             )}
           </div>
           <button
-            onClick={() => handleNavigate('/dashboard')}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md transition"
+            onClick={() => handleNavigate('/')}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer"
           >
             Kembali ke Dashboard Utama
           </button>
@@ -237,131 +307,12 @@ const PortalMain: React.FC = () => {
       );
     }
 
-    switch (currentPath) {
-      case '/dashboard':
-        return <DashboardView onNavigate={handleNavigate} />;
-      case '/esurat/masuk':
-      case '/esurat':
-        return <SuratMasukView />;
-      case '/esurat/keluar':
-        return <SuratKeluarView />;
-      case '/esurat/disposisi':
-        return <DisposisiView />;
-      case '/esurat/arsip':
-        return <ArsipDigitalView />;
-      case '/stock':
-      case '/stock/barang':
-      case '/stock/mutasi':
-      case '/stock/opname':
-      case '/stock-opname':
-      case '/stock-opname/dashboard':
-      case '/stock-opname/barang':
-      case '/stock-opname/master-stok':
-      case '/stock-opname/stock-awal':
-      case '/stock-opname/barang-masuk':
-      case '/stock-opname/barang-keluar':
-      case '/stock-opname/stock-opname':
-      case '/stock-opname/riwayat':
-      case '/stock-opname/history-masuk':
-      case '/stock-opname/history-keluar':
-      case '/stock-opname/laporan':
-      case '/stock-opname/menu':
-      case '/stock-opname/menu-planner':
-      case '/stock-opname/google-docs':
-      case '/stock-opname/settings':
-        return <StockOpnameModuleView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/master/terpadu':
-      case '/master-data':
-        return <MasterDataView />;
-      case '/admin/users':
-        return <UserManagementView />;
-      case '/admin/menus':
-        return <DynamicMenuView />;
-      case '/admin/roles':
-        return <RolePermissionView />;
-      case '/admin/logs':
-        return <ActivityLogsView />;
-      case '/admin/document-template':
-        return <MasterTemplateDokumenView />;
-      case '/admin/settings':
-        return <PortalSettingsView />;
-      case '/docs/instalasi':
-        return <InstallationDocView />;
-      case '/docs/modul-baru':
-        return <NewModuleGuideView />;
-      case '/bbm/laporan':
-        return <LaporanBbmView />;
-      case '/penerima-manfaat':
-      case '/penerima-manfaat/hari-ini':
-      case '/penerima-manfaat/bast':
-      case '/penerima-manfaat/rekap-harian':
-      case '/penerima-manfaat/rekap-bulanan':
-      case '/penerima-manfaat/kelompok':
-        return <PenerimaManfaatView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/gizi':
-      case '/gizi/master-menu':
-      case '/gizi/siklus-menu':
-      case '/gizi/food-cost':
-      case '/gizi/suhu':
-      case '/gizi/suhu/kelembapan-gudang-kering':
-      case '/gizi/suhu/freezer':
-      case '/gizi/suhu/chiller':
-      case '/gizi/suhu/pemorsian':
-      case '/gizi/suhu/makanan':
-      case '/gizi/suhu/makanan/pengolahan':
-      case '/gizi/suhu/makanan/pengolahan/form':
-      case '/gizi/suhu/makanan/pengolahan/tabel':
-      case '/gizi/suhu/makanan/pengolahan/dokumentasi':
-      case '/gizi/suhu/makanan/masuk-ompreng':
-      case '/gizi/suhu/makanan/masuk-ompreng/form':
-      case '/gizi/suhu/makanan/masuk-ompreng/tabel':
-      case '/gizi/suhu/makanan/masuk-ompreng/dokumentasi':
-      case '/gizi/suhu/makanan/cetak-laporan':
-      case '/gizi/kebersihan-dapur':
-      case '/gizi/organoleptik':
-        return <GiziView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/purchase-order':
-      case '/purchase-order/riwayat':
-      case '/purchase-order/pengaturan':
-      case '/po':
-        return <PurchaseOrderView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/portal-supplier':
-      case '/portal-supplier/pesanan':
-      case '/portal-supplier/manifest':
-      case '/portal-supplier/sop':
-        return <PortalSupplierView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/tugas-divisi':
-      case '/tugas-divisi/hari-ini':
-      case '/tugas-divisi/menu-harian':
-      case '/tugas-divisi/riwayat':
-      case '/tugas-divisi/template':
-      case '/tugas-divisi/laporan':
-      case '/tugas-divisi/whatsapp':
-        return <TugasDivisiView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/barang-datang':
-      case '/barang-datang/form':
-      case '/barang-datang/data':
-        return <BarangDatangView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/menu-harian':
-      case '/menu-harian/form':
-        return <MenuHarianView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/laporan-distribusi':
-      case '/laporan-distribusi/form':
-      case '/laporan-distribusi/data':
-      case '/laporan-distribusi/driver':
-        return <LaporanDistribusiView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/food-waste':
-      case '/food-waste/form':
-      case '/food-waste/rekap':
-        return <FoodWasteView currentPath={currentPath} onNavigate={handleNavigate} />;
-      case '/petugas':
-      case '/petugas/daftar':
-      case '/petugas/absensi':
-      case '/petugas/slip-gaji':
-        return <PetugasView currentPath={currentPath} onNavigate={handleNavigate} />;
-      default:
-        return <DashboardView onNavigate={handleNavigate} />;
-    }
+    return element;
+  };
+
+  const normalizedLocation = {
+    ...location,
+    pathname: currentPath,
   };
 
   return (
@@ -384,7 +335,222 @@ const PortalMain: React.FC = () => {
 
         <main className="flex-1 overflow-y-auto p-3 sm:p-5 md:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto space-y-6">
-            {renderView()}
+            {guardRoute(
+              <Routes location={normalizedLocation}>
+                {/* Halaman Utama / Dashboard */}
+                <Route path="/" element={<DashboardView onNavigate={handleNavigate} />} />
+                <Route path="/dashboard" element={<DashboardView onNavigate={handleNavigate} />} />
+
+                {/* Modul Akuntan / Keuangan & Food Cost */}
+                <Route
+                  path="/akuntan/food-cost"
+                  element={<PerencanaanBahanView currentPath="/gizi/food-cost" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/akuntan/kas"
+                  element={<AkuntanView currentPath="/akuntan" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/akuntan"
+                  element={<AkuntanView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/akuntan/*"
+                  element={<AkuntanView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+
+                {/* Modul Ahli Gizi & Sub-Rute Slug Bersih */}
+                <Route
+                  path="/gizi"
+                  element={<GiziView currentPath="/gizi" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/gizi/*"
+                  element={<GiziView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/master-menu"
+                  element={<GiziView currentPath="/gizi/master-menu" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/siklus-menu"
+                  element={<GiziView currentPath="/gizi/siklus-menu" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/food-cost"
+                  element={<GiziView currentPath="/gizi/food-cost" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/organoleptik"
+                  element={<GiziView currentPath="/gizi/organoleptik" onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/monitoring-suhu"
+                  element={
+                    <GiziView
+                      currentPath={mapMonitoringSuhuToGiziPath(currentPath)}
+                      onNavigate={handleNavigate}
+                    />
+                  }
+                />
+                <Route
+                  path="/monitoring-suhu/*"
+                  element={
+                    <GiziView
+                      currentPath={mapMonitoringSuhuToGiziPath(currentPath)}
+                      onNavigate={handleNavigate}
+                    />
+                  }
+                />
+
+                {/* e-Surat Digital (/e-surat dan alias /esurat) */}
+                <Route path="/e-surat" element={<SuratMasukView />} />
+                <Route path="/e-surat/masuk" element={<SuratMasukView />} />
+                <Route path="/e-surat/keluar" element={<SuratKeluarView />} />
+                <Route path="/e-surat/disposisi" element={<DisposisiView />} />
+                <Route path="/e-surat/arsip" element={<ArsipDigitalView />} />
+                <Route path="/esurat" element={<SuratMasukView />} />
+                <Route path="/esurat/masuk" element={<SuratMasukView />} />
+                <Route path="/esurat/keluar" element={<SuratKeluarView />} />
+                <Route path="/esurat/disposisi" element={<DisposisiView />} />
+                <Route path="/esurat/arsip" element={<ArsipDigitalView />} />
+
+                {/* Stock Opname & Kedatangan Barang */}
+                <Route
+                  path="/stock"
+                  element={<StockOpnameModuleView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/stock/*"
+                  element={<StockOpnameModuleView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/stock-opname"
+                  element={<StockOpnameModuleView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/stock-opname/*"
+                  element={<StockOpnameModuleView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/barang-datang"
+                  element={<BarangDatangView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/barang-datang/*"
+                  element={<BarangDatangView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+
+                {/* Laporan Distribusi & BBM */}
+                <Route
+                  path="/laporan-distribusi"
+                  element={<LaporanDistribusiView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/laporan-distribusi/*"
+                  element={<LaporanDistribusiView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route path="/bbm/laporan" element={<LaporanBbmView />} />
+                <Route path="/bbm/*" element={<LaporanBbmView />} />
+
+                {/* Manajemen SDM / Jadwal / Petugas */}
+                <Route
+                  path="/sdm"
+                  element={<PetugasView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/sdm/*"
+                  element={<PetugasView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/jadwal"
+                  element={<PetugasView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/jadwal/*"
+                  element={<PetugasView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/petugas"
+                  element={<PetugasView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/petugas/*"
+                  element={<PetugasView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+
+                {/* Modul Operasional SPPG Lainnya */}
+                <Route
+                  path="/penerima-manfaat"
+                  element={<PenerimaManfaatView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/penerima-manfaat/*"
+                  element={<PenerimaManfaatView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/menu-harian"
+                  element={<MenuHarianView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/menu-harian/*"
+                  element={<MenuHarianView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/food-waste"
+                  element={<FoodWasteView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/food-waste/*"
+                  element={<FoodWasteView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/purchase-order"
+                  element={<PurchaseOrderView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/purchase-order/*"
+                  element={<PurchaseOrderView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/po"
+                  element={<PurchaseOrderView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/portal-supplier"
+                  element={<PortalSupplierView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/portal-supplier/*"
+                  element={<PortalSupplierView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/tugas-divisi"
+                  element={<TugasDivisiView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+                <Route
+                  path="/tugas-divisi/*"
+                  element={<TugasDivisiView currentPath={currentPath} onNavigate={handleNavigate} />}
+                />
+
+                {/* Master Data & Admin Portal */}
+                <Route path="/master/terpadu" element={<MasterDataView />} />
+                <Route path="/master-data" element={<MasterDataView />} />
+                <Route path="/admin/users" element={<UserManagementView />} />
+                <Route path="/admin/menus" element={<DynamicMenuView />} />
+                <Route path="/admin/roles" element={<RolePermissionView />} />
+                <Route path="/admin/logs" element={<ActivityLogsView />} />
+                <Route path="/admin/document-template" element={<MasterTemplateDokumenView />} />
+                <Route path="/admin/settings" element={<PortalSettingsView />} />
+
+                {/* Dokumentasi */}
+                <Route path="/docs/instalasi" element={<InstallationDocView />} />
+                <Route path="/docs/modul-baru" element={<NewModuleGuideView />} />
+
+                {/* Fallback */}
+                <Route path="*" element={<DashboardView onNavigate={handleNavigate} />} />
+              </Routes>
+            )}
           </div>
         </main>
       </div>
@@ -397,8 +563,8 @@ const PortalMain: React.FC = () => {
 
       {firebaseErrorBanner && (() => {
         const isConfigBanner =
-          firebaseErrorBanner.toLowerCase().includes('rls') ||
-          firebaseErrorBanner.toLowerCase().includes('supabase');
+          firebaseErrorBanner.toLowerCase().includes('mysql') ||
+          firebaseErrorBanner.toLowerCase().includes('koneksi');
         return (
           <div
             className={`fixed top-4 right-4 z-[9999] max-w-md px-4 py-3 rounded-2xl shadow-2xl border flex items-start gap-3 text-xs font-semibold print:hidden ${
@@ -414,15 +580,14 @@ const PortalMain: React.FC = () => {
               <div>{firebaseErrorBanner}</div>
               {isConfigBanner && (
                 <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-medium">
-                  <span>Periksa konfigurasi project atau</span>
-                  <a
-                    href={FIRESTORE_UPGRADE_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline font-bold hover:opacity-80"
+                  <span>Periksa konfigurasi database MySQL Server di</span>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/admin/settings')}
+                    className="underline font-bold hover:opacity-80 cursor-pointer"
                   >
-                    Buka Dashboard Supabase
-                  </a>
+                    Pengaturan Database MySQL
+                  </button>
                 </div>
               )}
             </div>
@@ -442,10 +607,12 @@ const PortalMain: React.FC = () => {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <DocumentTemplateProvider>
-        <PortalMain />
-      </DocumentTemplateProvider>
-    </AuthProvider>
+    <BrowserRouter>
+      <AuthProvider>
+        <DocumentTemplateProvider>
+          <PortalMain />
+        </DocumentTemplateProvider>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

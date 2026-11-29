@@ -19,36 +19,17 @@ import {
 import { getAuthHeaders } from '../../lib/authHeaders';
 import { safeParseJson } from '../../lib/safeJson';
 
-const TKPI_LOCAL_KEY = 'sppg_tkpi_bahan_cache_v1';
-
 export async function fetchTkpiDatabase(): Promise<BahanTkpiItem[]> {
   try {
     const res = await fetch('/api/bahan-tkpi');
     if (res.ok) {
       const json = await safeParseJson<{ success?: boolean; data?: BahanTkpiItem[] }>(res);
       if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
-        try {
-          localStorage.setItem(TKPI_LOCAL_KEY, JSON.stringify(json.data));
-        } catch {
-          // ignore storage quota
-        }
         return json.data;
       }
     }
   } catch {
-    // fallback to local cache / defaults
-  }
-
-  try {
-    const raw = localStorage.getItem(TKPI_LOCAL_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    }
-  } catch {
-    // ignore parse error
+    // fallback to default constants if server unreachable
   }
   return [...DEFAULT_TKPI_BAHAN];
 }
@@ -145,10 +126,12 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
       });
 
       let saved = payload;
-      if (res.ok) {
-        const json = await safeParseJson<{ success?: boolean; data?: BahanTkpiItem }>(res);
-        if (json?.data) saved = json.data;
+      if (!res.ok) {
+        const errJson = await safeParseJson<{ message?: string }>(res);
+        throw new Error(errJson?.message || 'Gagal menyimpan data bahan TKPI ke MySQL');
       }
+      const json = await safeParseJson<{ success?: boolean; data?: BahanTkpiItem }>(res);
+      if (json?.data) saved = json.data;
 
       const nextList = editingId
         ? tkpiList.map((item) => (item.id === id ? saved : item))
@@ -156,15 +139,10 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
       nextList.sort((a, b) => a.namaBahan.localeCompare(b.namaBahan));
 
       onTkpiListChange(nextList);
-      try {
-        localStorage.setItem(TKPI_LOCAL_KEY, JSON.stringify(nextList));
-      } catch {
-        // ignore
-      }
       setFeedback({
         msg: editingId
-          ? `Bahan "${saved.namaBahan}" berhasil diperbarui.`
-          : `Bahan "${saved.namaBahan}" ditambahkan ke Database TKPI.`,
+          ? `Bahan "${saved.namaBahan}" berhasil diperbarui di MySQL.`
+          : `Bahan "${saved.namaBahan}" ditambahkan ke Database MySQL TKPI.`,
         type: 'success',
       });
       resetForm();
@@ -180,22 +158,20 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
 
   const handleDelete = async (item: BahanTkpiItem) => {
     try {
-      await fetch(`/api/bahan-tkpi/${encodeURIComponent(item.id)}`, {
+      const res = await fetch(`/api/bahan-tkpi/${encodeURIComponent(item.id)}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
-    } catch {
-      // continue updating local cache
+      if (!res.ok) {
+        throw new Error('Gagal menghapus bahan TKPI dari MySQL');
+      }
+      const nextList = tkpiList.filter((x) => x.id !== item.id);
+      onTkpiListChange(nextList);
+      if (editingId === item.id) resetForm();
+      setFeedback({ msg: `Bahan "${item.namaBahan}" dihapus dari MySQL.`, type: 'success' });
+    } catch (err: any) {
+      setFeedback({ msg: err?.message || 'Gagal menghapus bahan TKPI.', type: 'error' });
     }
-    const nextList = tkpiList.filter((x) => x.id !== item.id);
-    onTkpiListChange(nextList);
-    try {
-      localStorage.setItem(TKPI_LOCAL_KEY, JSON.stringify(nextList));
-    } catch {
-      // ignore
-    }
-    if (editingId === item.id) resetForm();
-    setFeedback({ msg: `Bahan "${item.namaBahan}" dihapus.`, type: 'success' });
   };
 
   const filtered = tkpiList.filter((item) => {

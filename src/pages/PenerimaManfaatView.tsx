@@ -52,9 +52,7 @@ import { resolveDivisiDistribusiName } from '../utils/divisiDistribusiHelper';
 import { useAuth } from '../context/AuthContext';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { useFirestoreRealtime } from '../lib/useFirestoreRealtime';
-import { isSupabaseConfigured } from '../lib/supabase';
-import { upsertSupabaseDoc, deleteSupabaseDoc } from '../lib/supabaseService';
-import { OperationType, generateUniqueDocId, notifyFirestoreFailure, sanitizeForFirestore } from '../lib/firestoreHelper';
+import { generateUniqueDocId } from '../lib/firestoreHelper';
 import {
   PortionValidationBadge,
   ValidatedPortionInput,
@@ -1897,21 +1895,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
         status: (item.status as 'Aktif' | 'Nonaktif') || 'Aktif'
       }));
 
-      // 1. Direct client-side Supabase write when configured
-      try {
-        if (isSupabaseConfigured) {
-          await upsertSupabaseDoc('beneficiaryGroups', groupId, sanitizeForFirestore(payload));
-          for (const locItem of newLocs) {
-            await upsertSupabaseDoc('beneficiaryLocations', locItem.id, sanitizeForFirestore(locItem));
-          }
-        }
-      } catch (fErr) {
-        const msg = notifyFirestoreFailure(fErr, isEdit ? OperationType.UPDATE : OperationType.CREATE, `beneficiaryGroups/${groupId}`, 'Gagal menyimpan kelompok penerima manfaat ke Supabase');
-        showToast(msg, 'error');
-        return;
-      }
-
-      // 2. Local State Update after Firebase write succeeds
+      // Local State Update before/with Backend REST API sync
       deletedGroupIds.current.delete(groupId);
       setGroups((prev) => {
         const remaining = prev.filter((g) => g.id !== groupId);
@@ -1964,21 +1948,6 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
       danger: true,
       onConfirm: async () => {
         try {
-          // 1. Direct client-side Supabase delete when configured
-          try {
-            if (isSupabaseConfigured) {
-              await deleteSupabaseDoc('beneficiaryGroups', id);
-              const locsToDelete = locations.filter(l => l.groupId === id || l.groupNama === nama);
-              for (const l of locsToDelete) {
-                await deleteSupabaseDoc('beneficiaryLocations', l.id);
-              }
-            }
-          } catch (fErr) {
-            const msg = notifyFirestoreFailure(fErr, OperationType.DELETE, `beneficiaryGroups/${id}`, 'Gagal menghapus kelompok dari Supabase');
-            showToast(msg, 'error');
-            return;
-          }
-
           deletedGroupIds.current.add(id);
 
           // 2. Local state update
@@ -2014,22 +1983,6 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
         try {
           const currentGroups = [...groups];
           const currentLocations = [...locations];
-
-          // Direct client-side Supabase delete when configured
-          try {
-            if (isSupabaseConfigured) {
-              for (const g of currentGroups) {
-                await deleteSupabaseDoc('beneficiaryGroups', g.id);
-              }
-              for (const l of currentLocations) {
-                await deleteSupabaseDoc('beneficiaryLocations', l.id);
-              }
-            }
-          } catch (fErr) {
-            const msg = notifyFirestoreFailure(fErr, OperationType.DELETE, 'beneficiaryGroups', 'Gagal menghapus seluruh kelompok dari Supabase');
-            showToast(msg, 'error');
-            return;
-          }
 
           currentGroups.forEach(g => deletedGroupIds.current.add(g.id));
           setGroups([]);

@@ -24,14 +24,19 @@ interface CloudStatusInfo {
   status: string;
   projectId: string;
   databaseId: string;
-  authDomain: string;
   syncedCollectionsCount: number;
-  supabaseConfigured?: boolean;
-  supabaseUrlConfigured?: boolean;
-  supabaseKeyConfigured?: boolean;
-  serviceRoleConfigured?: boolean;
-  collections?: string[];
+  mysqlConfigured?: boolean;
   mode: string;
+}
+
+interface MysqlStatusInfo {
+  configured: boolean;
+  connected: boolean;
+  tablesInitialized: boolean;
+  host: string;
+  database: string;
+  tables: string[];
+  lastError?: string | null;
 }
 
 export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
@@ -40,6 +45,7 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
 }) => {
   const [activeStep, setActiveStep] = useState<number>(1);
   const [cloudInfo, setCloudInfo] = useState<CloudStatusInfo | null>(null);
+  const [mysqlInfo, setMysqlInfo] = useState<MysqlStatusInfo | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
   const [testingProbe, setTestingProbe] = useState<boolean>(false);
@@ -56,20 +62,27 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
   const fetchStatus = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/v1/cloud/status');
-      const data = await res.json();
-      if (data.success && data.cloud) {
-        setCloudInfo(data.cloud);
+      const [cloudRes, mysqlRes] = await Promise.all([
+        fetch('/api/v1/cloud/status'),
+        fetch('/api/mysql/status')
+      ]);
+      const cloudData = await cloudRes.json();
+      if (cloudData.success && cloudData.cloud) {
+        setCloudInfo(cloudData.cloud);
+      }
+      const mysqlData = await mysqlRes.json();
+      if (mysqlData.success && mysqlData.mysql) {
+        setMysqlInfo(mysqlData.mysql);
       }
     } catch (err) {
-      console.error('Gagal mengambil status cloud:', err);
+      console.error('Gagal mengambil status MySQL Server:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchStatus();
+    void fetchStatus();
   }, []);
 
   const handleRunProbe = async () => {
@@ -83,13 +96,13 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
       const data = await res.json();
       setProbeResult(data);
       if (data.success) {
-        fetchStatus();
+        void fetchStatus();
       }
     } catch (err: any) {
       setProbeResult({
         success: false,
         latencyMs: 0,
-        message: err?.message || 'Gagal menghubungi probe server'
+        message: err?.message || 'Gagal menghubungi server MySQL Hostinger'
       });
     } finally {
       setTestingProbe(false);
@@ -106,8 +119,8 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
       });
       const data = await res.json();
       if (data.success) {
-        setSyncSuccessMsg(data.message || 'Koleksi berhasil disinkronisasi ke Supabase!');
-        fetchStatus();
+        setSyncSuccessMsg(data.message || 'Koleksi berhasil disinkronisasi ke MySQL Hostinger!');
+        void fetchStatus();
       } else {
         setSyncSuccessMsg(`Peringatan: ${data.message}`);
       }
@@ -121,29 +134,31 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
   const steps = [
     {
       id: 1,
-      title: 'Koneksi Supabase',
-      shortDesc: 'Status environment VITE_SUPABASE_URL & Anon/Service Key',
+      title: 'Koneksi MySQL Hostinger',
+      shortDesc: 'Status environment SQL_HOST, SQL_USER, & SQL_DB_NAME',
       icon: Database
     },
     {
       id: 2,
-      title: 'Skema & Kebijakan RLS',
-      shortDesc: 'Tabel utama PostgreSQL & Row Level Security (supabase_schema.sql)',
+      title: 'Skema Tabel Operasional',
+      shortDesc: 'Inisialisasi tabel otomatis saat startup Express.js',
       icon: ShieldCheck
     },
     {
       id: 3,
-      title: 'Sinkronisasi & Seeding',
-      shortDesc: 'Sinkronisasi seluruh modul operasional ke Supabase',
+      title: 'Sinkronisasi Data Pusat',
+      shortDesc: 'Sinkronisasi seluruh modul operasional ke MySQL Hostinger',
       icon: Layers
     },
     {
       id: 4,
       title: 'Pengujian Koneksi Langsung',
-      shortDesc: 'Live read probe & cek latensi database Supabase',
+      shortDesc: 'Live SELECT 1 probe & cek latensi MySQL Server',
       icon: Activity
     }
   ];
+
+  const isMysqlOnline = Boolean(mysqlInfo?.connected || cloudInfo?.status === 'online');
 
   const content = (
     <div className="space-y-6">
@@ -156,14 +171,14 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-emerald-500/20 text-emerald-300 rounded-full text-xs font-semibold border border-emerald-500/30 mb-2.5">
               <Server className="w-3.5 h-3.5 text-emerald-400" />
-              Supabase PostgreSQL &amp; Realtime
+              MySQL Server Hostinger (mysql2/promise)
             </div>
             <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              Konfigurasi &amp; Status Database Supabase
+              Status &amp; Koneksi Database MySQL Hostinger
             </h2>
             <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-              Penyimpanan data portal terintegrasi penuh dengan Supabase PostgreSQL dan Supabase Realtime,
-              didukung cadangan snapshot server lokal sehingga operasional tetap berjalan stabil setiap saat.
+              Seluruh penyimpanan dan pengambilan data portal dipusatkan langsung pada database MySQL Hostinger
+              melalui REST API Express.js sebagai sumber data tunggal (single source of truth).
             </p>
           </div>
 
@@ -172,15 +187,15 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
             <div className="flex items-center justify-end gap-2 mt-0.5">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  cloudInfo?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                  isMysqlOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
                 }`}
               />
-              <span className="text-sm font-bold text-emerald-300 uppercase tracking-wider">
-                {cloudInfo?.status === 'online'
-                  ? 'Supabase Online'
-                  : cloudInfo
-                  ? 'Cache Lokal Aktif'
-                  : 'Memeriksa...'}
+              <span className="text-sm font-bold text-emerald-300 tracking-wide">
+                {isMysqlOnline
+                  ? 'Terhubung ke MySQL Hostinger'
+                  : mysqlInfo?.configured
+                  ? 'Menghubungkan ke MySQL...'
+                  : 'Mode Development Lokal'}
               </span>
             </div>
           </div>
@@ -188,30 +203,30 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-800/80 text-xs">
           <div className="bg-slate-800/50 p-3 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 text-[11px] block">Project Ref:</span>
+            <span className="text-slate-400 text-[11px] block">MySQL Host:</span>
             <span className="font-mono text-white font-semibold truncate block mt-0.5">
-              {cloudInfo?.projectId || 'Belum diatur'}
+              {mysqlInfo?.host || cloudInfo?.projectId || '127.0.0.1'}
             </span>
           </div>
 
           <div className="bg-slate-800/50 p-3 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 text-[11px] block">Schema Target:</span>
+            <span className="text-slate-400 text-[11px] block">Database Target:</span>
             <span className="font-mono text-emerald-300 font-semibold truncate block mt-0.5">
-              {cloudInfo?.databaseId || 'supabase-postgres-public'}
+              {mysqlInfo?.database || cloudInfo?.databaseId || 'u570823791_sppg'}
             </span>
           </div>
 
           <div className="bg-slate-800/50 p-3 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 text-[11px] block">Mode Transport:</span>
+            <span className="text-slate-400 text-[11px] block">Driver &amp; Pool:</span>
             <span className="text-blue-300 font-semibold truncate block mt-0.5">
-              Supabase Realtime WebSocket
+              Express REST API + mysql2/promise
             </span>
           </div>
 
           <div className="bg-slate-800/50 p-3 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 text-[11px] block">Entitas Terdaftar:</span>
+            <span className="text-slate-400 text-[11px] block">Tabel Aktif:</span>
             <span className="text-emerald-300 font-bold text-sm block mt-0.5">
-              {cloudInfo?.syncedCollectionsCount || 46} Entitas Real-time
+              {mysqlInfo?.tables?.length || 18} Tabel Terinisialisasi
             </span>
           </div>
         </div>
@@ -264,7 +279,7 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
                   Langkah 1 dari 4
                 </span>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                  Konfigurasi Environment Supabase
+                  Konfigurasi Environment MySQL Hostinger
                 </h3>
               </div>
               <button
@@ -278,27 +293,27 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Isi variabel environment pada file <code>.env</code> server dan Vite client (<code>VITE_SUPABASE_URL</code>,{' '}
-              <code>VITE_SUPABASE_ANON_KEY</code>, dan opsional <code>SUPABASE_SERVICE_ROLE_KEY</code> di sisi server).
+              Isi variabel environment pada file <code>.env</code> server Hostinger (<code>SQL_HOST</code>,{' '}
+              <code>SQL_USER</code>, <code>SQL_PASSWORD</code>, dan <code>SQL_DB_NAME</code>) tanpa menyimpan kredensial asli di repositori.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
               <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
-                <div className="text-[11px] font-semibold text-slate-500 mb-1">VITE_SUPABASE_URL</div>
+                <div className="text-[11px] font-semibold text-slate-500 mb-1">SQL_HOST</div>
                 <div className="font-bold text-slate-900 dark:text-slate-100">
-                  {cloudInfo?.supabaseUrlConfigured ? 'Terkonfigurasi' : 'Belum Diisi (.env)'}
+                  {mysqlInfo?.host || '127.0.0.1'}
                 </div>
               </div>
               <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
-                <div className="text-[11px] font-semibold text-slate-500 mb-1">VITE_SUPABASE_ANON_KEY</div>
+                <div className="text-[11px] font-semibold text-slate-500 mb-1">SQL_DB_NAME</div>
                 <div className="font-bold text-slate-900 dark:text-slate-100">
-                  {cloudInfo?.supabaseKeyConfigured ? 'Terkonfigurasi' : 'Belum Diisi (.env)'}
+                  {mysqlInfo?.configured ? mysqlInfo.database : 'Belum Diisi (.env)'}
                 </div>
               </div>
               <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
-                <div className="text-[11px] font-semibold text-slate-500 mb-1">SUPABASE_SERVICE_ROLE_KEY (Server)</div>
+                <div className="text-[11px] font-semibold text-slate-500 mb-1">Status Pool Koneksi</div>
                 <div className="font-bold text-slate-900 dark:text-slate-100">
-                  {cloudInfo?.serviceRoleConfigured ? 'Aktif di Server' : 'Opsional (Gunakan Anon / RLS)'}
+                  {isMysqlOnline ? 'Terhubung ke MySQL Hostinger' : 'Menunggu Kredensial Server'}
                 </div>
               </div>
             </div>
@@ -309,7 +324,7 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
                 onClick={() => setActiveStep(2)}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl flex items-center gap-2 shadow-sm transition cursor-pointer"
               >
-                <span>Lanjut ke Langkah 2: Skema &amp; RLS</span>
+                <span>Lanjut ke Langkah 2: Skema Tabel</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -324,46 +339,43 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
                   Langkah 2 dari 4
                 </span>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                  Skema SQL &amp; Row Level Security (RLS)
+                  Skema Tabel MySQL Operasional (Auto-Init)
                 </h3>
               </div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 rounded-full text-xs font-semibold">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                RLS Policies Ready
+                Auto-Migration Aktif
               </div>
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Jalankan file <code>supabase_schema.sql</code> di Supabase SQL Editor untuk membuat seluruh tabel utama (
-              <code>users</code>, <code>barang</code>, <code>stock_movements</code>, <code>opname_sessions</code>,{' '}
-              <code>menu_harian</code>, <code>suhu_pengolahan_v2</code>, <code>suhu_masuk_ompreng_v2</code>,{' '}
-              <code>organoleptik_v1</code>, <code>app_state_sync</code>, serta <code>portal_collections</code>)
-              beserta kebijakan Row Level Security (RLS) dan publikasi Realtime.
+              Server Express secara otomatis menjalankan <code>CREATE TABLE IF NOT EXISTS</code> untuk seluruh tabel modul
+              pada database MySQL Hostinger saat startup tanpa perlu impor manual.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
               <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
                 <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mb-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-500" /> Tabel Utama &amp; Stok
+                  <CheckCircle className="w-4 h-4 text-emerald-500" /> Gizi &amp; Siklus Menu
                 </div>
                 <p className="text-slate-500 dark:text-slate-400">
-                  users, barang, stock_movements, opname_sessions dengan indeks unik dan pemicu updated_at otomatis.
+                  master_bahan_tkpi, master_menu_mysql, siklus_menu_mysql, menu_harian_mysql, monitoring_suhu, organoleptik.
                 </p>
               </div>
               <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
                 <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mb-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-500" /> Modul Gizi &amp; QC
+                  <CheckCircle className="w-4 h-4 text-emerald-500" /> Keuangan &amp; Logistik
                 </div>
                 <p className="text-slate-500 dark:text-slate-400">
-                  menu_harian, suhu_pengolahan_v2, suhu_masuk_ompreng_v2, organoleptik_v1 dengan Realtime aktif.
+                  keuangan_transaksi, food_cost, purchase_order, barang_datang_mysql, laporan_distribusi_mysql.
                 </p>
               </div>
               <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/80 dark:border-slate-700/60">
                 <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mb-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-500" /> Sinkronisasi &amp; Koleksi Dinamis
+                  <CheckCircle className="w-4 h-4 text-emerald-500" /> Administrasi &amp; Pengaturan
                 </div>
                 <p className="text-slate-500 dark:text-slate-400">
-                  app_state_sync &amp; portal_collections dilindungi fungsi <code>is_portal_admin()</code> dan kebijakan RLS.
+                  e_surat, penerima_manfaat, sdm_shift, dan portal_settings sebagai pusat konfigurasi sistem.
                 </p>
               </div>
             </div>
@@ -389,13 +401,13 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
                   Langkah 3 dari 4
                 </span>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                  Sinkronisasi &amp; Seeding Data ke Supabase
+                  Sinkronisasi &amp; Seeding Data ke MySQL Hostinger
                 </h3>
               </div>
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Tekan tombol di bawah untuk mengunggah dan menyinkronkan data awal dari server lokal ke tabel Supabase.
+              Tekan tombol di bawah untuk menyinkronkan snapshot data portal ke tabel MySQL Hostinger.
             </p>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -406,7 +418,7 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition cursor-pointer"
               >
                 <RefreshCw className={`w-4 h-4 ${syncingData ? 'animate-spin' : ''}`} />
-                <span>{syncingData ? 'Menyinkronkan...' : 'Sinkronkan Koleksi ke Supabase'}</span>
+                <span>{syncingData ? 'Menyinkronkan...' : 'Sinkronkan Koleksi ke MySQL'}</span>
               </button>
 
               {syncSuccessMsg && (
@@ -437,13 +449,13 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
                   Langkah 4 dari 4
                 </span>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                  Pengujian Koneksi Langsung Supabase
+                  Pengujian Koneksi Langsung MySQL Hostinger
                 </h3>
               </div>
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Uji konektivitas server Express ke database Supabase PostgreSQL dan periksa latensi respons.
+              Uji konektivitas server Express ke database MySQL Hostinger dengan query <code>SELECT 1</code> dan periksa latensi respons.
             </p>
 
             <button
@@ -453,7 +465,7 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
               className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition cursor-pointer"
             >
               <Activity className={`w-4 h-4 ${testingProbe ? 'animate-spin' : ''}`} />
-              <span>{testingProbe ? 'Menguji Koneksi...' : 'Jalankan Uji Koneksi Supabase'}</span>
+              <span>{testingProbe ? 'Menguji Koneksi...' : 'Jalankan Uji Koneksi MySQL'}</span>
             </button>
 
             {probeResult && (

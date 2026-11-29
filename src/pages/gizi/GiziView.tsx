@@ -546,15 +546,15 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
       ],
       columns: ['Sub-Modul Menu Gizi', 'Deskripsi Parameter', 'Tingkat Navigasi', 'Status Sistem', 'Kondisi', 'Akses Rute'],
       rows: [
-        { c1: 'Master Menu', c2: 'Database resep standar gramatur & komponen makanan bergizi', c3: 'Level 1: /gizi/master-menu', c4: 'Aktif & Terverifikasi', c5: 'Standar SPPG', c6: '/gizi/master-menu' },
-        { c1: 'Siklus Menu (Kandungan Gizi)', c2: 'Jadwal siklus 10 hari & analisa AKG (Energi, Protein, Karbo, Lemak)', c3: 'Level 1: /gizi/siklus-menu', c4: 'Aktif & Terverifikasi', c5: 'AKG Lengkap', c6: '/gizi/siklus-menu' },
+        { c1: 'Master Menu', c2: 'Database resep standar gramatur & komponen makanan bergizi', c3: 'Level 1: /master-menu', c4: 'Aktif & Terverifikasi', c5: 'Standar SPPG', c6: '/master-menu' },
+        { c1: 'Siklus Menu (Kandungan Gizi)', c2: 'Jadwal siklus 10 hari & analisa AKG (Energi, Protein, Karbo, Serat, Lemak)', c3: 'Level 1: /siklus-menu', c4: 'Aktif & Terverifikasi', c5: 'AKG Lengkap', c6: '/siklus-menu' },
         { c1: 'Food Cost', c2: 'Perhitungan HPP porsi vs plafon Rp 15.000 / porsi', c3: 'Level 1: /gizi/food-cost', c4: 'Aktif & Terverifikasi', c5: 'Porsi Efisien', c6: '/gizi/food-cost' },
-        { c1: 'Suhu - Kelembapan Gudang Kering', c2: 'Higrometer & suhu ruang penyimpanan bahan baku kering (RH 50-65%)', c3: 'Level 2: /gizi/suhu/kelembapan-gudang-kering', c4: 'Sensor Optimal', c5: 'RH 58%', c6: '/gizi/suhu/kelembapan-gudang-kering' },
-        { c1: 'Suhu - Freezer', c2: 'Monitoring suhu cold storage beku daging & ikan (≤ -18°C)', c3: 'Level 2: /gizi/suhu/freezer', c4: 'Sensor Optimal', c5: '-19.4 °C', c6: '/gizi/suhu/freezer' },
-        { c1: 'Suhu - Chiller', c2: 'Suhu pendingin sayur segar, buah potong, dan telur (0°C - 4°C)', c3: 'Level 2: /gizi/suhu/chiller', c4: 'Sensor Optimal', c5: '2.8 °C', c6: '/gizi/suhu/chiller' },
-        { c1: 'Suhu - Pemorsian', c2: 'Pengkondisian suhu ruangan packing bersih ber-AC (18°C - 22°C)', c3: 'Level 2: /gizi/suhu/pemorsian', c4: 'Sensor Optimal', c5: '20.2 °C', c6: '/gizi/suhu/pemorsian' },
-        { c1: 'Suhu - Makanan - Pengolahan', c2: 'Critical Control Point (CCP) suhu inti masakan matang (≥ 75°C)', c3: 'Level 3: /gizi/suhu/makanan/pengolahan', c4: 'CCP Terpantau', c5: '88.5 °C Inti', c6: '/gizi/suhu/makanan/pengolahan' },
-        { c1: 'Suhu - Makanan - Masuk Ompreng', c2: 'Suhu minimal makanan panas saat pengisian ompreng (≥ 60°C)', c3: 'Level 3: /gizi/suhu/makanan/masuk-ompreng', c4: 'Insulasi Aman', c5: '68.4 °C Hangat', c6: '/gizi/suhu/makanan/masuk-ompreng' },
+        { c1: 'Suhu - Kelembapan Gudang Kering', c2: 'Higrometer & suhu ruang penyimpanan bahan baku kering (RH 50-65%)', c3: 'Level 2: /monitoring-suhu/kelembapan-gudang-kering', c4: 'Sensor Optimal', c5: 'RH 58%', c6: '/monitoring-suhu/kelembapan-gudang-kering' },
+        { c1: 'Suhu - Freezer', c2: 'Monitoring suhu cold storage beku daging & ikan (≤ -18°C)', c3: 'Level 2: /monitoring-suhu/freezer', c4: 'Sensor Optimal', c5: '-19.4 °C', c6: '/monitoring-suhu/freezer' },
+        { c1: 'Suhu - Chiller', c2: 'Suhu pendingin sayur segar, buah potong, dan telur (0°C - 4°C)', c3: 'Level 2: /monitoring-suhu/chiller', c4: 'Sensor Optimal', c5: '2.8 °C', c6: '/monitoring-suhu/chiller' },
+        { c1: 'Suhu - Pemorsian', c2: 'Pengkondisian suhu ruangan packing bersih ber-AC (18°C - 22°C)', c3: 'Level 2: /monitoring-suhu/pemorsian', c4: 'Sensor Optimal', c5: '20.2 °C', c6: '/monitoring-suhu/pemorsian' },
+        { c1: 'Suhu - Makanan - Pengolahan', c2: 'Critical Control Point (CCP) suhu inti masakan matang (≥ 75°C)', c3: 'Level 3: /monitoring-suhu/pengolahan', c4: 'CCP Terpantau', c5: '88.5 °C Inti', c6: '/monitoring-suhu/pengolahan' },
+        { c1: 'Suhu - Makanan - Masuk Ompreng', c2: 'Suhu minimal makanan panas saat pengisian ompreng (≥ 60°C)', c3: 'Level 3: /monitoring-suhu/masuk-ompreng', c4: 'Insulasi Aman', c5: '68.4 °C Hangat', c6: '/monitoring-suhu/masuk-ompreng' },
         { c1: 'Kebersihan Dapur', c2: 'Checklist sanitasi harian, washtafel, saluran pembuangan & higiene personel', c3: 'Level 1: /gizi/kebersihan-dapur', c4: 'Grade A', c5: 'Skor 98.5', c6: '/gizi/kebersihan-dapur' },
       ]
     };
@@ -642,7 +642,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               <button
                 onClick={() => {
                   if (isSuhuPengolahan) {
-                    onNavigate('/gizi/suhu/makanan/pengolahan/form');
+                    onNavigate('/monitoring-suhu/pengolahan/form');
                   } else if (config.key === 'master-menu') {
                     handleOpenAddMasterMenu();
                   } else {
@@ -735,9 +735,9 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               Navigasi Cepat:
             </span>
             <button
-              onClick={() => onNavigate('/gizi/master-menu')}
+              onClick={() => onNavigate('/master-menu')}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/gizi/master-menu')
+                currentPath.includes('/master-menu')
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -745,9 +745,9 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               Master Menu
             </button>
             <button
-              onClick={() => onNavigate('/gizi/siklus-menu')}
+              onClick={() => onNavigate('/siklus-menu')}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/gizi/siklus-menu')
+                currentPath.includes('/siklus-menu')
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -757,7 +757,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
             <button
               onClick={() => onNavigate('/gizi/food-cost')}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/gizi/food-cost')
+                currentPath.includes('/food-cost')
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -775,9 +775,9 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               Organoleptik
             </button>
             <button
-              onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/form')}
+              onClick={() => onNavigate('/monitoring-suhu/pengolahan/form')}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/gizi/suhu/makanan/pengolahan')
+                isSuhuPengolahan
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -785,9 +785,9 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               🔥 Suhu Pengolahan (CCP)
             </button>
             <button
-              onClick={() => onNavigate('/gizi/suhu/makanan/masuk-ompreng/form')}
+              onClick={() => onNavigate('/monitoring-suhu/masuk-ompreng/form')}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/gizi/suhu/makanan/masuk-ompreng')
+                isSuhuMasukOmpreng
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -795,7 +795,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
               📦 Suhu Masuk Ompreng
             </button>
             <button
-              onClick={() => onNavigate('/gizi/suhu/makanan/cetak-laporan')}
+              onClick={() => onNavigate('/monitoring-suhu/cetak-laporan')}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
                 isMakananCetakLaporan
                   ? 'bg-emerald-600 text-white shadow-xs'

@@ -1,22 +1,16 @@
 import { useState, useEffect, useCallback, type Dispatch, type SetStateAction } from 'react';
-import { isSupabaseConfigured } from './supabase';
-import { subscribeSupabaseCollection } from './supabaseService';
 import { safeParseJson } from './safeJson';
-import { OperationType, notifyFirestoreFailure } from './firestoreHelper';
 
 interface CollectionStoreEntry<T> {
   data: T[];
   hasData: boolean;
   error: string | null;
   subscribers: Set<(items: T[], err: string | null) => void>;
-  unsubscribe: (() => void) | null;
-  detachTimer: ReturnType<typeof setTimeout> | null;
-  fallbackInFlight: boolean;
+  fetchInFlight: boolean;
   lastFingerprint: string;
 }
 
 const collectionRegistry = new Map<string, CollectionStoreEntry<any>>();
-const DETACH_GRACE_MS = 20_000;
 
 function computeItemsFingerprint<T>(items: T[]): string {
   try {
@@ -26,7 +20,7 @@ function computeItemsFingerprint<T>(items: T[]): string {
   }
 }
 
-async function fetchServerCollectionFallback<T>(collectionName: string): Promise<T[] | null> {
+async function fetchMysqlCollection<T>(collectionName: string): Promise<T[] | null> {
   try {
     const res = await fetch(`/api/v1/cloud/collection/${encodeURIComponent(collectionName)}`);
     if (!res.ok) return null;
@@ -36,7 +30,7 @@ async function fetchServerCollectionFallback<T>(collectionName: string): Promise
     }
     return null;
   } catch (err) {
-    console.warn(`Server fallback read warning for [${collectionName}]:`, err);
+    console.warn(`MySQL collection read warning for [${collectionName}]:`, err);
     return null;
   }
 }
@@ -73,122 +67,49 @@ function getOrCreateEntry<T>(collectionName: string): CollectionStoreEntry<T> {
       hasData: false,
       error: null,
       subscribers: new Set(),
-      unsubscribe: null,
-      detachTimer: null,
-      fallbackInFlight: false,
-      lastFingerprint: ''
+      fetchInFlight: false,
+      lastFingerprint: '',
     };
     collectionRegistry.set(collectionName, entry);
   }
   return entry;
 }
 
-function ensureSharedListener<T extends { id: string }>(
+function ensureCollectionLoaded<T extends { id: string }>(
   collectionName: string,
   entry: CollectionStoreEntry<T>,
   fallbackFetch?: () => Promise<T[]>
 ): void {
-  if (entry.detachTimer) {
-    clearTimeout(entry.detachTimer);
-    entry.detachTimer = null;
-  }
+  if (entry.fetchInFlight) return;
+  entry.fetchInFlight = true;
 
-  if (!entry.hasData && !entry.fallbackInFlight) {
-    entry.fallbackInFlight = true;
-    const runFallback = async () => {
-      try {
-        const serverItems = await fetchServerCollectionFallback<T>(collectionName);
-        if (serverItems && serverItems.length > 0 && !entry.hasData) {
-          updateEntryData(entry, serverItems);
-          return;
-        }
-        if (fallbackFetch) {
-          try {
-            const customItems = await fallbackFetch();
-            if (Array.isArray(customItems) && !entry.hasData) {
-              updateEntryData(entry, customItems);
-            }
-          } catch (err) {
-            console.warn(`Fallback fetch warning for [${collectionName}]:`, err);
+  const runLoad = async () => {
+    try {
+      if (fallbackFetch) {
+        try {
+          const customItems = await fallbackFetch();
+          if (Array.isArray(customItems)) {
+            updateEntryData(entry, customItems, true);
+            return;
           }
-        } else if (serverItems && !entry.hasData) {
-          updateEntryData(entry, serverItems);
-        }
-      } finally {
-        entry.fallbackInFlight = false;
-      }
-    };
-    void runFallback();
-  }
-
-  if (entry.unsubscribe || !isSupabaseConfigured) {
-    return;
-  }
-
-  try {
-    entry.unsubscribe = subscribeSupabaseCollection<T>(
-      collectionName,
-      (items) => {
-        if (items.length > 0 || !entry.hasData) {
-          updateEntryData(entry, items, true);
-        }
-      },
-      {
-        onError: (err) => {
-          const errMsg = notifyFirestoreFailure(
-            err,
-            OperationType.LIST,
-            collectionName,
-            `Gagal sinkronisasi real-time [${collectionName}] dari Supabase`
-          );
-          if (entry.error !== errMsg) {
-            entry.error = errMsg;
-            notifySubscribers(entry);
-          }
-
-          if (!entry.fallbackInFlight) {
-            entry.fallbackInFlight = true;
-            const recoverFromServer = async () => {
-              try {
-                const serverItems = await fetchServerCollectionFallback<T>(collectionName);
-                if (serverItems && serverItems.length > 0) {
-                  updateEntryData(entry, serverItems, true);
-                  return;
-                }
-                if (fallbackFetch) {
-                  const res = await fallbackFetch();
-                  if (Array.isArray(res)) {
-                    updateEntryData(entry, res, true);
-                  }
-                }
-              } catch (fallbackErr) {
-                console.warn(`Recovery fallback warning for [${collectionName}]:`, fallbackErr);
-              } finally {
-                entry.fallbackInFlight = false;
-              }
-            };
-            void recoverFromServer();
-          }
+        } catch (err) {
+          console.warn(`MySQL primary fetch warning for [${collectionName}]:`, err);
         }
       }
-    );
-  } catch (err: any) {
-    const errMsg = notifyFirestoreFailure(
-      err,
-      OperationType.LIST,
-      collectionName,
-      `Gagal menginisialisasi koneksi Supabase [${collectionName}]`
-    );
-    if (entry.error !== errMsg) {
-      entry.error = errMsg;
-      notifySubscribers(entry);
+      const serverItems = await fetchMysqlCollection<T>(collectionName);
+      if (serverItems) {
+        updateEntryData(entry, serverItems, true);
+      }
+    } finally {
+      entry.fetchInFlight = false;
     }
-  }
+  };
+
+  void runLoad();
 }
 
 /**
- * Real-time collection hook powered by Supabase Realtime (`postgres_changes`)
- * with Express persistent cache fallback.
+ * Collection sync hook backed exclusively by Express.js REST API + MySQL Hostinger.
  */
 export function useFirestoreRealtime<T extends { id: string }>(
   collectionName: string,
@@ -219,7 +140,17 @@ export function useFirestoreRealtime<T extends { id: string }>(
     };
 
     currentEntry.subscribers.add(subscriber);
-    ensureSharedListener(collectionName, currentEntry, fallbackFetch);
+    if (!currentEntry.hasData) {
+      ensureCollectionLoaded(collectionName, currentEntry, fallbackFetch);
+    }
+
+    const onCustomRefresh = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ collection?: string }>).detail;
+      if (!detail?.collection || detail.collection === collectionName) {
+        ensureCollectionLoaded(collectionName, currentEntry, fallbackFetch);
+      }
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', onCustomRefresh);
 
     const loadingSafetyTimer = setTimeout(() => {
       if (isMounted) setLoading((prev) => (prev ? false : prev));
@@ -228,19 +159,8 @@ export function useFirestoreRealtime<T extends { id: string }>(
     return () => {
       isMounted = false;
       clearTimeout(loadingSafetyTimer);
+      window.removeEventListener('sppg-mysql-collection-refresh', onCustomRefresh);
       currentEntry.subscribers.delete(subscriber);
-
-      if (currentEntry.subscribers.size === 0 && currentEntry.unsubscribe) {
-        currentEntry.detachTimer = setTimeout(() => {
-          currentEntry.detachTimer = null;
-          if (currentEntry.subscribers.size === 0 && currentEntry.unsubscribe) {
-            try {
-              currentEntry.unsubscribe();
-            } catch {}
-            currentEntry.unsubscribe = null;
-          }
-        }, DETACH_GRACE_MS);
-      }
     };
   }, [collectionName]);
 

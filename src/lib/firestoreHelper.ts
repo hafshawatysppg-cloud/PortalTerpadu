@@ -1,5 +1,3 @@
-import { isSupabaseConfigured, testSupabaseConnection } from './supabase';
-
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -31,7 +29,7 @@ const errorListeners = new Set<CloudErrorListener>();
 let lastToastMessage = '';
 let lastToastAt = 0;
 
-export const FIRESTORE_UPGRADE_URL = 'https://supabase.com/dashboard';
+export const FIRESTORE_UPGRADE_URL = '/pengaturan';
 
 export function isFirestoreQuotaError(_error: unknown): boolean {
   return false;
@@ -46,7 +44,7 @@ export function markFirestoreQuotaExhausted(): boolean {
 }
 
 export function resetFirestoreQuotaState(): void {
-  // No-op: Supabase PostgreSQL does not impose Firebase free daily read quota lockouts
+  // No-op: MySQL Hostinger does not impose external read quota lockouts
 }
 
 export function subscribeFirebaseErrorToast(listener: CloudErrorListener): () => void {
@@ -74,15 +72,13 @@ export function formatFirestoreErrorMessage(error: unknown, customContext?: stri
   const rawMsg = error instanceof Error ? error.message : String(error || 'Kesalahan tidak diketahui');
   const lower = rawMsg.toLowerCase();
 
-  let reason = 'Gagal terhubung ke layanan database Supabase.';
-  if (lower.includes('row-level security') || lower.includes('permission denied') || lower.includes('42501')) {
-    reason = 'Akses ke tabel Supabase ditolak oleh kebijakan Row Level Security (RLS).';
-  } else if (lower.includes('jwt') || lower.includes('unauthorized') || lower.includes('401')) {
-    reason = 'Sesi autentikasi Supabase belum valid atau kedaluwarsa.';
+  let reason = 'Gagal terhubung ke server database MySQL Hostinger.';
+  if (lower.includes('unauthorized') || lower.includes('401') || lower.includes('token')) {
+    reason = 'Sesi login tidak valid atau telah berakhir. Silakan login kembali.';
   } else if (lower.includes('network') || lower.includes('fetch') || lower.includes('unavailable')) {
-    reason = 'Koneksi internet atau layanan Supabase sedang tidak tersedia.';
-  } else if (lower.includes('relation') && lower.includes('does not exist')) {
-    reason = 'Tabel Supabase belum dibuat. Jalankan skema supabase_schema.sql terlebih dahulu.';
+    reason = 'Koneksi jaringan ke server API MySQL sedang tidak tersedia.';
+  } else if (lower.includes('timeout') || lower.includes('504')) {
+    reason = 'Koneksi ke database MySQL melebihi batas waktu (timeout).';
   }
 
   return customContext ? `${customContext}: ${reason}` : reason;
@@ -118,17 +114,17 @@ export function handleFirestoreError(
   const friendlyMsg = formatFirestoreErrorMessage(error, options?.customContext);
 
   if (options?.throwError !== false) {
-    console.error('Supabase Data Error:', JSON.stringify(errInfo), error);
+    console.error('MySQL API Error:', JSON.stringify(errInfo), error);
   } else {
-    console.warn('Supabase Data Notice:', JSON.stringify(errInfo));
+    console.warn('MySQL API Notice:', JSON.stringify(errInfo));
   }
 
-  if (options?.notify !== false && isSupabaseConfigured) {
+  if (options?.notify !== false) {
     emitFirebaseErrorToast(friendlyMsg);
   }
 
   if (options?.throwError !== false) {
-    throw new Error(JSON.stringify(errInfo));
+    throw new Error(friendlyMsg);
   }
   return friendlyMsg;
 }
@@ -166,9 +162,12 @@ export function sanitizeForFirestore<T>(data: T): T {
 }
 
 export async function testFirestoreConnection(): Promise<boolean> {
-  const result = await testSupabaseConnection();
-  if (result.configured && !result.connected) {
-    console.warn('Koneksi Supabase notice:', result.message);
+  try {
+    const res = await fetch('/api/v1/cloud/test-connection', { method: 'POST' });
+    if (!res.ok) return false;
+    const json = await res.json();
+    return Boolean(json?.success);
+  } catch {
+    return false;
   }
-  return result.connected;
 }

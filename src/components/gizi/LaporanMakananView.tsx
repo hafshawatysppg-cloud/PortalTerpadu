@@ -24,12 +24,6 @@ import {
   LaporanMakananSections,
   printLaporanMakananA4
 } from '../../utils/laporanMakananPdfHelper';
-import { isSupabaseConfigured } from '../../lib/supabase';
-import { subscribeSupabaseCollection } from '../../lib/supabaseService';
-import {
-  OperationType,
-  notifyFirestoreFailure
-} from '../../lib/firestoreHelper';
 import { safeParseJson } from '../../lib/safeJson';
 
 interface LaporanMakananViewProps {
@@ -89,83 +83,65 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
     setTimeout(() => setToastMsg(null), 3200);
   };
 
-  // Real-time Supabase subscriptions for Laporan Makanan with server fallback
+  // Load data Laporan Makanan langsung dari REST API Express + MySQL
   useEffect(() => {
     let active = true;
-    const loadServerFallback = async () => {
+    const loadFromMysql = async () => {
       try {
         const [r1, r2] = await Promise.all([
-          fetch('/api/v1/cloud/collection/suhu_pengolahan_v2'),
-          fetch('/api/v1/cloud/collection/suhu_masuk_ompreng_v2')
+          fetch('/api/monitoring-suhu?jenisPengukuran=Pengolahan'),
+          fetch('/api/monitoring-suhu?jenisPengukuran=Masuk%20Ompreng')
         ]);
-        if (r1.ok && active) {
+
+        let listPengolahan: DailySuhuPengolahanRecord[] = [];
+        let listOmpreng: DailySuhuOmprengRecord[] = [];
+
+        if (r1.ok) {
           const j1 = await safeParseJson<{ success?: boolean; data?: DailySuhuPengolahanRecord[] }>(r1);
           if (j1?.success && Array.isArray(j1.data)) {
-            setPengolahanRecords(j1.data);
+            listPengolahan = j1.data;
           }
         }
-        if (r2.ok && active) {
+        if (r2.ok) {
           const j2 = await safeParseJson<{ success?: boolean; data?: DailySuhuOmprengRecord[] }>(r2);
           if (j2?.success && Array.isArray(j2.data)) {
-            setOmprengRecords(j2.data);
+            listOmpreng = j2.data;
           }
         }
-      } catch (_) {}
+
+        if (listPengolahan.length === 0) {
+          const fb1 = await fetch('/api/v1/cloud/collection/suhu_pengolahan_v2');
+          if (fb1.ok) {
+            const jfb1 = await safeParseJson<{ success?: boolean; data?: DailySuhuPengolahanRecord[] }>(fb1);
+            if (jfb1?.success && Array.isArray(jfb1.data)) listPengolahan = jfb1.data;
+          }
+        }
+        if (listOmpreng.length === 0) {
+          const fb2 = await fetch('/api/v1/cloud/collection/suhu_masuk_ompreng_v2');
+          if (fb2.ok) {
+            const jfb2 = await safeParseJson<{ success?: boolean; data?: DailySuhuOmprengRecord[] }>(fb2);
+            if (jfb2?.success && Array.isArray(jfb2.data)) listOmpreng = jfb2.data;
+          }
+        }
+
+        if (active) {
+          setPengolahanRecords(listPengolahan);
+          setOmprengRecords(listOmpreng);
+        }
+      } catch (err) {
+        console.error('Gagal memuat laporan suhu dari MySQL:', err);
+      }
     };
 
-    void loadServerFallback();
-    if (!isSupabaseConfigured) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const unsub1 = subscribeSupabaseCollection<DailySuhuPengolahanRecord>(
-      'suhu_pengolahan_v2',
-      (list) => {
-        if (!active) return;
-        setPengolahanRecords(list);
-        void fetch('/api/v1/cloud/collection/suhu_pengolahan_v2', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: list })
-        }).catch(() => {});
-      },
-      {
-        orderByColumn: 'tanggal',
-        ascending: false,
-        onError: (err) => {
-          const msg = notifyFirestoreFailure(err, OperationType.LIST, 'suhu_pengolahan_v2', 'Gagal memuat laporan suhu pengolahan');
-          showToast(msg);
-        }
-      }
-    );
-
-    const unsub2 = subscribeSupabaseCollection<DailySuhuOmprengRecord>(
-      'suhu_masuk_ompreng_v2',
-      (list) => {
-        if (!active) return;
-        setOmprengRecords(list);
-        void fetch('/api/v1/cloud/collection/suhu_masuk_ompreng_v2', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: list })
-        }).catch(() => {});
-      },
-      {
-        orderByColumn: 'tanggal',
-        ascending: false,
-        onError: (err) => {
-          const msg = notifyFirestoreFailure(err, OperationType.LIST, 'suhu_masuk_ompreng_v2', 'Gagal memuat laporan suhu ompreng');
-          showToast(msg);
-        }
-      }
-    );
+    void loadFromMysql();
+    const handleRefresh = () => {
+      void loadFromMysql();
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', handleRefresh);
 
     return () => {
       active = false;
-      unsub1();
-      unsub2();
+      window.removeEventListener('sppg-mysql-collection-refresh', handleRefresh);
     };
   }, []);
 
@@ -461,7 +437,7 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100/90 dark:bg-slate-800/90 rounded-xl">
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/tabel')}
+              onClick={() => onNavigate('/monitoring-suhu/pengolahan/tabel')}
               className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60 transition-all cursor-pointer"
             >
               <Flame className="w-3.5 h-3.5 text-amber-600" />
@@ -469,7 +445,7 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/masuk-ompreng/tabel')}
+              onClick={() => onNavigate('/monitoring-suhu/masuk-ompreng/tabel')}
               className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60 transition-all cursor-pointer"
             >
               <PackageCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -477,7 +453,7 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/cetak-laporan')}
+              onClick={() => onNavigate('/monitoring-suhu/cetak-laporan')}
               className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />

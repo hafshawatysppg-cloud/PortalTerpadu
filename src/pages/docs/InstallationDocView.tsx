@@ -48,8 +48,10 @@ export const InstallationDocView: React.FC = () => {
           <div>PORT=3000</div>
           <div>NODE_ENV=production</div>
           <div>JWT_SECRET=YOUR_JWT_SECRET_HERE</div>
-          <div>VITE_SUPABASE_URL=YOUR_SUPABASE_URL_HERE</div>
-          <div>VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY_HERE</div>
+          <div>SQL_HOST=127.0.0.1</div>
+          <div>SQL_USER=YOUR_MYSQL_USER_HERE</div>
+          <div>SQL_PASSWORD=YOUR_MYSQL_PASSWORD_HERE</div>
+          <div>SQL_DB_NAME=YOUR_MYSQL_DB_NAME_HERE</div>
         </div>
       </div>
     </div>

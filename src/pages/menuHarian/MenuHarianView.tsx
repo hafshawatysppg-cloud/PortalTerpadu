@@ -774,7 +774,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                 {onNavigate && (
                   <button
                     type="button"
-                    onClick={() => onNavigate('/gizi/siklus-menu')}
+                    onClick={() => onNavigate('/siklus-menu')}
                     className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold transition cursor-pointer"
                   >
                     Buka Siklus Menu &rarr;

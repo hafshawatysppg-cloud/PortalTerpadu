@@ -1646,7 +1646,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               💡 Menambah bahan di Porsi Kecil otomatis tersinkron ke Porsi Besar
             </span>
             <button
-              onClick={() => onNavigate('/gizi/master-menu')}
+              onClick={() => onNavigate('/master-menu')}
               className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold text-xs inline-flex items-center gap-1 ml-2"
             >
               <BookOpen className="w-3.5 h-3.5" />
@@ -1738,7 +1738,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
-              onClick={() => onNavigate('/gizi/master-menu')}
+              onClick={() => onNavigate('/master-menu')}
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-2xl text-xs font-bold shadow-md shadow-emerald-500/20 flex items-center gap-2 transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />

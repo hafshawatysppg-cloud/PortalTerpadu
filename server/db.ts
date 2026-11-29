@@ -242,6 +242,45 @@ export async function initMysqlTables(): Promise<{
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS portal_settings (
+        setting_key VARCHAR(128) PRIMARY KEY,
+        category VARCHAR(64) NOT NULL DEFAULT 'general',
+        payload LONGTEXT NOT NULL,
+        updated_by VARCHAR(150) DEFAULT 'System',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_portal_settings_category (category)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    const moduleTables = [
+      'master_menu',
+      'siklus_menu',
+      'monitoring_suhu',
+      'organoleptik',
+      'keuangan_transaksi',
+      'food_cost',
+      'purchase_order',
+      'e_surat',
+      'penerima_manfaat',
+      'sdm_shift',
+    ];
+    for (const tableName of moduleTables) {
+      await activePool.execute(`
+        CREATE TABLE IF NOT EXISTS \`${tableName}\` (
+          id VARCHAR(128) PRIMARY KEY,
+          tanggal VARCHAR(32) DEFAULT '',
+          kategori VARCHAR(120) DEFAULT '',
+          judul VARCHAR(255) DEFAULT '',
+          status VARCHAR(60) DEFAULT 'Aktif',
+          payload LONGTEXT NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          INDEX idx_${tableName}_tanggal (tanggal)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+    }
+
     // Upgrade existing VARCHAR(500) image columns safely to MEDIUMTEXT on pre-existing DBs
     const alterStatements = [
       'ALTER TABLE menu_harian_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
@@ -335,6 +374,51 @@ export async function initMysqlTables(): Promise<{
   }
 }
 
+export async function pingMysql(): Promise<{
+  configured: boolean;
+  connected: boolean;
+  latencyMs: number;
+  host: string;
+  database: string;
+  error?: string;
+}> {
+  const start = Date.now();
+  const { host, database } = getMysqlConfig();
+  const configured = isMysqlConfigured();
+  const activePool = getMysqlPool();
+  if (!activePool) {
+    return {
+      configured,
+      connected: false,
+      latencyMs: Date.now() - start,
+      host: host || '127.0.0.1',
+      database: database || '',
+      error: lastMysqlError || undefined,
+    };
+  }
+  try {
+    await activePool.query('SELECT 1');
+    lastMysqlError = null;
+    return {
+      configured,
+      connected: true,
+      latencyMs: Date.now() - start,
+      host,
+      database,
+    };
+  } catch (err: any) {
+    lastMysqlError = err?.message || String(err);
+    return {
+      configured,
+      connected: false,
+      latencyMs: Date.now() - start,
+      host,
+      database,
+      error: lastMysqlError || undefined,
+    };
+  }
+}
+
 export async function getMysqlStatus() {
   const { host, database } = getMysqlConfig();
   const configured = isMysqlConfigured();
@@ -365,6 +449,17 @@ export async function getMysqlStatus() {
       'laporan_distribusi_mysql',
       'suhu_ompreng_mysql',
       'barang_datang_mysql',
+      'master_menu',
+      'siklus_menu',
+      'monitoring_suhu',
+      'organoleptik',
+      'keuangan_transaksi',
+      'food_cost',
+      'purchase_order',
+      'e_surat',
+      'penerima_manfaat',
+      'sdm_shift',
+      'portal_settings',
     ],
     lastError: lastMysqlError,
   };
@@ -1200,4 +1295,192 @@ export const mysqlMasterMenu = {
     return result.affectedRows > 0;
   },
 };
+
+// ============================================================================
+// 8. PORTAL SETTINGS & GENERIC MODULE REPOSITORY (MYSQL SINGLE SOURCE OF TRUTH)
+// ============================================================================
+export const mysqlPortalSettings = {
+  async list(category?: string): Promise<Array<{ key: string; category: string; payload: any; updatedBy: string; updatedAt: string }> | null> {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+
+    const params: any[] = [];
+    let where = '';
+    if (category?.trim()) {
+      where = 'WHERE category = ?';
+      params.push(category.trim());
+    }
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      `SELECT setting_key, category, payload, updated_by, updated_at FROM portal_settings ${where} ORDER BY updated_at DESC`,
+      params
+    );
+    return rows.map((r) => ({
+      key: r.setting_key,
+      category: r.category || 'general',
+      payload: safeParseJsonField(r.payload, r.payload),
+      updatedBy: r.updated_by || 'System',
+      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
+    }));
+  },
+
+  async get(key: string): Promise<any | null> {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      'SELECT payload FROM portal_settings WHERE setting_key = ? LIMIT 1',
+      [key.slice(0, 128)]
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return safeParseJsonField(rows[0].payload, rows[0].payload);
+  },
+
+  async upsert(key: string, payload: unknown, category = 'general', updatedBy = 'System'): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload ?? {});
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO portal_settings (setting_key, category, payload, updated_by)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         category = VALUES(category),
+         payload = VALUES(payload),
+         updated_by = VALUES(updated_by)`,
+      [key.slice(0, 128), category.slice(0, 64), serialized, updatedBy.slice(0, 150)]
+    );
+    return true;
+  },
+
+  async delete(key: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'DELETE FROM portal_settings WHERE setting_key = ?',
+      [key.slice(0, 128)]
+    );
+    return result.affectedRows > 0;
+  },
+};
+
+const ALLOWED_MODULE_TABLES = new Set([
+  'master_menu',
+  'siklus_menu',
+  'monitoring_suhu',
+  'organoleptik',
+  'keuangan_transaksi',
+  'food_cost',
+  'purchase_order',
+  'e_surat',
+  'penerima_manfaat',
+  'sdm_shift',
+]);
+
+export function createMysqlModuleRepo(tableName: string) {
+  if (!ALLOWED_MODULE_TABLES.has(tableName)) {
+    throw new Error(`Tabel MySQL tidak terdaftar: ${tableName}`);
+  }
+
+  return {
+    async list(filters?: { tanggal?: string; kategori?: string; status?: string; search?: string }) {
+      const activePool = getMysqlPool();
+      if (!activePool) return null;
+
+      const conditions: string[] = [];
+      const params: any[] = [];
+      if (filters?.tanggal?.trim()) {
+        conditions.push('tanggal = ?');
+        params.push(filters.tanggal.trim());
+      }
+      if (filters?.kategori?.trim()) {
+        conditions.push('kategori = ?');
+        params.push(filters.kategori.trim());
+      }
+      if (filters?.status?.trim()) {
+        conditions.push('status = ?');
+        params.push(filters.status.trim());
+      }
+      if (filters?.search?.trim()) {
+        const like = `%${filters.search.trim()}%`;
+        conditions.push('(judul LIKE ? OR kategori LIKE ? OR payload LIKE ?)');
+        params.push(like, like, like);
+      }
+
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const [rows] = await activePool.execute<RowDataPacket[]>(
+        `SELECT * FROM \`${tableName}\` ${where} ORDER BY tanggal DESC, updated_at DESC`,
+        params
+      );
+
+      return rows.map((r) => {
+        const parsed = safeParseJsonField<Record<string, any>>(r.payload, {});
+        return {
+          ...parsed,
+          id: parsed.id || r.id,
+          tanggal: parsed.tanggal || r.tanggal || '',
+          kategori: parsed.kategori || r.kategori || '',
+          judul: parsed.judul || r.judul || '',
+          status: parsed.status || r.status || 'Aktif',
+          createdAt: parsed.createdAt || (r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || '')),
+          updatedAt: parsed.updatedAt || (r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || '')),
+        };
+      });
+    },
+
+    async getById(id: string) {
+      const activePool = getMysqlPool();
+      if (!activePool) return null;
+      const [rows] = await activePool.execute<RowDataPacket[]>(
+        `SELECT * FROM \`${tableName}\` WHERE id = ? LIMIT 1`,
+        [id.slice(0, 128)]
+      );
+      if (!Array.isArray(rows) || rows.length === 0) return null;
+      const r = rows[0];
+      const parsed = safeParseJsonField<Record<string, any>>(r.payload, {});
+      return {
+        ...parsed,
+        id: parsed.id || r.id,
+      };
+    },
+
+    async upsert(record: Record<string, any>): Promise<boolean> {
+      const activePool = getMysqlPool();
+      if (!activePool) return false;
+      const id = String(record.id || `${tableName.toUpperCase()}-${Date.now()}`).slice(0, 128);
+      const tanggal = String(
+        record.tanggal || record.tanggalPelaksanaan || record.tanggalOperasional || record.date || ''
+      ).slice(0, 32);
+      const kategori = String(
+        record.kategori || record.jenisPengukuran || record.jenis || record.divisi || record.type || ''
+      ).slice(0, 120);
+      const judul = String(
+        record.judul || record.namaMenu || record.nama || record.nomorSurat || record.perihal || record.kodePo || ''
+      ).slice(0, 255);
+      const status = String(record.status || 'Aktif').slice(0, 60);
+      const payload = JSON.stringify({ ...record, id });
+
+      await activePool.execute<ResultSetHeader>(
+        `INSERT INTO \`${tableName}\` (id, tanggal, kategori, judul, status, payload)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           tanggal = VALUES(tanggal),
+           kategori = VALUES(kategori),
+           judul = VALUES(judul),
+           status = VALUES(status),
+           payload = VALUES(payload)`,
+        [id, tanggal, kategori, judul, status, payload]
+      );
+      return true;
+    },
+
+    async delete(id: string): Promise<boolean> {
+      const activePool = getMysqlPool();
+      if (!activePool) return false;
+      const [result] = await activePool.execute<ResultSetHeader>(
+        `DELETE FROM \`${tableName}\` WHERE id = ?`,
+        [id.slice(0, 128)]
+      );
+      return result.affectedRows > 0;
+    },
+  };
+}
+
 

@@ -2,9 +2,9 @@ import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
-import '../db.js';
 
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
@@ -29,7 +29,18 @@ import foodWasteRoutes from './routes/foodWaste';
 import petugasRoutes from './routes/petugas';
 import mysqlOperationalRoutes from './routes/mysqlOperational';
 import { bahanTkpiRouter, masterMenuRouter, siklusMenuRouter } from './routes/nutritionTkpi';
-import { initMysqlTables } from './db';
+import {
+  monitoringSuhuRouter,
+  organoleptikRouter,
+  keuanganTransaksiRouter,
+  foodCostRouter,
+  purchaseOrderRouter,
+  eSuratMysqlRouter,
+  penerimaManfaatMysqlRouter,
+  sdmShiftRouter,
+  portalSettingsRouter,
+} from './routes/mysqlModules';
+import { initMysqlTables, pingMysql } from './db';
 import { swaggerSpec } from './docs/swagger';
 import {
   initFirestoreSync,
@@ -57,12 +68,9 @@ process.on('uncaughtException', (err) => {
   console.warn('[Process Warning] Uncaught Exception:', err?.message || err);
 });
 
-// Safe fallbacks for runtime environment variables
-process.env.VITE_SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
-process.env.VITE_SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+// Safe runtime JWT secret fallback when JWT_SECRET is not provided in .env
 if (!process.env.JWT_SECRET) {
-  console.warn('[Startup Warning] JWT_SECRET belum dikonfigurasi, menggunakan kunci fallback sementara.');
-  process.env.JWT_SECRET = 'portal_bgn_terpadu_jwt_secret_token_secure_key_2026_prod';
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
 }
 const DEFAULT_PROD_APP_URL = 'https://sppg-hafshawaty1.com';
 
@@ -83,7 +91,11 @@ async function startServer() {
   const rootDir = __filename.endsWith(path.join('dist', 'server.js'))
     ? path.resolve(__dirname, '..')
     : path.resolve(__dirname, '..');
-  const distClientPath = path.resolve(rootDir, 'dist', 'client');
+  const distClientCandidate = path.resolve(rootDir, 'dist', 'client');
+  const distFallbackCandidate = path.resolve(rootDir, 'dist');
+  const distClientPath = fs.existsSync(path.join(distClientCandidate, 'index.html'))
+    ? distClientCandidate
+    : distFallbackCandidate;
   const distClientIndexHtml = path.join(distClientPath, 'index.html');
   const launchedViaRootServerJs = Boolean(
     process.argv[1] && path.basename(process.argv[1]) === 'server.js'
@@ -102,12 +114,25 @@ async function startServer() {
   app.use(express.text({ type: 'text/plain', limit: '15mb' }));
   app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
-  // API Health Check
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.status(200).json({
-      status: 'ok',
-      uptime: process.uptime(),
-    });
+  // API Health Check (MySQL Hostinger)
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    try {
+      const mysqlProbe = await pingMysql();
+      res.status(200).json({
+        status: 'ok',
+        database: 'mysql',
+        connected: mysqlProbe.connected,
+        configured: mysqlProbe.configured,
+        latencyMs: mysqlProbe.latencyMs,
+        uptime: process.uptime(),
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        status: 'error',
+        database: 'mysql',
+        message: err?.message || 'Gagal memeriksa kesehatan koneksi MySQL',
+      });
+    }
   });
 
   // Cloud Database Status Endpoint
@@ -207,7 +232,7 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  // Flush queued writes, persist disk snapshot, and sync with Supabase
+  // Flush queued writes, persist disk snapshot, and sync with MySQL Hostinger
   app.post('/api/v1/cloud/sync-all', async (req: Request, res: Response) => {
     try {
       let bodyPayload = req.body;
@@ -220,7 +245,7 @@ async function startServer() {
       }
       if (bodyPayload?.entries && typeof bodyPayload.entries === 'object') {
         await saveAppStateEntries(bodyPayload.entries, {
-          name: (req.headers['x-user-name'] as string) || 'Manual Cloud Sync',
+          name: (req.headers['x-user-name'] as string) || 'Manual MySQL Sync',
         });
       }
       await flushWriteQueue();
@@ -228,30 +253,30 @@ async function startServer() {
       await initFirestoreSync(Boolean(bodyPayload?.forcePull));
       res.json({
         success: true,
-        message: 'Seluruh data aplikasi berhasil disinkronisasi ke Supabase & cadangan server.',
+        message: 'Seluruh data aplikasi berhasil disinkronisasi ke database MySQL Hostinger.',
         cloud: getCloudInfo(),
       });
     } catch (err: any) {
       res.status(500).json({
         success: false,
-        message: err?.message || 'Gagal melakukan sinkronisasi penuh ke Supabase',
+        message: err?.message || 'Gagal melakukan sinkronisasi penuh ke MySQL',
       });
     }
   });
 
-  // Re-seed clean slate master collections to Supabase
+  // Re-seed master collections to MySQL Hostinger
   app.post('/api/v1/cloud/reseed-clean-slate', async (_req: Request, res: Response) => {
     try {
       await initFirestoreSync(true);
       res.json({
         success: true,
-        message: 'Koleksi database berhasil diinisialisasi dan disinkronisasi ke Supabase!',
+        message: 'Koleksi database MySQL Hostinger berhasil diinisialisasi dan disinkronisasi!',
         cloud: getCloudInfo(),
       });
     } catch (err: any) {
       res.status(500).json({
         success: false,
-        message: err?.message || 'Gagal sinkronisasi data ke Supabase',
+        message: err?.message || 'Gagal sinkronisasi data ke MySQL',
       });
     }
   });
@@ -291,6 +316,15 @@ async function startServer() {
   app.use('/api/bahan-tkpi', bahanTkpiRouter);
   app.use('/api/master-menu', masterMenuRouter);
   app.use('/api/siklus-menu', siklusMenuRouter);
+  app.use('/api/monitoring-suhu', monitoringSuhuRouter);
+  app.use('/api/organoleptik', organoleptikRouter);
+  app.use('/api/keuangan-transaksi', keuanganTransaksiRouter);
+  app.use('/api/food-cost', foodCostRouter);
+  app.use('/api/purchase-order', purchaseOrderRouter);
+  app.use('/api/e-surat', eSuratMysqlRouter);
+  app.use('/api/penerima-manfaat', penerimaManfaatMysqlRouter);
+  app.use('/api/sdm-shift', sdmShiftRouter);
+  app.use('/api/portal-settings', portalSettingsRouter);
 
   // Prevent any unmatched /api/* endpoint from falling through to SPA HTML
   app.all('/api/*', (req: Request, res: Response) => {
@@ -324,7 +358,14 @@ async function startServer() {
     if (fs.existsSync(distClientPath)) {
       app.use(express.static(distClientPath, { index: 'index.html' }));
     }
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api')) {
+        res.status(404).json({
+          success: false,
+          message: `Endpoint API tidak ditemukan: ${req.method} ${req.originalUrl}`,
+        });
+        return;
+      }
       if (fs.existsSync(distClientIndexHtml)) {
         res.sendFile(distClientIndexHtml);
       } else {
@@ -342,10 +383,10 @@ async function startServer() {
     setTimeout(() => {
       try {
         initFirestoreSync().catch((err) =>
-          console.warn('Supabase sync initialization warning:', err?.message || err)
+          console.warn('MySQL sync initialization warning:', err?.message || err)
         );
       } catch (err: any) {
-        console.warn('Supabase sync startup warning:', err?.message || err);
+        console.warn('MySQL sync startup warning:', err?.message || err);
       }
     }, 200);
   });

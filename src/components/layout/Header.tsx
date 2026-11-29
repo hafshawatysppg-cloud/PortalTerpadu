@@ -47,7 +47,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             <div 
-              onClick={() => onNavigate('/dashboard')} 
+              onClick={() => onNavigate('/')} 
               className="flex items-center gap-3 cursor-pointer group"
             >
               <img

@@ -9,6 +9,7 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig(() => {
   return {
+    base: '/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -32,7 +33,6 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
-              if (id.includes('@supabase')) return 'vendor-supabase';
               if (id.includes('recharts')) return 'vendor-charts';
               if (id.includes('jspdf') || id.includes('xlsx')) return 'vendor-docs';
               if (id.includes('lucide-react')) return 'vendor-icons';

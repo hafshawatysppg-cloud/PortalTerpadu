@@ -109,7 +109,7 @@ export const PortalSettingsView: React.FC = () => {
             <Settings className="w-5 h-5 text-blue-600" /> Konfigurasi Sistem & Database Portal Terpadu
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Kelola koneksi database Supabase, branding, konfigurasi SMTP, maintenance mode, dan backup snapshot.
+            Kelola koneksi database MySQL Hostinger, branding, konfigurasi SMTP, maintenance mode, dan backup snapshot.
           </p>
         </div>
 
@@ -125,7 +125,7 @@ export const PortalSettingsView: React.FC = () => {
             }`}
           >
             <Database className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Database Supabase</span>
+            <span>Database MySQL</span>
             <span className="px-1.5 py-0.2 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] rounded-full font-bold">Aktif</span>
           </button>
 

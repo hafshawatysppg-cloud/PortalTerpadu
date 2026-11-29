@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { verifySupabaseAccessToken } from '../services/supabase';
 import { JWT_SECRET } from '../services/store';
 
 export interface AuthenticatedUser {
@@ -32,21 +31,6 @@ export const requireAuth = async (
     return res.status(401).json({ error: 'Unauthorized: Empty token' });
   }
 
-  // 1. Verify Supabase Auth JWT when Supabase is configured
-  const supaUser = await verifySupabaseAccessToken(token);
-  if (supaUser) {
-    req.user = {
-      id: supaUser.id,
-      uid: supaUser.id,
-      email: supaUser.email,
-      nama: (supaUser.user_metadata?.nama as string) || supaUser.email || 'Pengguna Supabase',
-      role: (supaUser.user_metadata?.role as string) || 'Staff',
-      ...supaUser.user_metadata,
-    };
-    return next();
-  }
-
-  // 2. Fallback: verify Portal SSO JWT
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as AuthenticatedUser;
     req.user = decoded;

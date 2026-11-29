@@ -12,18 +12,8 @@ import {
   Edit3,
   Download
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../../lib/supabase';
-import {
-  subscribeSupabaseCollection,
-  upsertSupabaseDoc,
-  deleteSupabaseDoc
-} from '../../lib/supabaseService';
-import {
-  OperationType,
-  generateUniqueDocId,
-  notifyFirestoreFailure,
-  sanitizeForFirestore
-} from '../../lib/firestoreHelper';
+import { generateUniqueDocId } from '../../lib/firestoreHelper';
+import { getAuthHeaders } from '../../lib/authHeaders';
 import { safeParseJson } from '../../lib/safeJson';
 import { MasterMenuRecord } from '../../types/masterMenu';
 import { printOrganoleptikA4, downloadOrganoleptikPdf } from '../../utils/organoleptikPdfHelper';
@@ -90,7 +80,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
     try {
       await fetch('/api/v1/cloud/collection/organoleptik_v1', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ data: list })
       });
     } catch (_) {}
@@ -98,49 +88,37 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
 
   useEffect(() => {
     let active = true;
-    const loadServerFallback = async () => {
+    const loadFromMysql = async () => {
       try {
-        const res = await fetch('/api/v1/cloud/collection/organoleptik_v1');
-        if (!res.ok || !active) return;
-        const json = await safeParseJson<{ success?: boolean; data?: OrganoleptikRecord[] }>(res);
-        if (json?.success && Array.isArray(json.data)) {
-          setRecords(json.data);
+        const res = await fetch('/api/organoleptik');
+        if (res.ok && active) {
+          const json = await safeParseJson<{ success?: boolean; data?: OrganoleptikRecord[] }>(res);
+          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+            setRecords(json.data);
+            return;
+          }
         }
-      } catch (_) {}
+        const fbRes = await fetch('/api/v1/cloud/collection/organoleptik_v1');
+        if (fbRes.ok && active) {
+          const fbJson = await safeParseJson<{ success?: boolean; data?: OrganoleptikRecord[] }>(fbRes);
+          if (fbJson?.success && Array.isArray(fbJson.data)) {
+            setRecords(fbJson.data);
+          }
+        }
+      } catch (err) {
+        console.error('Gagal memuat data Uji Organoleptik dari MySQL:', err);
+      }
     };
 
-    void loadServerFallback();
-    if (!isSupabaseConfigured) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const unsubscribe = subscribeSupabaseCollection<OrganoleptikRecord>(
-      'organoleptik_v1',
-      (list) => {
-        if (!active) return;
-        setRecords(list);
-        void persistOrganoleptikBackup(list);
-      },
-      {
-        orderByColumn: 'tanggal_pemeriksaan',
-        ascending: false,
-        onError: (err) => {
-          const msg = notifyFirestoreFailure(
-            err,
-            OperationType.LIST,
-            'organoleptik_v1',
-            'Gagal membaca data Uji Organoleptik dari Supabase'
-          );
-          showToast(msg, 'error');
-        }
-      }
-    );
+    void loadFromMysql();
+    const handleRefresh = () => {
+      void loadFromMysql();
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', handleRefresh);
 
     return () => {
       active = false;
-      unsubscribe();
+      window.removeEventListener('sppg-mysql-collection-refresh', handleRefresh);
     };
   }, []);
 
@@ -236,30 +214,29 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
       (b.tanggalPemeriksaan || '').localeCompare(a.tanggalPemeriksaan || '')
     );
 
-    if (!isSupabaseConfigured) {
-      setRecords(nextList);
-      await persistOrganoleptikBackup(nextList);
-      setEditingId(id);
-      showToast('Data Uji Organoleptik berhasil disimpan!');
-      setActiveTab('print');
-      return;
-    }
-
     try {
-      await upsertSupabaseDoc('organoleptik_v1', id, sanitizeForFirestore(record));
+      const endpoint = isEdit ? `/api/organoleptik/${encodeURIComponent(id)}` : '/api/organoleptik';
+      const res = await fetch(endpoint, {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          ...record,
+          tanggal: record.tanggalPemeriksaan,
+          kategori: record.tempatPemeriksaan,
+          status: record.kesimpulan,
+        }),
+      });
+      const json = await safeParseJson<{ success?: boolean; message?: string }>(res);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || 'Gagal menyimpan data Uji Organoleptik ke MySQL Server');
+      }
       setRecords(nextList);
       void persistOrganoleptikBackup(nextList);
       setEditingId(id);
-      showToast('Data Uji Organoleptik berhasil disimpan!');
+      showToast('Data Uji Organoleptik berhasil disimpan ke MySQL!');
       setActiveTab('print');
-    } catch (err) {
-      const msg = notifyFirestoreFailure(
-        err,
-        isEdit ? OperationType.UPDATE : OperationType.CREATE,
-        `organoleptik_v1/${id}`,
-        'Gagal menyimpan data Uji Organoleptik ke Supabase'
-      );
-      showToast(msg, 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menyimpan data Uji Organoleptik ke MySQL Server', 'error');
     }
   };
 
@@ -279,32 +256,23 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
     if (!window.confirm('Hapus data checklist uji organoleptik ini?')) return;
     const nextList = records.filter((r) => r.id !== id);
 
-    if (!isSupabaseConfigured) {
-      setRecords(nextList);
-      await persistOrganoleptikBackup(nextList);
-      if (editingId === id) {
-        handleResetForm();
-      }
-      showToast('Data berhasil dihapus.');
-      return;
-    }
-
     try {
-      await deleteSupabaseDoc('organoleptik_v1', id);
+      const res = await fetch(`/api/organoleptik/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      const json = await safeParseJson<{ success?: boolean; message?: string }>(res);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || 'Gagal menghapus data Uji Organoleptik dari MySQL');
+      }
       setRecords(nextList);
       void persistOrganoleptikBackup(nextList);
       if (editingId === id) {
         handleResetForm();
       }
       showToast('Data berhasil dihapus.');
-    } catch (err) {
-      const msg = notifyFirestoreFailure(
-        err,
-        OperationType.DELETE,
-        `organoleptik_v1/${id}`,
-        'Gagal menghapus data Uji Organoleptik dari Supabase'
-      );
-      showToast(msg, 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menghapus data Uji Organoleptik dari MySQL', 'error');
     }
   };
 

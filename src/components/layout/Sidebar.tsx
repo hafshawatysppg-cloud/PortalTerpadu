@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import * as Icons from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { MenuItem } from '../../types';
@@ -16,6 +16,7 @@ interface SubMenuItemDef {
   path: string;
   icon: any;
   isExternal?: boolean;
+  aliases?: string[];
   children?: SubMenuItemDef[];
 }
 
@@ -40,6 +41,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
 
   // Track expanded state for nested sub-menu levels by path (supports 4+ levels)
   const [expandedSubLevels, setExpandedSubLevels] = useState<Record<string, boolean>>({
+    '/monitoring-suhu': true,
+    '/monitoring-suhu/makanan': true,
+    '/monitoring-suhu/pengolahan': true,
     '/gizi/suhu': true,
     '/gizi/suhu/makanan': true,
     '/gizi/suhu/makanan/pengolahan': true,
@@ -73,72 +77,77 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
   // Submenus definitions
   const submenusMap: Record<string, SubMenuItemDef[]> = {
     esurat: [
-      { title: 'Surat Masuk Digital', path: '/esurat/masuk', icon: Icons.Inbox },
-      { title: 'Surat Keluar Digital', path: '/esurat/keluar', icon: Icons.Send },
-      { title: 'Disposisi Digital', path: '/esurat/disposisi', icon: Icons.FileCheck },
-      { title: 'Arsip Surat Digital', path: '/esurat/arsip', icon: Icons.Archive },
+      { title: 'Surat Masuk Digital', path: '/e-surat/masuk', icon: Icons.Inbox, aliases: ['/e-surat', '/esurat', '/esurat/masuk'] },
+      { title: 'Surat Keluar Digital', path: '/e-surat/keluar', icon: Icons.Send, aliases: ['/esurat/keluar'] },
+      { title: 'Disposisi Digital', path: '/e-surat/disposisi', icon: Icons.FileCheck, aliases: ['/esurat/disposisi'] },
+      { title: 'Arsip Surat Digital', path: '/e-surat/arsip', icon: Icons.Archive, aliases: ['/esurat/arsip'] },
       { title: 'Buka App e-Surat Cloud', path: 'https://e-surat-digital-1.ai.studio', icon: Icons.ExternalLink, isExternal: true },
     ],
     stock: [
-      { title: 'Master Stok Barang', path: '/stock-opname/barang', icon: Icons.Boxes },
-      { title: 'Barang Masuk', path: '/stock-opname/barang-masuk', icon: Icons.ArrowDownRight },
-      { title: 'Barang Keluar', path: '/stock-opname/barang-keluar', icon: Icons.ArrowUpRight },
-      { title: 'Session Stock Opname', path: '/stock-opname/stock-opname', icon: Icons.ClipboardCheck },
-      { title: 'Riwayat Barang Masuk', path: '/stock-opname/history-masuk', icon: Icons.History },
-      { title: 'Riwayat Barang Keluar', path: '/stock-opname/history-keluar', icon: Icons.History },
-      { title: 'Laporan Stock & Opname', path: '/stock-opname/laporan', icon: Icons.FileSpreadsheet },
+      { title: 'Master Stok Barang', path: '/stock-opname/barang', icon: Icons.Boxes, aliases: ['/stock', '/stock-opname'] },
+      { title: 'Barang Masuk', path: '/stock-opname/barang-masuk', icon: Icons.ArrowDownRight, aliases: ['/stock/barang-masuk'] },
+      { title: 'Barang Keluar', path: '/stock-opname/barang-keluar', icon: Icons.ArrowUpRight, aliases: ['/stock/barang-keluar'] },
+      { title: 'Session Stock Opname', path: '/stock-opname/stock-opname', icon: Icons.ClipboardCheck, aliases: ['/stock/stock-opname'] },
+      { title: 'Riwayat Barang Masuk', path: '/stock-opname/history-masuk', icon: Icons.History, aliases: ['/stock/history-masuk'] },
+      { title: 'Riwayat Barang Keluar', path: '/stock-opname/history-keluar', icon: Icons.History, aliases: ['/stock/history-keluar'] },
+      { title: 'Laporan Stock & Opname', path: '/stock-opname/laporan', icon: Icons.FileSpreadsheet, aliases: ['/stock/laporan'] },
     ],
     barangDatang: [
-      { title: 'Form Input Barang', path: '/barang-datang/form', icon: Icons.ClipboardEdit },
+      { title: 'Form Input Barang', path: '/barang-datang/form', icon: Icons.ClipboardEdit, aliases: ['/barang-datang'] },
       { title: 'Data Barang Masuk', path: '/barang-datang/data', icon: Icons.TableProperties },
     ],
     penerima: [
-      { title: 'Summary Hari Ini', path: '/penerima-manfaat/hari-ini', icon: Icons.BarChart3 },
+      { title: 'Summary Hari Ini', path: '/penerima-manfaat/hari-ini', icon: Icons.BarChart3, aliases: ['/penerima-manfaat'] },
       { title: 'BAST (Berita Acara)', path: '/penerima-manfaat/bast', icon: Icons.FileCheck },
       { title: 'Pengaturan Kelompok & Sasaran', path: '/penerima-manfaat/kelompok', icon: Icons.Settings },
       { title: 'Rekapitulasi Harian', path: '/penerima-manfaat/rekap-harian', icon: Icons.Calendar },
       { title: 'Rekapitulasi Bulanan', path: '/penerima-manfaat/rekap-bulanan', icon: Icons.FileText },
     ],
     gizi: [
-      { title: 'Master Menu', path: '/gizi/master-menu', icon: Icons.BookOpen },
-      { title: 'Siklus Menu (Kandungan Gizi)', path: '/gizi/siklus-menu', icon: Icons.RotateCw },
-      { title: 'Food Cost', path: '/gizi/food-cost', icon: Icons.Coins },
-      { title: 'Organoleptik', path: '/gizi/organoleptik', icon: Icons.ClipboardCheck },
+      { title: 'Master Menu', path: '/master-menu', icon: Icons.BookOpen, aliases: ['/gizi/master-menu'] },
+      { title: 'Siklus Menu (Kandungan Gizi)', path: '/siklus-menu', icon: Icons.RotateCw, aliases: ['/gizi/siklus-menu'] },
+      { title: 'Food Cost', path: '/gizi/food-cost', icon: Icons.Coins, aliases: ['/food-cost'] },
+      { title: 'Organoleptik', path: '/gizi/organoleptik', icon: Icons.ClipboardCheck, aliases: ['/organoleptik'] },
       {
         title: 'Suhu',
-        path: '/gizi/suhu',
+        path: '/monitoring-suhu',
         icon: Icons.Thermometer,
+        aliases: ['/gizi/suhu'],
         children: [
-          { title: 'Pemorsian', path: '/gizi/suhu/pemorsian', icon: Icons.Utensils },
+          { title: 'Pemorsian', path: '/monitoring-suhu/pemorsian', icon: Icons.Utensils, aliases: ['/gizi/suhu/pemorsian'] },
           {
             title: 'Makanan',
-            path: '/gizi/suhu/makanan',
+            path: '/monitoring-suhu/makanan',
             icon: Icons.Soup,
+            aliases: ['/gizi/suhu/makanan'],
             children: [
               {
                 title: 'Pengolahan',
-                path: '/gizi/suhu/makanan/pengolahan',
+                path: '/monitoring-suhu/pengolahan',
                 icon: Icons.Flame,
+                aliases: ['/gizi/suhu/makanan/pengolahan'],
                 children: [
-                  { title: 'Form Suhu Pengolahan', path: '/gizi/suhu/makanan/pengolahan/form', icon: Icons.ClipboardEdit },
-                  { title: 'Tabel Suhu Pengolahan', path: '/gizi/suhu/makanan/pengolahan/tabel', icon: Icons.TableProperties },
-                  { title: 'Dokumentasi Suhu Pengolahan', path: '/gizi/suhu/makanan/pengolahan/dokumentasi', icon: Icons.Image }
+                  { title: 'Form Suhu Pengolahan', path: '/monitoring-suhu/pengolahan/form', icon: Icons.ClipboardEdit, aliases: ['/gizi/suhu/makanan/pengolahan/form'] },
+                  { title: 'Tabel Suhu Pengolahan', path: '/monitoring-suhu/pengolahan/tabel', icon: Icons.TableProperties, aliases: ['/gizi/suhu/makanan/pengolahan/tabel'] },
+                  { title: 'Dokumentasi Suhu Pengolahan', path: '/monitoring-suhu/pengolahan/dokumentasi', icon: Icons.Image, aliases: ['/gizi/suhu/makanan/pengolahan/dokumentasi'] }
                 ]
               },
               {
                 title: 'Masuk Ompreng',
-                path: '/gizi/suhu/makanan/masuk-ompreng',
+                path: '/monitoring-suhu/masuk-ompreng',
                 icon: Icons.PackageCheck,
+                aliases: ['/gizi/suhu/makanan/masuk-ompreng'],
                 children: [
-                  { title: 'Form Suhu Masuk Ompreng', path: '/gizi/suhu/makanan/masuk-ompreng/form', icon: Icons.ClipboardEdit },
-                  { title: 'Tabel Suhu Masuk Ompreng', path: '/gizi/suhu/makanan/masuk-ompreng/tabel', icon: Icons.TableProperties },
-                  { title: 'Dokumentasi Masuk Ompreng', path: '/gizi/suhu/makanan/masuk-ompreng/dokumentasi', icon: Icons.Image }
+                  { title: 'Form Suhu Masuk Ompreng', path: '/monitoring-suhu/masuk-ompreng/form', icon: Icons.ClipboardEdit, aliases: ['/gizi/suhu/makanan/masuk-ompreng/form'] },
+                  { title: 'Tabel Suhu Masuk Ompreng', path: '/monitoring-suhu/masuk-ompreng/tabel', icon: Icons.TableProperties, aliases: ['/gizi/suhu/makanan/masuk-ompreng/tabel'] },
+                  { title: 'Dokumentasi Masuk Ompreng', path: '/monitoring-suhu/masuk-ompreng/dokumentasi', icon: Icons.Image, aliases: ['/gizi/suhu/makanan/masuk-ompreng/dokumentasi'] }
                 ]
               },
               {
                 title: 'Cetak Laporan',
-                path: '/gizi/suhu/makanan/cetak-laporan',
-                icon: Icons.Printer
+                path: '/monitoring-suhu/cetak-laporan',
+                icon: Icons.Printer,
+                aliases: ['/gizi/suhu/makanan/cetak-laporan']
               }
             ]
           }
@@ -362,13 +371,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
 
   // Identify module key from menu item
   const getModuleKey = (menu: MenuItem): string => {
-    if (menu.targetModule === 'esurat' || menu.path.includes('esurat')) return 'esurat';
+    if (menu.targetModule === 'esurat' || menu.path.includes('esurat') || menu.path.includes('e-surat')) return 'esurat';
     if (menu.targetModule === 'barangDatang' || menu.path.includes('barang-datang')) return 'barangDatang';
-    if (menu.targetModule === 'gizi' || menu.path.startsWith('/gizi')) return 'gizi';
+    if (
+      menu.targetModule === 'gizi' ||
+      menu.path.startsWith('/gizi') ||
+      menu.path === '/master-menu' ||
+      menu.path === '/siklus-menu' ||
+      menu.path.startsWith('/monitoring-suhu')
+    ) return 'gizi';
     if (menu.targetModule === 'akuntan' || menu.path.startsWith('/akuntan')) return 'akuntan';
     if (menu.targetModule === 'menuHarian' || menu.path.includes('menu-harian')) return 'menuHarian';
     if (menu.targetModule === 'foodWaste' || menu.path.includes('food-waste')) return 'foodWaste';
-    if (menu.targetModule === 'petugas' || menu.path.includes('petugas')) return 'petugas';
+    if (menu.targetModule === 'petugas' || menu.path.includes('petugas') || menu.path.startsWith('/sdm') || menu.path.startsWith('/jadwal')) return 'petugas';
     if (menu.targetModule === 'stock' || menu.path.includes('stock')) return 'stock';
     if (menu.path.includes('penerima-manfaat')) return 'penerima';
     if (menu.targetModule === 'po' || menu.path.includes('purchase-order') || menu.path === '/po') return 'po';
@@ -380,12 +395,106 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
     return '';
   };
 
+  const isModulePathActive = (moduleKey: string, menuPath: string, activePath: string): boolean => {
+    if (menuPath === '/dashboard' || menuPath === '/') {
+      return activePath === '/' || activePath === '/dashboard';
+    }
+    switch (moduleKey) {
+      case 'esurat':
+        return activePath.startsWith('/e-surat') || activePath.startsWith('/esurat');
+      case 'gizi':
+        return (
+          activePath.startsWith('/gizi') ||
+          activePath.startsWith('/master-menu') ||
+          activePath.startsWith('/siklus-menu') ||
+          activePath.startsWith('/monitoring-suhu') ||
+          activePath.startsWith('/food-cost') ||
+          activePath.startsWith('/organoleptik')
+        );
+      case 'akuntan':
+        return activePath.startsWith('/akuntan');
+      case 'petugas':
+        return activePath.startsWith('/petugas') || activePath.startsWith('/sdm') || activePath.startsWith('/jadwal');
+      case 'stock':
+        return activePath.startsWith('/stock');
+      case 'po':
+        return activePath.startsWith('/purchase-order') || activePath === '/po';
+      case 'distribusi':
+        return activePath.startsWith('/laporan-distribusi') || activePath.startsWith('/distribusi');
+      default:
+        return (
+          activePath === menuPath ||
+          activePath.startsWith(`${menuPath}/`) ||
+          Boolean(moduleKey && activePath.includes(moduleKey))
+        );
+    }
+  };
+
+  const isSubMenuMatch = (sub: SubMenuItemDef, activePath: string): { direct: boolean; descendant: boolean } => {
+    const candidates = [sub.path, ...(sub.aliases || [])];
+    const direct = candidates.some((candidate) => activePath === candidate);
+    const descendant = candidates.some((candidate) => activePath.startsWith(`${candidate}/`));
+    return { direct, descendant };
+  };
+
+  // Auto-expand active module & nested submenu levels when URL changes (supports direct links & browser refresh)
+  useEffect(() => {
+    const activeModuleKeys = new Set<string>();
+    allowedMenus.forEach((m) => {
+      const mk = getModuleKey(m);
+      if (mk && isModulePathActive(mk, m.path, currentPath)) {
+        activeModuleKeys.add(mk);
+      }
+    });
+
+    if (activeModuleKeys.size > 0) {
+      setExpandedModules((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        activeModuleKeys.forEach((mk) => {
+          if (!next[mk]) {
+            next[mk] = true;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }
+
+    const collectExpandedPaths = (items: SubMenuItemDef[], acc: string[]) => {
+      items.forEach((item) => {
+        if (item.children && item.children.length > 0) {
+          const { direct, descendant } = isSubMenuMatch(item, currentPath);
+          if (direct || descendant) {
+            acc.push(item.path);
+          }
+          collectExpandedPaths(item.children, acc);
+        }
+      });
+    };
+
+    const pathsToExpand: string[] = [];
+    Object.values(submenusMap).forEach((list) => collectExpandedPaths(list, pathsToExpand));
+    if (pathsToExpand.length > 0) {
+      setExpandedSubLevels((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        pathsToExpand.forEach((p) => {
+          if (!next[p]) {
+            next[p] = true;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }
+  }, [currentPath, allowedMenus.length]);
+
   // Recursive function for multi-level navigation (supports up to 3+ levels)
   const renderSubMenuItem = (sub: SubMenuItemDef, level: number = 2) => {
     const hasChildren = Boolean(sub.children && sub.children.length > 0);
-    const isSubExpanded = expandedSubLevels[sub.path] ?? (currentPath.startsWith(sub.path) || true);
-    const isDirectActive = currentPath === sub.path;
-    const isDescendantActive = currentPath.startsWith(`${sub.path}/`);
+    const { direct: isDirectActive, descendant: isDescendantActive } = isSubMenuMatch(sub, currentPath);
+    const isSubExpanded = expandedSubLevels[sub.path] ?? (isDirectActive || isDescendantActive || true);
     const SubIcon = sub.icon;
 
     if (hasChildren) {
@@ -433,7 +542,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
     }
 
     // Leaf MenuItem
-    const isLeafActive = isDirectActive || (sub.path === '/esurat/masuk' && currentPath === '/esurat') || (sub.path === '/menu-harian/form' && currentPath === '/menu-harian') || (sub.path === '/gizi' && currentPath === '/gizi');
+    const isLeafActive =
+      isDirectActive ||
+      (sub.path === '/menu-harian/form' && currentPath === '/menu-harian') ||
+      (sub.path === '/petugas/daftar' && (currentPath === '/petugas' || currentPath === '/sdm' || currentPath === '/jadwal'));
 
     return (
       <button
@@ -559,15 +671,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
           {!user ? (
             /* Visitor Mode Navigation */
             <button
-              onClick={() => handleNav('/dashboard')}
-              className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between transition-all duration-200 ${
-                currentPath === '/dashboard'
+              onClick={() => handleNav('/')}
+              className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between transition-all duration-200 cursor-pointer ${
+                currentPath === '/' || currentPath === '/dashboard'
                   ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Icons.LayoutDashboard className={`w-4 h-4 ${currentPath === '/dashboard' ? 'text-white' : 'text-slate-500'}`} />
+                <Icons.LayoutDashboard className={`w-4 h-4 ${currentPath === '/' || currentPath === '/dashboard' ? 'text-white' : 'text-slate-500'}`} />
                 <span>Dashboard Utama</span>
               </div>
             </button>
@@ -584,7 +696,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
                 const subitems = moduleKey ? submenusMap[moduleKey] : null;
                 const hasSubmenus = Boolean(subitems && subitems.length > 0);
                 const isExpanded = Boolean(expandedModules[moduleKey]);
-                const isActive = currentPath === menu.path || currentPath.startsWith(`${menu.path}/`) || (moduleKey && currentPath.includes(moduleKey));
+                const isActive = isModulePathActive(moduleKey, menu.path, currentPath);
 
                 return (
                   <div key={menu.id} className="space-y-1">
@@ -600,8 +712,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
                           if (hasSubmenus && !isExpanded) {
                             toggleModuleExpand(moduleKey);
                           }
-                          if (moduleKey === 'esurat') {
-                            handleNav('/esurat/masuk');
+                          if (menu.id === 'MNU-001' || menu.path === '/dashboard' || menu.path === '/') {
+                            handleNav('/');
+                          } else if (moduleKey === 'esurat') {
+                            handleNav('/e-surat/masuk');
                           } else if (moduleKey === 'barangDatang') {
                             handleNav('/barang-datang/form');
                           } else if (moduleKey === 'gizi') {

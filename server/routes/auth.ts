@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { dbStore, JWT_SECRET } from '../services/store';
-import { verifySupabaseAccessToken } from '../services/supabase';
 
 const router = Router();
 
@@ -229,30 +228,6 @@ router.get('/sso/verify', async (req: Request, res: Response): Promise<void> => 
     });
     return;
   } catch {
-    // Fallback to Supabase Auth token verification
-    const supaUser = await verifySupabaseAccessToken(token);
-    if (supaUser) {
-      const matched = dbStore.users.find(
-        u =>
-          u.authUid === supaUser.id ||
-          (supaUser.email && u.email.toLowerCase() === supaUser.email.toLowerCase())
-      );
-      res.json({
-        success: true,
-        message: 'Supabase Token Terverifikasi Valid',
-        data: {
-          user: matched ? stripPassword(matched) : {
-            id: supaUser.id,
-            email: supaUser.email,
-            nama: (supaUser.user_metadata?.nama as string) || supaUser.email || 'Pengguna Supabase',
-            role: (supaUser.user_metadata?.role as string) || 'Staff',
-            status: 'Aktif'
-          },
-          tokenClaims: supaUser
-        }
-      });
-      return;
-    }
     res.status(401).json({ success: false, message: 'Token SSO kedaluwarsa atau tidak sah.' });
   }
 });
@@ -270,36 +245,7 @@ router.get('/me', async (req: Request, res: Response): Promise<void> => {
     const decoded = jwt.verify(token, JWT_SECRET) as any;
     const user = dbStore.users.find(u => u.id === decoded.id);
     res.json({ success: true, data: user ? stripPassword(user) : decoded });
-    return;
   } catch {
-    const supaUser = await verifySupabaseAccessToken(token);
-    if (supaUser) {
-      const matched = dbStore.users.find(
-        u =>
-          u.authUid === supaUser.id ||
-          (supaUser.email && u.email.toLowerCase() === supaUser.email.toLowerCase())
-      );
-      res.json({
-        success: true,
-        data: matched
-          ? stripPassword(matched)
-          : {
-              id: supaUser.id,
-              authUid: supaUser.id,
-              email: supaUser.email || '',
-              nama: (supaUser.user_metadata?.nama as string) || supaUser.email || 'Pengguna SPPG',
-              username: (supaUser.user_metadata?.username as string) || supaUser.email?.split('@')[0] || 'user',
-              role: (supaUser.user_metadata?.role as string) || 'Staff',
-              divisi: (supaUser.user_metadata?.divisi as string) || 'Operasional SPPG',
-              jabatan: (supaUser.user_metadata?.jabatan as string) || 'Staff',
-              status: 'Aktif',
-              foto: '',
-              createdAt: supaUser.created_at || new Date().toISOString(),
-              emailVerified: Boolean(supaUser.email_confirmed_at)
-            }
-      });
-      return;
-    }
     res.status(401).json({ success: false, message: 'Session expired or invalid.' });
   }
 });

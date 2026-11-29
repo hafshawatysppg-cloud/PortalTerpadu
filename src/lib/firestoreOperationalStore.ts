@@ -1,12 +1,3 @@
-import { isSupabaseConfigured } from './supabase';
-import {
-  batchSyncSupabaseDocs,
-  deleteSupabaseDoc,
-  fetchSupabaseDoc,
-  subscribeSupabaseCollection,
-  subscribeSupabaseDoc,
-  upsertSupabaseDoc
-} from './supabaseService';
 import {
   OperationType,
   generateUniqueDocId,
@@ -93,6 +84,18 @@ function mergeAkuntanConfigState(
       ...(patch.slipGajiNumbering || {})
     }
   };
+}
+
+function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('pat_sso_token') : null;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(extra || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 const SEED_SIKLUS_20261026: SiklusMenuData & { id: string } = {
@@ -188,10 +191,7 @@ export type StoreSliceKey =
   | 'barangDatang';
 
 const listeners = new Map<StoreSliceKey, Set<() => void>>();
-const unsubscribers: Array<() => void> = [];
 let storeInitialized = false;
-let seedFlagsCache: Record<string, boolean> | null = null;
-let seedFlagsPromise: Promise<Record<string, boolean>> | null = null;
 let serverPersistTimer: ReturnType<typeof setTimeout> | null = null;
 let serverHydrationPromise: Promise<void> | null = null;
 
@@ -250,18 +250,21 @@ function getSerializableSlices(): Record<string, any> {
   };
 }
 
-function schedulePersistOperationalSnapshot(delayMs = 500): void {
+async function persistOperationalSnapshotNow(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  await fetch('/api/v1/cloud/operational-snapshot', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ slices: getSerializableSlices() })
+  });
+}
+
+function schedulePersistOperationalSnapshot(delayMs = 250): void {
   if (typeof window === 'undefined') return;
   if (serverPersistTimer) clearTimeout(serverPersistTimer);
-  serverPersistTimer = setTimeout(async () => {
+  serverPersistTimer = setTimeout(() => {
     serverPersistTimer = null;
-    try {
-      await fetch('/api/v1/cloud/operational-snapshot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slices: getSerializableSlices() })
-      });
-    } catch (_) {}
+    void persistOperationalSnapshotNow().catch(() => {});
   }, delayMs);
 }
 
@@ -271,54 +274,100 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
 
   serverHydrationPromise = (async () => {
     try {
-      const res = await fetch('/api/v1/cloud/operational-snapshot');
-      if (!res.ok) return;
-      const json = await safeParseJson<{ success?: boolean; data?: Record<string, any>; slices?: Record<string, any> }>(res);
-      const slices = json?.slices || json?.data;
-      if (!slices || typeof slices !== 'object') return;
+      const [snapRes, masterRes, siklusRes, nutritionRes, barangRes] = await Promise.allSettled([
+        fetch('/api/v1/cloud/operational-snapshot'),
+        fetch('/api/master-menu'),
+        fetch('/api/siklus-menu'),
+        fetch('/api/v1/nutrition-plans'),
+        fetch('/api/mysql/logistik')
+      ]);
 
       const updatedSlices: StoreSliceKey[] = [];
-      if (Array.isArray(slices.masterMenus) && slices.masterMenus.length > 0) {
-        state.masterMenus = slices.masterMenus;
-        updatedSlices.push('masterMenus');
-      }
-      if (slices.siklusCycles && typeof slices.siklusCycles === 'object' && Object.keys(slices.siklusCycles).length > 0) {
-        state.siklusCycles = slices.siklusCycles;
-        updatedSlices.push('siklusCycles');
-      }
-      if (slices.akuntanConfigs && typeof slices.akuntanConfigs === 'object') {
-        state.akuntanConfigs = mergeAkuntanConfigState(
-          DEFAULT_AKUNTAN_CONFIG,
-          slices.akuntanConfigs as Partial<AkuntanConfigState>
-        );
-        updatedSlices.push('akuntanConfigs');
+
+      if (snapRes.status === 'fulfilled' && snapRes.value.ok) {
+        const json = await safeParseJson<{ success?: boolean; data?: Record<string, any>; slices?: Record<string, any> }>(snapRes.value);
+        const slices = json?.slices || json?.data;
+        if (slices && typeof slices === 'object') {
+          if (Array.isArray(slices.masterMenus) && slices.masterMenus.length > 0) {
+            state.masterMenus = slices.masterMenus;
+            updatedSlices.push('masterMenus');
+          }
+          if (slices.siklusCycles && typeof slices.siklusCycles === 'object' && Object.keys(slices.siklusCycles).length > 0) {
+            state.siklusCycles = slices.siklusCycles;
+            updatedSlices.push('siklusCycles');
+          }
+          if (slices.akuntanConfigs && typeof slices.akuntanConfigs === 'object') {
+            state.akuntanConfigs = mergeAkuntanConfigState(
+              DEFAULT_AKUNTAN_CONFIG,
+              slices.akuntanConfigs as Partial<AkuntanConfigState>
+            );
+            updatedSlices.push('akuntanConfigs');
+          }
+          const arrayKeys: Array<Exclude<StoreSliceKey, 'masterMenus' | 'siklusCycles' | 'akuntanConfigs'>> = [
+            'rabBahanBaku',
+            'rabOpBarang',
+            'gajiKaryawan',
+            'picLembaga',
+            'picPosyandu',
+            'gajiStaf',
+            'opLainnya',
+            'insentifFasilitas',
+            'realisasiBb',
+            'realisasiOp',
+            'nutritionPlans',
+            'barangDatang'
+          ];
+          for (const k of arrayKeys) {
+            if (Array.isArray(slices[k]) && slices[k].length > 0) {
+              (state as any)[k] = slices[k];
+              updatedSlices.push(k);
+            }
+          }
+        }
       }
 
-      const arrayKeys: Array<Exclude<StoreSliceKey, 'masterMenus' | 'siklusCycles' | 'akuntanConfigs'>> = [
-        'rabBahanBaku',
-        'rabOpBarang',
-        'gajiKaryawan',
-        'picLembaga',
-        'picPosyandu',
-        'gajiStaf',
-        'opLainnya',
-        'insentifFasilitas',
-        'realisasiBb',
-        'realisasiOp',
-        'nutritionPlans',
-        'barangDatang'
-      ];
-      for (const k of arrayKeys) {
-        if (Array.isArray(slices[k]) && slices[k].length > 0) {
-          (state as any)[k] = slices[k];
-          updatedSlices.push(k);
+      if (masterRes.status === 'fulfilled' && masterRes.value.ok) {
+        const json = await safeParseJson<{ data?: MasterMenuRecord[] }>(masterRes.value);
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          state.masterMenus = json.data.sort((a, b) =>
+            (b.tanggalPelaksanaan || '').localeCompare(a.tanggalPelaksanaan || '')
+          );
+          updatedSlices.push('masterMenus');
+        }
+      }
+
+      if (siklusRes.status === 'fulfilled' && siklusRes.value.ok) {
+        const json = await safeParseJson<{ data?: Array<SiklusMenuData & { id?: string }> }>(siklusRes.value);
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          const map: Record<string, SiklusMenuData & { id?: string }> = { ...state.siklusCycles };
+          json.data.forEach((d) => {
+            if (d?.tanggal) map[d.tanggal] = d;
+          });
+          state.siklusCycles = map;
+          updatedSlices.push('siklusCycles');
+        }
+      }
+
+      if (nutritionRes.status === 'fulfilled' && nutritionRes.value.ok) {
+        const json = await safeParseJson<{ data?: any[] }>(nutritionRes.value);
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          state.nutritionPlans = json.data;
+          updatedSlices.push('nutritionPlans');
+        }
+      }
+
+      if (barangRes.status === 'fulfilled' && barangRes.value.ok) {
+        const json = await safeParseJson<{ data?: any[] }>(barangRes.value);
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          state.barangDatang = json.data;
+          updatedSlices.push('barangDatang');
         }
       }
 
       state.masterMenusLoaded = true;
       state.siklusCyclesLoaded = true;
       state.akuntanConfigsLoaded = true;
-      updatedSlices.forEach((k) => notifySlice(k));
+      Array.from(new Set(updatedSlices)).forEach((k) => notifySlice(k));
     } catch (_) {
     } finally {
       serverHydrationPromise = null;
@@ -343,226 +392,12 @@ export function subscribeOperationalSlice(key: StoreSliceKey, listener: () => vo
   };
 }
 
-async function getSeedFlags(): Promise<Record<string, boolean>> {
-  if (seedFlagsCache) return seedFlagsCache;
-  if (!isSupabaseConfigured) return {};
-  if (seedFlagsPromise) return seedFlagsPromise;
-
-  seedFlagsPromise = (async () => {
-    try {
-      const docData = await fetchSupabaseDoc<Record<string, boolean>>('app_meta', 'seed_flags');
-      seedFlagsCache = docData || {};
-      return seedFlagsCache;
-    } catch (err) {
-      console.warn('Gagal memeriksa status seed Supabase:', err);
-      return {};
-    } finally {
-      seedFlagsPromise = null;
-    }
-  })();
-  return seedFlagsPromise;
-}
-
-async function markSeedFlag(flagKey: string): Promise<void> {
-  seedFlagsCache = { ...(seedFlagsCache || {}), [flagKey]: true };
-  if (!isSupabaseConfigured) return;
-  try {
-    await upsertSupabaseDoc('app_meta', 'seed_flags', seedFlagsCache);
-  } catch (err) {
-    console.warn(`Gagal menandai seed flag ${flagKey}:`, err);
-  }
-}
-
-function attachCollectionListener<T extends { id: string }>(
-  collectionName: string,
-  sliceKey: StoreSliceKey,
-  assign: (items: T[]) => void,
-  options?: { seedItems?: T[]; seedFlag?: string }
-): void {
-  if (!isSupabaseConfigured) return;
-  try {
-    const unsub = subscribeSupabaseCollection<T>(
-      collectionName,
-      (list) => {
-        if (list.length > 0) {
-          assign(list);
-          notifySlice(sliceKey);
-          schedulePersistOperationalSnapshot();
-        }
-      },
-      {
-        seedIfEmpty:
-          options?.seedItems && options.seedItems.length > 0 && options.seedFlag
-            ? async () => {
-                const flags = await getSeedFlags();
-                if (!flags[options.seedFlag!]) {
-                  await batchSyncSupabaseDocs(
-                    collectionName,
-                    options.seedItems!.map((item) => {
-                      const docId = item.id || generateUniqueDocId(collectionName);
-                      return {
-                        type: 'set' as const,
-                        id: docId,
-                        data: sanitizeForFirestore({ ...item, id: docId })
-                      };
-                    })
-                  );
-                  await markSeedFlag(options.seedFlag!);
-                }
-              }
-            : undefined,
-        onError: (err) => {
-          notifyFirestoreFailure(err, OperationType.GET, collectionName, `Gagal sinkronisasi real-time ${collectionName}`);
-        }
-      }
-    );
-    unsubscribers.push(unsub);
-  } catch (err) {
-    notifyFirestoreFailure(err, OperationType.GET, collectionName, `Gagal membuka listener ${collectionName}`);
-  }
-}
-
 export function initOperationalFirestoreStore(): void {
   if (storeInitialized || typeof window === 'undefined') return;
   storeInitialized = true;
-
   void hydrateOperationalStoreFromServer();
-
-  if (!isSupabaseConfigured) {
-    state.masterMenusLoaded = true;
-    state.siklusCyclesLoaded = true;
-    state.akuntanConfigsLoaded = true;
-    return;
-  }
-
-  // 1. Master Menus
-  attachCollectionListener<MasterMenuRecord>(
-    'master_menus',
-    'masterMenus',
-    (items) => {
-      state.masterMenus = items.sort((a, b) =>
-        (b.tanggalPelaksanaan || '').localeCompare(a.tanggalPelaksanaan || '')
-      );
-      state.masterMenusLoaded = true;
-    },
-    { seedItems: initialMasterMenuRecords, seedFlag: 'masterMenusSeeded' }
-  );
-
-  // 2. Siklus Menu
-  try {
-    const unsubSiklus = subscribeSupabaseCollection<SiklusMenuData & { id?: string }>(
-      'siklus_menu',
-      (items) => {
-        const map: Record<string, SiklusMenuData & { id?: string }> = {};
-        items.forEach((d) => {
-          if (d?.tanggal) {
-            map[d.tanggal] = d;
-          }
-        });
-        if (Object.keys(map).length > 0) {
-          state.siklusCycles = map;
-        }
-        state.siklusCyclesLoaded = true;
-        notifySlice('siklusCycles');
-        schedulePersistOperationalSnapshot();
-      },
-      {
-        seedIfEmpty: async () => {
-          const flags = await getSeedFlags();
-          if (!flags.siklusMenuSeeded) {
-            await upsertSupabaseDoc('siklus_menu', SEED_SIKLUS_20261026.id, sanitizeForFirestore(SEED_SIKLUS_20261026));
-            await markSeedFlag('siklusMenuSeeded');
-          }
-        },
-        onError: (err) => {
-          notifyFirestoreFailure(err, OperationType.GET, 'siklus_menu', 'Gagal sinkronisasi real-time Siklus Menu');
-        }
-      }
-    );
-    unsubscribers.push(unsubSiklus);
-  } catch (err) {
-    notifyFirestoreFailure(err, OperationType.GET, 'siklus_menu', 'Gagal membuka listener Siklus Menu');
-  }
-
-  // 3. Akuntan Configs single doc
-  try {
-    const unsubCfg = subscribeSupabaseDoc<Partial<AkuntanConfigState>>(
-      'akuntan_configs',
-      'main',
-      (docData) => {
-        if (docData) {
-          state.akuntanConfigs = mergeAkuntanConfigState(DEFAULT_AKUNTAN_CONFIG, docData);
-        }
-        state.akuntanConfigsLoaded = true;
-        notifySlice('akuntanConfigs');
-        schedulePersistOperationalSnapshot();
-      },
-      (err) => {
-        notifyFirestoreFailure(err, OperationType.GET, 'akuntan_configs/main', 'Gagal memuat konfigurasi Akuntan dari Supabase');
-      }
-    );
-    unsubscribers.push(unsubCfg);
-  } catch (err) {
-    notifyFirestoreFailure(err, OperationType.GET, 'akuntan_configs/main', 'Gagal membuka listener konfigurasi Akuntan');
-  }
-
-  // 4. Akuntan Item Collections
-  attachCollectionListener<RabBahanBakuItem>('akuntan_rab_bahan_baku', 'rabBahanBaku', (items) => {
-    state.rabBahanBaku = items;
-  });
-  attachCollectionListener<RabOperasionalBarangItem>('akuntan_rab_op_barang', 'rabOpBarang', (items) => {
-    state.rabOpBarang = items;
-  });
-  attachCollectionListener<GajiKaryawanRecord>('akuntan_gaji_karyawan', 'gajiKaryawan', (items) => {
-    state.gajiKaryawan = items;
-  });
-  attachCollectionListener<InsentifPicRecord>('akuntan_pic_lembaga', 'picLembaga', (items) => {
-    state.picLembaga = items;
-  });
-  attachCollectionListener<InsentifPicRecord>('akuntan_pic_posyandu', 'picPosyandu', (items) => {
-    state.picPosyandu = items;
-  });
-  attachCollectionListener<GajiStafRecord>('akuntan_gaji_staf', 'gajiStaf', (items) => {
-    state.gajiStaf = items;
-  });
-  attachCollectionListener<OperasionalLainnyaItem>('akuntan_op_lainnya', 'opLainnya', (items) => {
-    state.opLainnya = items;
-  });
-  attachCollectionListener<InsentifFasilitasRecord>(
-    'akuntan_insentif_fasilitas',
-    'insentifFasilitas',
-    (items) => {
-      state.insentifFasilitas = items;
-    },
-    { seedItems: initialInsentifFasilitas, seedFlag: 'akuntanInsentifFasilitasSeeded' }
-  );
-  attachCollectionListener<RealisasiBahanBakuItem>(
-    'akuntan_realisasi_bb',
-    'realisasiBb',
-    (items) => {
-      state.realisasiBb = items;
-    },
-    { seedItems: initialRealisasiBahanBaku, seedFlag: 'akuntanRealisasiBbSeeded' }
-  );
-  attachCollectionListener<RealisasiOperasionalItem>(
-    'akuntan_realisasi_op',
-    'realisasiOp',
-    (items) => {
-      state.realisasiOp = items;
-    },
-    { seedItems: initialRealisasiOperasional, seedFlag: 'akuntanRealisasiOpSeeded' }
-  );
-
-  // 5. Nutrition Plans & Barang Datang read mirrors for Akuntan
-  attachCollectionListener<any>('nutritionPlans', 'nutritionPlans', (items) => {
-    state.nutritionPlans = items;
-  });
-  attachCollectionListener<any>('barangDatang', 'barangDatang', (items) => {
-    state.barangDatang = items;
-  });
 }
 
-// Synchronous Snapshot Getters (backed by live Supabase Realtime + server snapshot)
 export const getMasterMenusSnapshot = (): MasterMenuRecord[] => {
   if (!storeInitialized) initOperationalFirestoreStore();
   return state.masterMenus;
@@ -648,7 +483,19 @@ function removeLocalSliceItem(collectionName: string, id: string): void {
   schedulePersistOperationalSnapshot();
 }
 
-// ---------------- Master Menu Supabase CRUD ----------------
+async function persistCollectionSliceToMysql(collectionName: string): Promise<void> {
+  const sliceKey = COLLECTION_SLICE_MAP[collectionName];
+  if (!sliceKey) return;
+  const items = Array.isArray((state as any)[sliceKey]) ? (state as any)[sliceKey] : [];
+  await fetch(`/api/v1/cloud/collection/${encodeURIComponent(collectionName)}`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ data: items })
+  });
+  await persistOperationalSnapshotNow();
+}
+
+// ---------------- Master Menu MySQL CRUD ----------------
 export async function createMasterMenuDoc(input: Omit<MasterMenuRecord, 'id'>): Promise<MasterMenuRecord> {
   const prefix = `MM_${(input.tanggalPelaksanaan || '').replace(/-/g, '') || 'MENU'}`;
   const docId = generateUniqueDocId(prefix);
@@ -657,14 +504,20 @@ export async function createMasterMenuDoc(input: Omit<MasterMenuRecord, 'id'>): 
     (b.tanggalPelaksanaan || '').localeCompare(a.tanggalPelaksanaan || '')
   );
   notifySlice('masterMenus');
-  schedulePersistOperationalSnapshot();
 
-  if (!isSupabaseConfigured) return record;
   try {
-    await upsertSupabaseDoc('master_menus', docId, sanitizeForFirestore(record));
+    const res = await fetch('/api/master-menu', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(sanitizeForFirestore(record))
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    await persistOperationalSnapshotNow();
     return record;
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.CREATE, `master_menus/${docId}`, 'Gagal menyimpan Master Menu baru ke Supabase');
+    const msg = notifyFirestoreFailure(err, OperationType.CREATE, `master-menu/${docId}`, 'Gagal menyimpan Master Menu baru ke MySQL');
     throw new Error(msg);
   }
 }
@@ -674,14 +527,20 @@ export async function updateMasterMenuDoc(id: string, patch: Partial<MasterMenuR
     .map((m) => (m.id === id ? { ...m, ...patch } : m))
     .sort((a, b) => (b.tanggalPelaksanaan || '').localeCompare(a.tanggalPelaksanaan || ''));
   notifySlice('masterMenus');
-  schedulePersistOperationalSnapshot();
 
-  if (!isSupabaseConfigured) return;
   try {
     const updated = state.masterMenus.find((m) => m.id === id) || { ...patch, id };
-    await upsertSupabaseDoc('master_menus', id, sanitizeForFirestore(updated));
+    const res = await fetch(`/api/master-menu/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(sanitizeForFirestore(updated))
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    await persistOperationalSnapshotNow();
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.UPDATE, `master_menus/${id}`, 'Gagal memperbarui Master Menu di Supabase');
+    const msg = notifyFirestoreFailure(err, OperationType.UPDATE, `master-menu/${id}`, 'Gagal memperbarui Master Menu di MySQL');
     throw new Error(msg);
   }
 }
@@ -689,47 +548,67 @@ export async function updateMasterMenuDoc(id: string, patch: Partial<MasterMenuR
 export async function deleteMasterMenuDoc(id: string): Promise<void> {
   state.masterMenus = state.masterMenus.filter((m) => m.id !== id);
   notifySlice('masterMenus');
-  schedulePersistOperationalSnapshot();
 
-  if (!isSupabaseConfigured) return;
   try {
-    await deleteSupabaseDoc('master_menus', id);
+    const res = await fetch(`/api/master-menu/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    await persistOperationalSnapshotNow();
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.DELETE, `master_menus/${id}`, 'Gagal menghapus Master Menu dari Supabase');
+    const msg = notifyFirestoreFailure(err, OperationType.DELETE, `master-menu/${id}`, 'Gagal menghapus Master Menu dari MySQL');
     throw new Error(msg);
   }
 }
 
-// ---------------- Siklus Menu Supabase CRUD ----------------
+// ---------------- Siklus Menu MySQL CRUD ----------------
 export async function saveSiklusMenuCycleDoc(tanggal: string, payload: SiklusMenuData): Promise<SiklusMenuData & { id: string }> {
   const existing = state.siklusCycles[tanggal];
   const docId = existing?.id || generateUniqueDocId(`siklus_${tanggal}`);
   const fullPayload = sanitizeForFirestore({ ...payload, id: docId, tanggal });
   state.siklusCycles = { ...state.siklusCycles, [tanggal]: fullPayload };
   notifySlice('siklusCycles');
-  schedulePersistOperationalSnapshot();
 
-  if (!isSupabaseConfigured) return fullPayload;
   try {
-    await upsertSupabaseDoc('siklus_menu', docId, fullPayload);
+    const res = await fetch('/api/siklus-menu', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(fullPayload)
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    await persistOperationalSnapshotNow();
     return fullPayload;
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.WRITE, `siklus_menu/${docId}`, 'Gagal menyimpan Siklus Menu ke Supabase');
+    const msg = notifyFirestoreFailure(err, OperationType.WRITE, `siklus-menu/${docId}`, 'Gagal menyimpan Siklus Menu ke MySQL');
     throw new Error(msg);
   }
 }
 
-// ---------------- Akuntan Configs & Collections CRUD ----------------
+// ---------------- Akuntan Configs & Collections MySQL CRUD ----------------
 export async function updateAkuntanConfigDoc(patch: Partial<AkuntanConfigState>): Promise<void> {
   state.akuntanConfigs = mergeAkuntanConfigState(state.akuntanConfigs, patch);
   notifySlice('akuntanConfigs');
-  schedulePersistOperationalSnapshot();
 
-  if (!isSupabaseConfigured) return;
   try {
-    await upsertSupabaseDoc('akuntan_configs', 'main', sanitizeForFirestore({ id: 'main', ...state.akuntanConfigs }));
+    const res = await fetch('/api/portal-settings/akuntan_configs', {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        category: 'akuntan',
+        payload: sanitizeForFirestore({ id: 'main', ...state.akuntanConfigs })
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    await persistOperationalSnapshotNow();
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.UPDATE, 'akuntan_configs/main', 'Gagal menyimpan pengaturan Akuntan ke Supabase');
+    const msg = notifyFirestoreFailure(err, OperationType.UPDATE, 'portal-settings/akuntan_configs', 'Gagal menyimpan pengaturan Akuntan ke MySQL');
     throw new Error(msg);
   }
 }
@@ -742,12 +621,11 @@ export async function saveAkuntanItemDoc<T extends { id: string }>(
   const payload = sanitizeForFirestore({ ...item, id: docId });
   upsertLocalSliceItem(collectionName, payload);
 
-  if (!isSupabaseConfigured) return payload;
   try {
-    await upsertSupabaseDoc(collectionName, docId, payload);
+    await persistCollectionSliceToMysql(collectionName);
     return payload;
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.WRITE, `${collectionName}/${docId}`, `Gagal menyimpan data ${collectionName} ke Supabase`);
+    const msg = notifyFirestoreFailure(err, OperationType.WRITE, `${collectionName}/${docId}`, `Gagal menyimpan data ${collectionName} ke MySQL`);
     throw new Error(msg);
   }
 }
@@ -760,14 +638,10 @@ export async function updateAkuntanItemFields(
   const sanitizedFields = sanitizeForFirestore(fields);
   upsertLocalSliceItem(collectionName, { id, ...sanitizedFields });
 
-  if (!isSupabaseConfigured) return;
   try {
-    const sliceKey = COLLECTION_SLICE_MAP[collectionName];
-    const currentList = sliceKey && Array.isArray((state as any)[sliceKey]) ? ((state as any)[sliceKey] as any[]) : [];
-    const mergedItem = currentList.find((x) => x.id === id) || { id, ...sanitizedFields };
-    await upsertSupabaseDoc(collectionName, id, sanitizeForFirestore(mergedItem));
+    await persistCollectionSliceToMysql(collectionName);
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.UPDATE, `${collectionName}/${id}`, `Gagal memperbarui data ${collectionName} di Supabase`);
+    const msg = notifyFirestoreFailure(err, OperationType.UPDATE, `${collectionName}/${id}`, `Gagal memperbarui data ${collectionName} di MySQL`);
     throw new Error(msg);
   }
 }
@@ -775,11 +649,10 @@ export async function updateAkuntanItemFields(
 export async function deleteAkuntanItemDoc(collectionName: string, id: string): Promise<void> {
   removeLocalSliceItem(collectionName, id);
 
-  if (!isSupabaseConfigured) return;
   try {
-    await deleteSupabaseDoc(collectionName, id);
+    await persistCollectionSliceToMysql(collectionName);
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.DELETE, `${collectionName}/${id}`, `Gagal menghapus data ${collectionName} dari Supabase`);
+    const msg = notifyFirestoreFailure(err, OperationType.DELETE, `${collectionName}/${id}`, `Gagal menghapus data ${collectionName} dari MySQL`);
     throw new Error(msg);
   }
 }
@@ -802,20 +675,12 @@ export async function replaceAkuntanDocsForPredicate<T extends { id: string }>(
     const nextIdSet = new Set(normalizedNext.map((x) => x.id));
     (state as any)[sliceKey] = [...kept.filter((x) => !nextIdSet.has(x.id)), ...normalizedNext];
     notifySlice(sliceKey);
-    schedulePersistOperationalSnapshot();
   }
 
-  if (!isSupabaseConfigured) return;
   try {
-    const nextIds = new Set(normalizedNext.map((i) => i.id));
-    const toDelete = existingItemsToPrune.filter((old) => old.id && !nextIds.has(old.id));
-    const ops: Array<{ type: 'set' | 'delete'; id: string; data?: any }> = [
-      ...toDelete.map((d) => ({ type: 'delete' as const, id: d.id })),
-      ...normalizedNext.map((item) => ({ type: 'set' as const, id: item.id, data: item }))
-    ];
-    await batchSyncSupabaseDocs(collectionName, ops);
+    await persistCollectionSliceToMysql(collectionName);
   } catch (err) {
-    const msg = notifyFirestoreFailure(err, OperationType.WRITE, collectionName, `Gagal menyinkronkan data ${collectionName} ke Supabase`);
+    const msg = notifyFirestoreFailure(err, OperationType.WRITE, collectionName, `Gagal menyinkronkan data ${collectionName} ke MySQL`);
     throw new Error(msg);
   }
 }
@@ -840,12 +705,15 @@ export async function updateNutritionPlanPriceInFirestore(
         if (changed) {
           const updatedPlan = { ...plan, ingredientsData: updatedIngs };
           upsertLocalSliceItem('nutritionPlans', updatedPlan);
-          if (isSupabaseConfigured) {
-            await upsertSupabaseDoc('nutritionPlans', plan.id, sanitizeForFirestore(updatedPlan));
-          }
+          await fetch(`/api/v1/nutrition-plans/${encodeURIComponent(plan.id)}`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify(sanitizeForFirestore(updatedPlan))
+          });
         }
       }
     }
+    await persistOperationalSnapshotNow();
   } catch (err) {
     notifyFirestoreFailure(err, OperationType.UPDATE, 'nutritionPlans', 'Gagal menyinkronkan harga ke Nutrition Plan');
   }

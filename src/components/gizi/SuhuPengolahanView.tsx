@@ -28,20 +28,7 @@ import {
   ZoomIn
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { isSupabaseConfigured } from '../../lib/supabase';
-import {
-  subscribeSupabaseCollection,
-  upsertSupabaseDoc,
-  updateSupabaseDocFields,
-  deleteSupabaseDoc,
-  batchSyncSupabaseDocs
-} from '../../lib/supabaseService';
-import {
-  OperationType,
-  generateUniqueDocId,
-  notifyFirestoreFailure,
-  sanitizeForFirestore
-} from '../../lib/firestoreHelper';
+import { generateUniqueDocId } from '../../lib/firestoreHelper';
 import { safeParseJson } from '../../lib/safeJson';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
@@ -363,66 +350,44 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
     } catch (_) {}
   };
 
-  // Real-time Supabase listener with server cache fallback
+  // Load data Suhu Pengolahan dari REST API Express + MySQL
   useEffect(() => {
     let active = true;
-    const loadServerFallback = async () => {
+    const loadFromMysql = async () => {
       try {
-        const res = await fetch('/api/v1/cloud/collection/suhu_pengolahan_v2');
-        if (!res.ok || !active) return;
-        const json = await safeParseJson<{ success?: boolean; data?: DailySuhuPengolahanRecord[] }>(res);
-        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
-          setDailyRecords(json.data);
-          return;
+        const res = await fetch('/api/monitoring-suhu?jenisPengukuran=Pengolahan');
+        if (res.ok && active) {
+          const json = await safeParseJson<{ success?: boolean; data?: DailySuhuPengolahanRecord[] }>(res);
+          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+            setDailyRecords(json.data);
+            return;
+          }
         }
-      } catch (_) {}
+        const fbRes = await fetch('/api/v1/cloud/collection/suhu_pengolahan_v2');
+        if (fbRes.ok && active) {
+          const fbJson = await safeParseJson<{ success?: boolean; data?: DailySuhuPengolahanRecord[] }>(fbRes);
+          if (fbJson?.success && Array.isArray(fbJson.data) && fbJson.data.length > 0) {
+            setDailyRecords(fbJson.data);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Gagal memuat data Suhu Pengolahan dari MySQL:', err);
+      }
       if (active) {
         setDailyRecords((prev) => (prev.length > 0 ? prev : SEED_DAILY_RECORDS));
       }
     };
 
-    void loadServerFallback();
-    if (!isSupabaseConfigured) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const unsubscribe = subscribeSupabaseCollection<DailySuhuPengolahanRecord>(
-      'suhu_pengolahan_v2',
-      (list) => {
-        if (!active) return;
-        setDailyRecords(list);
-        void persistSuhuPengolahanBackup(list);
-      },
-      {
-        orderByColumn: 'tanggal',
-        ascending: false,
-        seedIfEmpty: async () => {
-          await batchSyncSupabaseDocs(
-            'suhu_pengolahan_v2',
-            SEED_DAILY_RECORDS.map((item) => ({
-              type: 'set' as const,
-              id: item.id,
-              data: sanitizeForFirestore(item)
-            }))
-          );
-        },
-        onError: (err) => {
-          const msg = notifyFirestoreFailure(
-            err,
-            OperationType.LIST,
-            'suhu_pengolahan_v2',
-            'Gagal membaca data Suhu Pengolahan dari Supabase'
-          );
-          showToast(msg, 'error');
-        }
-      }
-    );
+    void loadFromMysql();
+    const handleRefresh = () => {
+      void loadFromMysql();
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', handleRefresh);
 
     return () => {
       active = false;
-      unsubscribe();
+      window.removeEventListener('sppg-mysql-collection-refresh', handleRefresh);
     };
   }, []);
 
@@ -582,46 +547,27 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
         (b.tanggal || '').localeCompare(a.tanggal || '')
       );
 
-      // Simpan langsung ke Supabase (tetap aman jika fallback server lokal aktif)
-      if (isSupabaseConfigured) {
-        if (existing) {
-          await updateSupabaseDocFields(
-            'suhu_pengolahan_v2',
-            existing.id,
-            sanitizeForFirestore({
-              petugas: recordToSave.petugas,
-              petugasRole: recordToSave.petugasRole,
-              status: recordToSave.status,
-              catatan: recordToSave.catatan,
-              updatedAt: recordToSave.updatedAt,
-              [targetSesiKey]: updatedSesiData
-            })
-          );
-        } else {
-          await upsertSupabaseDoc('suhu_pengolahan_v2', newDocId, sanitizeForFirestore(recordToSave));
-        }
-      }
-
-      // Sync ke backend MySQL (MEDIUMTEXT)
-      try {
-        await fetch('/api/mysql/suhu-ompreng', {
-          method: 'POST',
-          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            ...recordToSave,
-            jenisPengukuran: 'Pengolahan',
-            sesi: makananPokokSesi,
-          }),
-        });
-      } catch (mysqlErr) {
-        console.warn('MySQL sync suhu pengolahan skipped/failed:', mysqlErr);
+      // Simpan langsung ke backend Express + MySQL (MEDIUMTEXT)
+      const res = await fetch('/api/monitoring-suhu', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          ...recordToSave,
+          jenisPengukuran: 'Pengolahan',
+          kategori: 'Pengolahan',
+          sesi: makananPokokSesi,
+        }),
+      });
+      const json = await safeParseJson<{ success?: boolean; message?: string }>(res);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || 'Gagal menyimpan data suhu pengolahan ke MySQL');
       }
 
       setDailyRecords(nextList);
       void persistSuhuPengolahanBackup(nextList);
 
       setSelectedDokumentasiTanggal(formTanggal);
-      showToast(`Data suhu ${makananPokokSesi} tanggal ${formatTanggalTable(formTanggal)} berhasil disimpan!`, 'success');
+      showToast(`Data suhu ${makananPokokSesi} tanggal ${formatTanggalTable(formTanggal)} berhasil disimpan ke MySQL!`, 'success');
 
       // Reset form fields to empty for next session/entry
       setMakananPokokSuhu('');
@@ -638,10 +584,9 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       setSayuranNama('');
       setFormCatatan('');
 
-      onNavigate('/gizi/suhu/makanan/pengolahan/tabel');
+      onNavigate('/monitoring-suhu/pengolahan/tabel');
     } catch (err: any) {
-      const msg = err?.message || notifyFirestoreFailure(err, OperationType.WRITE, 'suhu_pengolahan_v2', 'Gagal menyimpan data suhu pengolahan');
-      showToast(msg, 'error');
+      showToast(err?.message || 'Gagal menyimpan data suhu pengolahan ke MySQL', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -679,27 +624,25 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
     );
   }, [filteredDokumentasiRecords, selectedDokumentasiTanggal]);
 
-  // Delete record in Supabase
+  // Delete record in MySQL
   const handleDeleteDailyRecord = async (record: DailySuhuPengolahanRecord) => {
     if (!window.confirm(`Hapus data tanggal ${formatTanggalTable(record.tanggal)}?`)) return;
     const nextList = dailyRecords.filter((r) => r.id !== record.id);
 
     try {
-      if (isSupabaseConfigured) {
-        await deleteSupabaseDoc('suhu_pengolahan_v2', record.id);
+      const res = await fetch(`/api/monitoring-suhu/${encodeURIComponent(record.id)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      const json = await safeParseJson<{ success?: boolean; message?: string }>(res);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || 'Gagal menghapus data suhu pengolahan dari MySQL');
       }
-      try {
-        await fetch(`/api/mysql/suhu-ompreng/${encodeURIComponent(record.id)}`, {
-          method: 'DELETE',
-          headers: getAuthHeaders(),
-        });
-      } catch (_) {}
       setDailyRecords(nextList);
       void persistSuhuPengolahanBackup(nextList);
       showToast(`Data tanggal ${formatTanggalTable(record.tanggal)} berhasil dihapus`, 'success');
-    } catch (err) {
-      const msg = notifyFirestoreFailure(err, OperationType.DELETE, `suhu_pengolahan_v2/${record.id}`, 'Gagal menghapus data suhu pengolahan dari Supabase');
-      showToast(msg, 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menghapus data suhu pengolahan dari MySQL', 'error');
     }
   };
 
@@ -736,7 +679,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
           <div className="flex items-center gap-1.5 p-1 bg-slate-100/90 dark:bg-slate-800/90 rounded-xl">
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/form')}
+              onClick={() => onNavigate('/monitoring-suhu/pengolahan/form')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'form'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -749,7 +692,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
 
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/tabel')}
+              onClick={() => onNavigate('/monitoring-suhu/pengolahan/tabel')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'tabel'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -769,7 +712,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
 
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/dokumentasi')}
+              onClick={() => onNavigate('/monitoring-suhu/pengolahan/dokumentasi')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'dokumentasi'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -782,7 +725,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
 
             <button
               type="button"
-              onClick={() => onNavigate('/gizi/suhu/makanan/cetak-laporan')}
+              onClick={() => onNavigate('/monitoring-suhu/cetak-laporan')}
               className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer text-slate-700 dark:text-slate-200 hover:text-emerald-700 hover:bg-white/70 dark:hover:bg-slate-700/60"
             >
               <Printer className="w-4 h-4 text-emerald-600" />
@@ -1466,7 +1409,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/form')}
+                  onClick={() => onNavigate('/monitoring-suhu/pengolahan/form')}
                   className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1697,7 +1640,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                               type="button"
                               onClick={() => {
                                 setSelectedDokumentasiTanggal(r.tanggal);
-                                onNavigate('/gizi/suhu/makanan/pengolahan/dokumentasi');
+                                onNavigate('/monitoring-suhu/pengolahan/dokumentasi');
                               }}
                               className="p-1 text-blue-600 hover:bg-blue-50 rounded"
                               title="Lihat Dokumentasi Foto Tanggal Ini"
@@ -1709,7 +1652,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                               onClick={() => {
                                 setFormTanggal(r.tanggal);
                                 handleSelectFormSesi('sesi1');
-                                onNavigate('/gizi/suhu/makanan/pengolahan/form');
+                                onNavigate('/monitoring-suhu/pengolahan/form');
                               }}
                               className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
                               title="Edit Data Form"
@@ -1754,7 +1697,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onNavigate('/gizi/suhu/makanan/pengolahan/form')}
+                  onClick={() => onNavigate('/monitoring-suhu/pengolahan/form')}
                   className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />

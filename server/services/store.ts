@@ -3,6 +3,7 @@
  * Provides mock relational datasets for Core DB, Shared DB, and Module DBs.
  */
 
+import crypto from 'node:crypto';
 import { 
   User, 
   RolePermission, 
@@ -74,7 +75,11 @@ import {
 import { getDefaultJamKerjaByJabatan, isLegacyDefaultJamKerja } from '../../src/utils/jamKerjaHelper';
 import { resolveJabatanAndDivisiFromMaster } from '../../src/utils/masterDivisiJabatanHelper';
 
-export const JWT_SECRET = process.env.JWT_SECRET || 'portal-administrasi-terpadu-super-secret-jwt-key-2026';
+const runtimeJwtSecret = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+if (!process.env.JWT_SECRET) {
+  process.env.JWT_SECRET = runtimeJwtSecret;
+}
+export const JWT_SECRET = runtimeJwtSecret;
 
 // --- INITIAL DATA STORE ---
 export const initialUsers: User[] = [

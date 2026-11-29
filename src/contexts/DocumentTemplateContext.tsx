@@ -7,9 +7,7 @@ import {
 } from '../types/documentTemplate';
 import { useAuth } from '../context/AuthContext';
 import { safeParseJson } from '../lib/safeJson';
-import { isSupabaseConfigured } from '../lib/supabase';
-import { subscribeSupabaseDoc, upsertSupabaseDoc } from '../lib/supabaseService';
-import { OperationType, notifyFirestoreFailure, sanitizeForFirestore } from '../lib/firestoreHelper';
+import { OperationType, notifyFirestoreFailure } from '../lib/firestoreHelper';
 
 interface DocumentTemplateContextType {
   config: MasterDocumentTemplateConfig;
@@ -77,14 +75,14 @@ function mergeWithDefaultTemplate(
 }
 
 export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [config, setConfig] = useState<MasterDocumentTemplateConfig>(DEFAULT_MASTER_TEMPLATE_CONFIG);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const configRef = useRef(config);
   configRef.current = config;
 
-  // Fetch initial config from REST API + subscribe real-time from Supabase
+  // Fetch initial config from MySQL-backed REST API
   const refreshConfig = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/document-template');
@@ -102,28 +100,7 @@ export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> =
   }, []);
 
   useEffect(() => {
-    refreshConfig();
-    if (!isSupabaseConfigured) {
-      return;
-    }
-    const unsub = subscribeSupabaseDoc<MasterDocumentTemplateConfig>(
-      'documentTemplate',
-      'main',
-      (remoteData) => {
-        if (remoteData) {
-          setConfig(mergeWithDefaultTemplate(remoteData));
-          setLoading(false);
-        }
-      },
-      (err) => {
-        notifyFirestoreFailure(err, OperationType.GET, 'documentTemplate/main', 'Gagal menyinkronkan template dokumen dari Supabase');
-      }
-    );
-    return () => {
-      try {
-        unsub();
-      } catch (_) {}
-    };
+    void refreshConfig();
   }, [refreshConfig]);
 
   const updateConfig = useCallback((partial: Partial<MasterDocumentTemplateConfig>) => {
@@ -195,21 +172,18 @@ export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> =
     }));
   }, []);
 
-  // Save directly to Supabase and sync server REST API
+  // Save directly to server REST API (persisted to MySQL Hostinger)
   const saveConfig = useCallback(async (customConfig?: MasterDocumentTemplateConfig): Promise<{ success: boolean; message: string }> => {
     setIsSaving(true);
     const targetConfig = mergeWithDefaultTemplate(customConfig || configRef.current);
     try {
       setConfig(targetConfig);
-      if (isSupabaseConfigured) {
-        await upsertSupabaseDoc('documentTemplate', 'main', sanitizeForFirestore({ id: 'main', ...targetConfig }));
-      }
-
       const res = await fetch('/api/v1/document-template', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-name': user?.nama || 'Admin Penuh'
+          'x-user-name': user?.nama || 'Admin Penuh',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify(targetConfig)
       });
@@ -217,14 +191,14 @@ export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> =
       if (res.ok && data?.success && data?.data) {
         setConfig(mergeWithDefaultTemplate(data.data));
       }
-      return { success: true, message: data?.message || 'Konfigurasi template berhasil disimpan' };
+      return { success: true, message: data?.message || 'Konfigurasi template berhasil disimpan ke MySQL' };
     } catch (err: any) {
-      const msg = notifyFirestoreFailure(err, OperationType.WRITE, 'documentTemplate/main', 'Gagal menyimpan template dokumen ke Supabase');
+      const msg = notifyFirestoreFailure(err, OperationType.WRITE, 'document-template', 'Gagal menyimpan template dokumen ke MySQL');
       return { success: false, message: msg };
     } finally {
       setIsSaving(false);
     }
-  }, [user?.nama]);
+  }, [user?.nama, token]);
 
   // Reset to Factory Default
   const resetToDefault = useCallback(async (): Promise<{ success: boolean; message: string }> => {
@@ -232,15 +206,13 @@ export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> =
     try {
       const defaultPayload = JSON.parse(JSON.stringify(DEFAULT_MASTER_TEMPLATE_CONFIG));
       setConfig(defaultPayload);
-      if (isSupabaseConfigured) {
-        await upsertSupabaseDoc('documentTemplate', 'main', sanitizeForFirestore({ id: 'main', ...defaultPayload }));
-      }
 
       const res = await fetch('/api/v1/document-template/reset', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-name': user?.nama || 'Admin Penuh'
+          'x-user-name': user?.nama || 'Admin Penuh',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         }
       });
       const data = await res.json().catch(() => null);
@@ -249,12 +221,12 @@ export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> =
       }
       return { success: true, message: data?.message || 'Template berhasil di-reset ke standar default.' };
     } catch (err: any) {
-      const msg = notifyFirestoreFailure(err, OperationType.WRITE, 'documentTemplate/main', 'Gagal reset template dokumen di Supabase');
+      const msg = notifyFirestoreFailure(err, OperationType.WRITE, 'document-template/reset', 'Gagal reset template dokumen di MySQL');
       return { success: false, message: msg };
     } finally {
       setIsSaving(false);
     }
-  }, [user?.nama]);
+  }, [user?.nama, token]);
 
   const generateDocNumber = useCallback(async (docCode: string): Promise<string> => {
     try {
@@ -290,8 +262,7 @@ export const DocumentTemplateProvider: React.FC<{ children: React.ReactNode }> =
     const yearStr = numbering.yearFormat === 'YY' ? String(now.getFullYear()).slice(2) : String(now.getFullYear());
     const sep = numbering.separator || '/';
 
-    const num = `${counterStr}${sep}${numbering.prefix}${sep}${docCode}${sep}${monthStr}${sep}${yearStr}`;
-    return num;
+    return `${counterStr}${sep}${numbering.prefix}${sep}${docCode}${sep}${monthStr}${sep}${yearStr}`;
   }, []);
 
   const getDocTypeConfig = useCallback((docTypeId: string): DocumentTypeTemplate | undefined => {

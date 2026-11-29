@@ -1,113 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { dbStore, initialMenus } from './store';
 import type { MasterBarang } from '../../src/types';
 import {
-  getServerSupabaseClient,
-  getServerSupabaseMetadata,
-  isServerSupabaseConfigured
-} from './supabase';
-import {
-  batchSyncSupabaseDocs,
-  fetchSupabaseCollection,
-  fetchSupabaseDoc,
-  upsertSupabaseDoc
-} from './supabaseData';
+  getMysqlPool,
+  isMysqlConfigured,
+  mysqlPortalSettings,
+  pingMysql,
+} from '../db';
 
-let isConnected = isServerSupabaseConfigured;
+let isConnected = false;
 let lastFullSyncAt = 0;
 const SYNC_COOLDOWN_MS = 10 * 60 * 1000;
-let remoteSupabaseReachable: boolean | null = null;
-let lastReachabilityCheckAt = 0;
-const UNREACHABLE_COOLDOWN_MS = 5 * 60 * 1000;
-let offlineNoticeLogged = false;
-
-function isSupabaseNetworkError(err: any): boolean {
-  const msg = String(err?.message || err || '').toLowerCase();
-  const details = String(err?.details || '').toLowerCase();
-  const causeCode = String(err?.cause?.code || err?.code || '').toUpperCase();
-  return (
-    msg.includes('fetch failed') ||
-    msg.includes('network') ||
-    msg.includes('enotfound') ||
-    msg.includes('econnrefused') ||
-    msg.includes('etimedout') ||
-    msg.includes('eai_again') ||
-    msg.includes('abort') ||
-    details.includes('fetch failed') ||
-    details.includes('enotfound') ||
-    [
-      'ENOTFOUND',
-      'ECONNREFUSED',
-      'ETIMEDOUT',
-      'ENETUNREACH',
-      'EHOSTUNREACH',
-      'EAI_AGAIN',
-      'UND_ERR_CONNECT_TIMEOUT'
-    ].includes(causeCode)
-  );
-}
-
-function markSupabaseUnreachable(): void {
-  remoteSupabaseReachable = false;
-  lastReachabilityCheckAt = Date.now();
-  isConnected = false;
-  if (!offlineNoticeLogged) {
-    offlineNoticeLogged = true;
-    console.log('ℹ️ Supabase remote host unreachable — running seamlessly on persistent local snapshot cache.');
-  }
-}
-
-async function probeSupabaseReachability(client: SupabaseClient, forceProbe = false): Promise<boolean> {
-  const now = Date.now();
-  if (!forceProbe && remoteSupabaseReachable === false && now - lastReachabilityCheckAt < UNREACHABLE_COOLDOWN_MS) {
-    return false;
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    try {
-      const { error } = await client
-        .from('app_state_sync')
-        .select('id')
-        .limit(1)
-        .abortSignal(controller.signal);
-
-      if (error && isSupabaseNetworkError(error)) {
-        markSupabaseUnreachable();
-        return false;
-      }
-      remoteSupabaseReachable = true;
-      lastReachabilityCheckAt = now;
-      offlineNoticeLogged = false;
-      isConnected = true;
-      return true;
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch (err: any) {
-    if (isSupabaseNetworkError(err)) {
-      markSupabaseUnreachable();
-      return false;
-    }
-    remoteSupabaseReachable = true;
-    lastReachabilityCheckAt = now;
-    isConnected = true;
-    return true;
-  }
-}
 
 const operationalSnapshot: Record<string, any> = {};
 
 const SNAPSHOT_DIR = path.resolve(process.cwd(), '.cloud-sync-cache');
 const SNAPSHOT_FILE = path.join(SNAPSHOT_DIR, 'db-snapshot.json');
 let snapshotSaveTimer: NodeJS.Timeout | null = null;
-
-function sanitizeDocId(rawKey: string): string {
-  return encodeURIComponent(rawKey).replace(/%/g, '_').slice(0, 200);
-}
 
 export function hydrateFromLocalSnapshot(): boolean {
   try {
@@ -134,11 +44,11 @@ export function hydrateFromLocalSnapshot(): boolean {
       lastFullSyncAt = parsed.lastFullSyncAt;
     }
     console.log(
-      `💾 Hydrated local persistent cloud cache (${Object.keys(dbStore.appStateSync).length} app-state keys, ${Object.keys(operationalSnapshot).length} operational slices).`
+      `[MySQL Sync] Hydrated local fallback cache (${Object.keys(dbStore.appStateSync).length} state keys, ${Object.keys(operationalSnapshot).length} operational slices).`
     );
     return true;
   } catch (err: any) {
-    console.warn('⚠️ Failed to hydrate local snapshot cache:', err?.message || err);
+    console.warn('[MySQL Sync] Failed hydrating fallback cache:', err?.message || err);
     return false;
   }
 }
@@ -157,13 +67,13 @@ export function saveSnapshotToDiskNow(): void {
       lastFullSyncAt,
       collections,
       appStateSync: dbStore.appStateSync,
-      operationalSnapshot
+      operationalSnapshot,
     };
     const tmpFile = `${SNAPSHOT_FILE}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf8');
     fs.renameSync(tmpFile, SNAPSHOT_FILE);
   } catch (err: any) {
-    console.warn('⚠️ Failed saving local snapshot cache:', err?.message || err);
+    console.warn('[MySQL Sync] Failed saving local snapshot cache:', err?.message || err);
   }
 }
 
@@ -188,30 +98,27 @@ export async function saveAppStateEntries(
 
   for (const [key, val] of Object.entries(entries)) {
     if (!key || !key.startsWith('sppg_') || key.startsWith('sppg_fs_cache_')) continue;
-    const docId = sanitizeDocId(key);
     if (val === null || val === undefined) {
       if (dbStore.appStateSync[key] !== undefined) {
         delete dbStore.appStateSync[key];
         updatedCount++;
-        await syncDeleteDoc('app_state_sync', docId);
       }
     } else {
       const strVal = typeof val === 'string' ? val : JSON.stringify(val);
       if (dbStore.appStateSync[key] !== strVal) {
         dbStore.appStateSync[key] = strVal;
         updatedCount++;
-        await syncSaveDoc(
-          'app_state_sync',
-          docId,
-          { id: docId, key, value: strVal },
-          userMeta
-        );
       }
     }
   }
 
   if (updatedCount > 0) {
     scheduleSnapshotSave(150);
+    if (isMysqlConfigured()) {
+      await mysqlPortalSettings
+        .upsert('app_state_sync', dbStore.appStateSync, 'app_state', userMeta?.name || 'Web Client')
+        .catch(() => {});
+    }
   }
   return updatedCount;
 }
@@ -228,6 +135,11 @@ export function saveOperationalSnapshotSlices(slices: Record<string, any>): void
     }
   }
   scheduleSnapshotSave(150);
+  if (isMysqlConfigured()) {
+    mysqlPortalSettings
+      .upsert('operational_snapshot', operationalSnapshot, 'operational', 'Web Client')
+      .catch(() => {});
+  }
 }
 
 export function getCollectionSnapshot(collectionName: string): any[] | null {
@@ -250,43 +162,43 @@ export function saveCollectionSnapshot(collectionName: string, data: any[]): voi
     operationalSnapshot[collectionName] = data;
   }
   scheduleSnapshotSave(200);
+  if (isMysqlConfigured()) {
+    const storageKey = `collection:${entry ? entry.coll : collectionName}`;
+    mysqlPortalSettings.upsert(storageKey, data, 'collection', 'Web Client').catch(() => {});
+  }
 }
 
-export function getFirestoreDb(): SupabaseClient | null {
-  const client = getServerSupabaseClient();
-  isConnected = Boolean(client);
-  return client;
+export function getFirestoreDb() {
+  return getMysqlPool();
 }
 
 export function getCloudInfo() {
-  const client = getFirestoreDb();
-  const meta = getServerSupabaseMetadata();
-  const activelyReachable = Boolean(client) && remoteSupabaseReachable !== false;
+  const configured = isMysqlConfigured();
+  const host = (process.env.SQL_HOST || '127.0.0.1').trim() || '127.0.0.1';
+  const database = (process.env.SQL_DB_NAME || '').trim() || 'u570823791_sppg';
+  const activelyConnected = configured && isConnected;
   return {
-    provider: 'supabase',
-    isConnected: activelyReachable,
-    status: activelyReachable ? 'online' : 'local-cache',
+    provider: 'mysql',
+    isConnected: activelyConnected,
+    status: activelyConnected ? 'online' : configured ? 'connecting' : 'local-cache',
     quotaExceeded: false,
     lastQuotaErrorAt: null,
     lastFullSyncAt: lastFullSyncAt ? new Date(lastFullSyncAt).toISOString() : null,
     appStateKeysCount: Object.keys(dbStore.appStateSync || {}).length,
-    projectId: meta.projectRef,
-    databaseId: 'supabase-postgres-public',
-    authDomain: meta.projectHost,
-    appId: meta.projectRef,
+    projectId: host,
+    databaseId: database,
+    authDomain: host,
+    appId: database,
     apiKey: '',
-    supabaseConfigured: Boolean(client),
-    supabaseUrlConfigured: meta.urlConfigured,
-    supabaseKeyConfigured: meta.keyConfigured,
-    serviceRoleConfigured: meta.serviceRoleConfigured,
+    mysqlConfigured: configured,
     jwtSecretConfigured: Boolean(process.env.JWT_SECRET),
     githubOAuthConfigured: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
     syncedCollectionsCount: SYNCED_COLLECTIONS.length,
     collections: SYNCED_COLLECTIONS.map((s) => s.coll),
-    mode: activelyReachable
-      ? 'Supabase PostgreSQL + Realtime + Server Persistent Snapshot Cache'
-      : 'Server Persistent Snapshot Cache (Mode Lokal / Offline Cache)',
-    writeQueue: getQueueStatus()
+    mode: activelyConnected
+      ? `MySQL Hostinger (${database})`
+      : 'MySQL Server (Menunggu Konfigurasi Hostinger .env)',
+    writeQueue: getQueueStatus(),
   };
 }
 
@@ -298,66 +210,40 @@ export async function testFirestoreConnection(): Promise<{
   databaseId?: string;
   probeTimestamp?: string;
 }> {
-  const start = Date.now();
-  const client = getFirestoreDb();
-  const meta = getServerSupabaseMetadata();
-  if (!client) {
+  const probe = await pingMysql();
+  isConnected = probe.connected;
+
+  if (!probe.configured) {
     return {
       success: false,
-      latencyMs: Date.now() - start,
-      message: 'Variabel VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi. Aplikasi berjalan dengan cache server lokal.',
-      projectId: meta.projectRef,
-      databaseId: 'local-cache'
+      latencyMs: probe.latencyMs,
+      message: 'Variabel SQL_USER dan SQL_DB_NAME belum diisi pada environment server.',
+      projectId: probe.host,
+      databaseId: probe.database || 'local-cache',
     };
   }
 
-  try {
-    const nowIso = new Date().toISOString();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    let readErr: any = null;
-    try {
-      const res = await client
-        .from('app_state_sync')
-        .select('id')
-        .limit(1)
-        .abortSignal(controller.signal);
-      readErr = res.error;
-    } finally {
-      clearTimeout(timer);
-    }
-
-    if (readErr) {
-      throw readErr;
-    }
-
-    remoteSupabaseReachable = true;
-    lastReachabilityCheckAt = Date.now();
-    offlineNoticeLogged = false;
-    isConnected = true;
-
-    const latency = Date.now() - start;
-    return {
-      success: true,
-      latencyMs: latency,
-      message: 'Koneksi ke database Supabase PostgreSQL berhasil 100%!',
-      projectId: meta.projectRef,
-      databaseId: 'supabase-postgres-public',
-      probeTimestamp: nowIso
-    };
-  } catch (err: any) {
-    if (isSupabaseNetworkError(err)) {
-      markSupabaseUnreachable();
-    }
+  if (!probe.connected) {
     return {
       success: false,
-      latencyMs: Date.now() - start,
-      message: err?.message || 'Gagal menghubungkan ke Supabase PostgreSQL'
+      latencyMs: probe.latencyMs,
+      message: probe.error || 'Gagal terhubung ke server MySQL Hostinger',
+      projectId: probe.host,
+      databaseId: probe.database,
     };
   }
+
+  return {
+    success: true,
+    latencyMs: probe.latencyMs,
+    message: `Terhubung ke MySQL Hostinger (${probe.database})!`,
+    projectId: probe.host,
+    databaseId: probe.database,
+    probeTimestamp: new Date().toISOString(),
+  };
 }
 
-// High-Performance Asynchronous Write-Behind Queue
+// Asynchronous Write-Behind Queue -> MySQL portal_settings
 interface PendingWriteItem {
   type: 'set' | 'delete';
   collectionName: string;
@@ -380,7 +266,7 @@ export function getQueueStatus() {
     totalQueued: totalWritesQueued,
     totalCommitted: totalWritesCommitted,
     errors: writeErrors,
-    isFlushing
+    isFlushing,
   };
 }
 
@@ -392,79 +278,80 @@ function scheduleFlush(delayMs = 25) {
   }, delayMs);
 }
 
-// Background Batch Committer to Supabase
 export async function flushWriteQueue(): Promise<void> {
   if (isFlushing || pendingWriteQueue.size === 0) return;
-
-  const client = getFirestoreDb();
-  if (!client || (remoteSupabaseReachable === false && Date.now() - lastReachabilityCheckAt < UNREACHABLE_COOLDOWN_MS)) {
-    pendingWriteQueue.clear();
-    scheduleSnapshotSave(150);
-    return;
-  }
 
   isFlushing = true;
   try {
     const entries = Array.from(pendingWriteQueue.entries());
-    const grouped = new Map<string, Array<{ key: string; op: { type: 'set' | 'delete'; id: string; data?: any } }>>();
-    const now = new Date().toISOString();
+    const touchedCollections = new Set<string>();
 
     for (const [key, item] of entries) {
-      let preparedData = item.data;
-      if (item.type === 'set') {
-        const cleanData = JSON.parse(JSON.stringify(item.data || {}));
-        cleanData.updatedAt = now;
-        if (item.userMeta?.name) {
-          cleanData.updatedBy = item.userMeta.name;
-        }
-        if (!cleanData.createdAt) {
-          cleanData.createdAt = now;
-          cleanData.createdBy = item.userMeta?.name || 'System';
-        }
-        preparedData = cleanData;
-      }
+      const collEntry = SYNCED_COLLECTIONS.find(
+        (c) => c.coll === item.collectionName || c.key === item.collectionName
+      );
+      const targetKey = collEntry ? collEntry.coll : item.collectionName;
 
-      const list = grouped.get(item.collectionName) || [];
-      list.push({
-        key,
-        op: {
-          type: item.type,
-          id: item.docId,
-          data: preparedData
+      if (collEntry?.isSingleDoc) {
+        if (item.type === 'set') {
+          (dbStore as any)[collEntry.key] = item.data;
         }
-      });
-      grouped.set(item.collectionName, list);
-    }
-
-    for (const [collectionName, groupItems] of grouped.entries()) {
-      if (remoteSupabaseReachable === false) {
-        for (const g of groupItems) {
-          pendingWriteQueue.delete(g.key);
-        }
-        continue;
-      }
-      try {
-        await batchSyncSupabaseDocs(
-          collectionName,
-          groupItems.map((g) => g.op),
-          client
-        );
-        for (const g of groupItems) {
-          pendingWriteQueue.delete(g.key);
-        }
-        totalWritesCommitted += groupItems.length;
-      } catch (err: any) {
-        if (isSupabaseNetworkError(err)) {
-          markSupabaseUnreachable();
+      } else if (collEntry) {
+        const arr: any[] = Array.isArray((dbStore as any)[collEntry.key])
+          ? (dbStore as any)[collEntry.key]
+          : [];
+        if (item.type === 'delete') {
+          (dbStore as any)[collEntry.key] = arr.filter((d: any) => d?.id !== item.docId);
         } else {
-          writeErrors++;
-          console.warn(`⚠️ Supabase batch sync notice (${collectionName}):`, err?.message || err);
+          const idx = arr.findIndex((d: any) => d?.id === item.docId);
+          const nextDoc = { ...(item.data || {}), id: item.docId };
+          if (idx >= 0) {
+            arr[idx] = nextDoc;
+          } else {
+            arr.unshift(nextDoc);
+          }
+          (dbStore as any)[collEntry.key] = arr;
         }
-        for (const g of groupItems) {
-          pendingWriteQueue.delete(g.key);
+      } else {
+        const arr: any[] = Array.isArray(operationalSnapshot[targetKey])
+          ? operationalSnapshot[targetKey]
+          : [];
+        if (item.type === 'delete') {
+          operationalSnapshot[targetKey] = arr.filter((d: any) => d?.id !== item.docId);
+        } else {
+          const idx = arr.findIndex((d: any) => d?.id === item.docId);
+          const nextDoc = { ...(item.data || {}), id: item.docId };
+          if (idx >= 0) {
+            arr[idx] = nextDoc;
+          } else {
+            arr.unshift(nextDoc);
+          }
+          operationalSnapshot[targetKey] = arr;
         }
       }
+
+      touchedCollections.add(targetKey);
+      pendingWriteQueue.delete(key);
     }
+
+    if (isMysqlConfigured() && touchedCollections.size > 0) {
+      for (const coll of touchedCollections) {
+        try {
+          const entry = SYNCED_COLLECTIONS.find((c) => c.coll === coll || c.key === coll);
+          const payload = entry
+            ? (dbStore as any)[entry.key]
+            : operationalSnapshot[coll] || [];
+          await mysqlPortalSettings.upsert(`collection:${coll}`, payload, 'collection', 'Portal SPPG');
+          totalWritesCommitted++;
+        } catch (err: any) {
+          writeErrors++;
+          console.warn(`[MySQL Sync] Error persisting collection ${coll}:`, err?.message || err);
+        }
+      }
+      isConnected = true;
+    }
+
+    scheduleSnapshotSave(100);
   } finally {
     isFlushing = false;
     if (pendingWriteQueue.size > 0) {
@@ -488,19 +375,10 @@ export async function syncSaveDoc(
     docId,
     data,
     userMeta,
-    queuedAt: Date.now()
+    queuedAt: Date.now(),
   });
   scheduleSnapshotSave();
-
-  if (pendingWriteQueue.size >= 50) {
-    setImmediate(() => {
-      flushWriteQueue().catch((err) => {
-        console.error('⚠️ Error flushing Supabase write queue:', err);
-      });
-    });
-  } else {
-    scheduleFlush(25);
-  }
+  scheduleFlush(25);
 }
 
 export async function syncSaveBatch(
@@ -521,20 +399,11 @@ export async function syncSaveBatch(
       docId,
       data: rawData,
       userMeta,
-      queuedAt: Date.now()
+      queuedAt: Date.now(),
     });
   }
   scheduleSnapshotSave();
-
-  if (pendingWriteQueue.size >= 50) {
-    setImmediate(() => {
-      flushWriteQueue().catch((err) => {
-        console.error('⚠️ Error flushing Supabase batch queue:', err);
-      });
-    });
-  } else {
-    scheduleFlush(25);
-  }
+  scheduleFlush(25);
 }
 
 export async function syncDeleteDoc(collectionName: string, docId: string): Promise<void> {
@@ -545,7 +414,7 @@ export async function syncDeleteDoc(collectionName: string, docId: string): Prom
     type: 'delete',
     collectionName,
     docId,
-    queuedAt: Date.now()
+    queuedAt: Date.now(),
   });
   scheduleSnapshotSave();
   scheduleFlush(25);
@@ -597,7 +466,7 @@ export function generateUniqueId(prefix: string): string {
 }
 
 /**
- * ATOMIC STOCK MOVEMENT HANDLER (Supabase PostgreSQL + Local Store Fallback):
+ * ATOMIC STOCK MOVEMENT HANDLER (MySQL Server + Local Store Fallback):
  * Enforces: STOK AKHIR = STOK AWAL + BARANG MASUK - BARANG KELUAR ± PENYESUAIAN
  */
 export async function runStockTransaction(params: {
@@ -612,7 +481,6 @@ export async function runStockTransaction(params: {
   hargaSatuan?: number;
   customMovementId?: string;
 }) {
-  const client = getFirestoreDb();
   const {
     barangId,
     jenis,
@@ -623,7 +491,7 @@ export async function runStockTransaction(params: {
     sumberSupplier = '',
     penerimaTujuan = '',
     hargaSatuan,
-    customMovementId
+    customMovementId,
   } = params;
 
   const now = new Date();
@@ -631,23 +499,7 @@ export async function runStockTransaction(params: {
   const tanggal = `${nowIso.split('T')[0]} ${now.toTimeString().slice(0, 5)}`;
   const movementId = customMovementId || generateUniqueId('MOV');
 
-  // Read from Supabase if available and reachable, otherwise from local dbStore
-  let itemData: MasterBarang | null = dbStore.barang.find((b) => b.id === barangId) || null;
-  if (client && remoteSupabaseReachable !== false) {
-    try {
-      const remoteItem = await fetchSupabaseDoc<MasterBarang>('barang', barangId, client);
-      if (remoteItem) {
-        itemData = remoteItem;
-      }
-    } catch (err: any) {
-      if (isSupabaseNetworkError(err)) {
-        markSupabaseUnreachable();
-      } else {
-        console.warn(`Supabase stock lookup notice for ${barangId}:`, err?.message || err);
-      }
-    }
-  }
-
+  const itemData: MasterBarang | null = dbStore.barang.find((b) => b.id === barangId) || null;
   if (!itemData) {
     throw new Error(`Barang dengan ID "${barangId}" tidak ditemukan.`);
   }
@@ -675,7 +527,7 @@ export async function runStockTransaction(params: {
   const updatedBarang: MasterBarang = {
     ...itemData,
     stokSekarang: newStock,
-    updatedAt: nowIso
+    updatedAt: nowIso,
   };
 
   const movement = {
@@ -700,10 +552,9 @@ export async function runStockTransaction(params: {
     createdAt: nowIso,
     createdBy: petugas,
     updatedAt: nowIso,
-    updatedBy: petugas
+    updatedBy: petugas,
   };
 
-  // Update in-memory store
   const localIdx = dbStore.barang.findIndex((b) => b.id === barangId);
   if (localIdx >= 0) {
     dbStore.barang[localIdx] = updatedBarang;
@@ -711,26 +562,13 @@ export async function runStockTransaction(params: {
     dbStore.barang.unshift(updatedBarang);
   }
   dbStore.stockMovements.unshift(movement as any);
-  scheduleSnapshotSave(150);
 
-  // Persist to Supabase directly when configured and reachable
-  if (client && remoteSupabaseReachable !== false) {
-    try {
-      await upsertSupabaseDoc('barang', barangId, { ...updatedBarang, updatedBy: petugas }, client);
-      await upsertSupabaseDoc('stock_movements', movementId, movement, client);
-    } catch (err: any) {
-      if (isSupabaseNetworkError(err)) {
-        markSupabaseUnreachable();
-      } else {
-        console.warn(`Supabase stock transaction sync notice for ${barangId}:`, err?.message || err);
-      }
-    }
-  }
+  await syncSaveDocNow('barang', barangId, updatedBarang, { name: petugas });
+  await syncSaveDocNow('stockMovements', movementId, movement, { name: petugas });
 
   return { updatedBarang, movement };
 }
 
-// All operational collections mapped to Supabase PostgreSQL
 export const SYNCED_COLLECTIONS = [
   { key: 'users', coll: 'users' },
   { key: 'roles', coll: 'roles' },
@@ -778,7 +616,7 @@ export const SYNCED_COLLECTIONS = [
   { key: 'suhuMasukOmpreng', coll: 'suhu_masuk_ompreng_v2' },
   { key: 'organoleptikRecords', coll: 'organoleptik_v1' },
   { key: 'settings', coll: 'settings', isSingleDoc: true },
-  { key: 'documentTemplate', coll: 'documentTemplate', isSingleDoc: true }
+  { key: 'documentTemplate', coll: 'documentTemplate', isSingleDoc: true },
 ];
 
 let isSyncing = false;
@@ -789,136 +627,54 @@ export async function initFirestoreSync(force = false) {
   const hadLocalSnapshot = hydrateFromLocalSnapshot();
 
   if (!force && hadLocalSnapshot && lastFullSyncAt > 0 && Date.now() - lastFullSyncAt < SYNC_COOLDOWN_MS) {
-    console.log('⚡ Using warm persistent cloud snapshot.');
     return;
   }
 
-  const client = getFirestoreDb();
-  if (!client) {
-    console.log('ℹ️ Supabase credentials not set yet — running seamlessly on persistent local snapshot cache.');
+  if (!isMysqlConfigured()) {
     dbStore.sanitizeCategories();
     saveSnapshotToDiskNow();
     return;
   }
 
   isSyncing = true;
-  console.log('🔄 Initializing Supabase PostgreSQL Synchronization...');
-
   try {
-    const reachable = await probeSupabaseReachability(client, force);
-    if (!reachable) {
-      for (const defMenu of initialMenus) {
-        if (!dbStore.menus.some((m) => m.id === defMenu.id || m.path === defMenu.path)) {
-          dbStore.menus.push({ ...defMenu });
-        }
-      }
+    const probe = await pingMysql();
+    isConnected = probe.connected;
+    if (!probe.connected) {
       dbStore.sanitizeCategories();
       saveSnapshotToDiskNow();
       return;
     }
 
-    let abortedDueToNetwork = false;
+    const storedSettings = await mysqlPortalSettings.list();
+    if (Array.isArray(storedSettings)) {
+      const byKey = new Map(storedSettings.map((s) => [s.key, s.payload]));
 
-    const syncSingleItem = async (item: { key: string; coll: string; isSingleDoc?: boolean }) => {
-      if (abortedDueToNetwork) return;
-      try {
-        if (item.isSingleDoc) {
-          const existingDoc = await fetchSupabaseDoc(item.coll, 'main', client);
-          if (!existingDoc) {
-            const initialSettings = (dbStore as any)[item.key];
-            if (initialSettings) {
-              await upsertSupabaseDoc(item.coll, 'main', JSON.parse(JSON.stringify(initialSettings)), client).catch(
-                (err) => {
-                  if (isSupabaseNetworkError(err)) {
-                    abortedDueToNetwork = true;
-                    markSupabaseUnreachable();
-                  } else {
-                    console.warn(`⚠️ Error seeding single doc ${item.coll}/main:`, err?.message || err);
-                  }
-                }
-              );
-            }
-          } else {
-            (dbStore as any)[item.key] = existingDoc;
-          }
-          return;
-        }
-
-        const remoteDocs = await fetchSupabaseCollection(item.coll, { client });
-        const initialItems = (dbStore as any)[item.key];
-
-        if (!remoteDocs || remoteDocs.length === 0) {
-          if (item.coll === 'beneficiaryGroups' || item.coll === 'beneficiaryLocations') {
-            (dbStore as any)[item.key] = [];
-            return;
-          }
-          if (Array.isArray(initialItems) && initialItems.length > 0) {
-            const ops = initialItems.map((docData: any) => ({
-              type: 'set' as const,
-              id: docData.id || generateUniqueId('DOC'),
-              data: JSON.parse(JSON.stringify(docData))
-            }));
-            await batchSyncSupabaseDocs(item.coll, ops, client).catch((err) => {
-              if (isSupabaseNetworkError(err)) {
-                abortedDueToNetwork = true;
-                markSupabaseUnreachable();
-              } else {
-                console.warn(`⚠️ Error batch-seeding collection ${item.coll}:`, err?.message || err);
-              }
-            });
+      for (const item of SYNCED_COLLECTIONS) {
+        const storageKey = `collection:${item.coll}`;
+        const existingPayload = byKey.get(storageKey);
+        if (existingPayload !== undefined && existingPayload !== null) {
+          if (item.isSingleDoc && typeof existingPayload === 'object') {
+            (dbStore as any)[item.key] = existingPayload;
+          } else if (Array.isArray(existingPayload)) {
+            (dbStore as any)[item.key] = existingPayload;
           }
         } else {
-          if (item.coll === 'users') {
-            // Pertahankan password lokal untuk autentikasi SSO internal bila sudah ada
-            const passwordById = new Map<string, string>();
-            for (const u of dbStore.users) {
-              if (u.password) passwordById.set(u.id, u.password);
-            }
-            (dbStore as any)[item.key] = remoteDocs.map((u: any) => ({
-              ...u,
-              password: u.password || passwordById.get(u.id)
-            }));
-          } else {
-            (dbStore as any)[item.key] = remoteDocs;
+          const initialPayload = (dbStore as any)[item.key];
+          if (initialPayload !== undefined) {
+            await mysqlPortalSettings.upsert(storageKey, initialPayload, 'collection', 'System Seed');
           }
-        }
-      } catch (err: any) {
-        if (isSupabaseNetworkError(err)) {
-          abortedDueToNetwork = true;
-          markSupabaseUnreachable();
-        } else {
-          console.warn(`⚠️ Warning syncing collection ${item.coll}:`, err?.message || err);
         }
       }
-    };
 
-    const concurrency = 6;
-    for (let i = 0; i < SYNCED_COLLECTIONS.length; i += concurrency) {
-      if (abortedDueToNetwork) break;
-      const batch = SYNCED_COLLECTIONS.slice(i, i + concurrency);
-      await Promise.allSettled(batch.map((item) => syncSingleItem(item)));
-    }
+      const appStatePayload = byKey.get('app_state_sync');
+      if (appStatePayload && typeof appStatePayload === 'object') {
+        dbStore.appStateSync = { ...dbStore.appStateSync, ...appStatePayload };
+      }
 
-    if (!abortedDueToNetwork) {
-      try {
-        const appStateRows = await fetchSupabaseCollection<{ id: string; key: string; value: string }>(
-          'app_state_sync',
-          { client }
-        );
-        if (Array.isArray(appStateRows)) {
-          for (const row of appStateRows) {
-            if (row?.key && typeof row.value === 'string') {
-              dbStore.appStateSync[row.key] = row.value;
-            }
-          }
-        }
-        lastFullSyncAt = Date.now();
-      } catch (err: any) {
-        if (isSupabaseNetworkError(err)) {
-          markSupabaseUnreachable();
-        } else {
-          console.warn('⚠️ App state sync warning:', err?.message || err);
-        }
+      const opPayload = byKey.get('operational_snapshot');
+      if (opPayload && typeof opPayload === 'object') {
+        Object.assign(operationalSnapshot, opPayload);
       }
     }
 
@@ -929,18 +685,13 @@ export async function initFirestoreSync(force = false) {
     }
 
     dbStore.sanitizeCategories();
+    lastFullSyncAt = Date.now();
     saveSnapshotToDiskNow();
-    if (!abortedDueToNetwork) {
-      console.log(
-        `✅ Supabase Sync Complete (${SYNCED_COLLECTIONS.length} collections, ${Object.keys(dbStore.appStateSync).length} app-state keys)!`
-      );
-    }
+    console.log(
+      `[MySQL Sync] Sinkronisasi penuh dengan MySQL Hostinger selesai (${SYNCED_COLLECTIONS.length} koleksi).`
+    );
   } catch (err: any) {
-    if (isSupabaseNetworkError(err)) {
-      markSupabaseUnreachable();
-    } else {
-      console.warn('⚠️ Supabase sync notice (server continues on local cache):', err?.message || err);
-    }
+    console.warn('[MySQL Sync] Notice:', err?.message || err);
   } finally {
     isSyncing = false;
   }
