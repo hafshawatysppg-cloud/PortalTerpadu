@@ -4230,10 +4230,15 @@ class EnterpriseDataStore {
     const nomor = (data.nomor && String(data.nomor).trim()) || existingItem?.nomor || autoNomor;
 
     const rawJabatan = data.jabatan || existingItem?.jabatan || 'Staf Operasional';
+    const jabatanChanged = Boolean(
+      data.jabatan &&
+      existingItem?.jabatan &&
+      String(data.jabatan).trim().toLowerCase() !== String(existingItem.jabatan).trim().toLowerCase()
+    );
     const resolvedJabDiv = this.resolveMasterJabatanDivisi({
       rawJabatan,
-      rawDivisi: data.divisi ?? existingItem?.divisi,
-      rawKodeDivisi: data.kodeDivisi ?? existingItem?.kodeDivisi
+      rawDivisi: jabatanChanged ? data.divisi : (data.divisi ?? existingItem?.divisi),
+      rawKodeDivisi: jabatanChanged ? data.kodeDivisi : (data.kodeDivisi ?? existingItem?.kodeDivisi)
     });
 
     const item: Petugas = {

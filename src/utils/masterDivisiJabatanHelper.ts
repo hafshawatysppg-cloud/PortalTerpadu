@@ -73,23 +73,28 @@ export function buildMasterDivisiJabatanOptions(
     });
   }
 
-  // Sertakan Master Jabatan tambahan yang belum tertaut ke baris Master Divisi mana pun
+  // Sertakan seluruh Master Jabatan yang belum ada di options berdasarkan nama jabatan
+  const divisiByKode = new Map<string, Partial<MasterDivisi>>();
+  for (const d of divisiList || []) {
+    const dk = cleanText(d?.kode).toUpperCase();
+    if (dk && !divisiByKode.has(dk)) divisiByKode.set(dk, d);
+  }
+
   for (const j of jabatanList || []) {
     const jNama = cleanText(j?.nama);
     const jKode = cleanText(j?.kode).toUpperCase();
     if (!jNama) continue;
     const alreadyCovered = options.some(
-      (opt) =>
-        opt.jabatan.toLowerCase() === jNama.toLowerCase() ||
-        (jKode && opt.kodeDivisi === jKode)
+      (opt) => opt.jabatan.toLowerCase() === jNama.toLowerCase()
     );
     if (!alreadyCovered) {
+      const linkedDivisi = jKode ? divisiByKode.get(jKode) : undefined;
       options.push({
-        divisiId: cleanText(j?.id) || `JAB-${options.length + 1}`,
+        divisiId: cleanText(linkedDivisi?.id) || cleanText(j?.id) || `JAB-${options.length + 1}`,
         kodeDivisi: jKode,
-        namaDivisi: cleanText(j?.divisiNama) || jNama,
+        namaDivisi: cleanText(j?.divisiNama) || cleanText(linkedDivisi?.nama) || jNama,
         jabatan: jNama,
-        kepalaDivisi: '',
+        kepalaDivisi: cleanText(linkedDivisi?.kepalaDivisi),
         isMasterDivisi: false
       });
     }
@@ -172,6 +177,9 @@ const SEMANTIC_DIVISION_RULES: KeywordRule[] = [
   }
 ];
 
+const isLeaderOption = (opt: MasterDivisiJabatanOption): boolean =>
+  opt.kodeDivisi.startsWith('KET-') || /\b(ketua|koordinator|koor)\b/i.test(opt.jabatan);
+
 function findOptionByCandidateText(
   candidateText: string,
   candidateKode: string,
@@ -180,25 +188,46 @@ function findOptionByCandidateText(
   if (options.length === 0) return null;
 
   const cleanKode = cleanText(candidateKode).toUpperCase();
-  if (cleanKode) {
-    const byKode = options.find((opt) => opt.kodeDivisi === cleanKode);
-    if (byKode) return byKode;
+  const normalized = cleanText(candidateText).toLowerCase();
+
+  // Jika teks jabatan tidak diisi, baru coba cocokkan berdasarkan kode divisi/jabatan
+  if (!normalized) {
+    if (cleanKode) {
+      return options.find((opt) => opt.kodeDivisi === cleanKode) || null;
+    }
+    return null;
   }
 
-  const normalized = cleanText(candidateText).toLowerCase();
-  if (!normalized || LEGACY_PLACEHOLDER_DIVISI_REGEX.test(normalized)) return null;
+  if (LEGACY_PLACEHOLDER_DIVISI_REGEX.test(normalized)) return null;
 
-  // 1. Exact match on canonical jabatan, namaDivisi, or kodeDivisi
-  const exactMatch = options.find(
-    (opt) =>
-      opt.jabatan.toLowerCase() === normalized ||
-      opt.namaDivisi.toLowerCase() === normalized ||
-      (opt.kodeDivisi && opt.kodeDivisi.toLowerCase() === normalized)
+  // 1. PRIORITAS UTAMA: Exact match pada nama Jenis Jabatan (`opt.jabatan`) di semua opsi
+  const exactJabatanMatches = options.filter(
+    (opt) => opt.jabatan.toLowerCase() === normalized
   );
-  if (exactMatch) return exactMatch;
+  if (exactJabatanMatches.length > 0) {
+    const kodeMatched = cleanKode
+      ? exactJabatanMatches.find((opt) => opt.kodeDivisi === cleanKode)
+      : undefined;
+    return kodeMatched || exactJabatanMatches[0];
+  }
 
-  // 2. Semantic rule matching (e.g. legacy seed titles -> current Master Divisi / Master Jabatan)
+  // 2. Exact match pada kodeDivisi (jika user/record menyimpan kode jabatan)
+  const exactKodeMatch = options.find(
+    (opt) => opt.kodeDivisi && opt.kodeDivisi.toLowerCase() === normalized
+  );
+  if (exactKodeMatch) return exactKodeMatch;
+
   const wantsLeader = /\b(ketua|koordinator|koor)\b/i.test(normalized);
+
+  // 3. Exact match pada namaDivisi HANYA jika tidak mempromosikan jabatan non-ketua menjadi Ketua/Koordinator
+  const exactDivisiMatch = options.find((opt) => {
+    if (opt.namaDivisi.toLowerCase() !== normalized) return false;
+    const isLeader = isLeaderOption(opt);
+    return wantsLeader ? isLeader : !isLeader;
+  });
+  if (exactDivisiMatch) return exactDivisiMatch;
+
+  // 4. Semantic rule matching (hormati status Ketua vs non-Ketua secara ketat)
   for (const rule of SEMANTIC_DIVISION_RULES) {
     const inputMatches = rule.inputPatterns.some((pat) => normalized.includes(pat));
     if (!inputMatches) continue;
@@ -210,21 +239,21 @@ function findOptionByCandidateText(
     });
     if (candidates.length > 0) {
       const preferred = candidates.find((opt) => {
-        const isLeader =
-          opt.kodeDivisi.startsWith('KET-') ||
-          /\b(ketua|koordinator)\b/i.test(opt.jabatan);
+        const isLeader = isLeaderOption(opt);
         return wantsLeader ? isLeader : !isLeader;
       });
-      return preferred || candidates[0];
+      if (preferred) return preferred;
     }
   }
 
-  // 3. Fallback substring match against dynamic custom Master Divisi names
+  // 5. Fallback substring match (juga tidak boleh mempromosikan non-ketua menjadi Ketua/Koordinator)
   const cleanWords = normalized
     .replace(/^(divisi|ketua divisi|petugas|tim|tenaga)\s+/i, '')
     .trim();
   if (cleanWords.length >= 4) {
     const partialMatch = options.find((opt) => {
+      const isLeader = isLeaderOption(opt);
+      if (wantsLeader !== isLeader) return false;
       const jabLower = opt.jabatan.toLowerCase();
       const divLower = opt.namaDivisi.toLowerCase();
       return (
@@ -263,12 +292,17 @@ export function resolveJabatanAndDivisiFromMaster(params: {
   const petDiv = cleanText(params.petugasDivisi);
   const petKode = cleanText(params.petugasKodeDivisi);
 
-  // Prioritaskan kecocokan terhadap kode/jabatan petugas aktif bila tersedia, lalu data slip/record
+  const hasExplicitPetJab = Boolean(petJab && !LEGACY_PLACEHOLDER_DIVISI_REGEX.test(petJab));
+  const hasExplicitRawJab = Boolean(rawJab && !LEGACY_PLACEHOLDER_DIVISI_REGEX.test(rawJab));
+
+  // Prioritaskan kecocokan terhadap teks jabatan eksplisit; jangan timpa jabatan eksplisit dengan kode/divisi lama
   const candidates: Array<{ text: string; kode: string }> = [
-    ...(petJab || petKode ? [{ text: petJab, kode: petKode }] : []),
-    ...(petDiv ? [{ text: petDiv, kode: petKode }] : []),
-    { text: rawJab, kode: rawKode },
-    ...(rawDiv && rawDiv !== rawJab ? [{ text: rawDiv, kode: rawKode }] : [])
+    ...(hasExplicitPetJab ? [{ text: petJab, kode: petKode }] : []),
+    ...(!hasExplicitPetJab && petDiv ? [{ text: petDiv, kode: petKode }] : []),
+    ...(!hasExplicitPetJab && !petDiv && petKode ? [{ text: '', kode: petKode }] : []),
+    ...(hasExplicitRawJab ? [{ text: rawJab, kode: rawKode }] : []),
+    ...(!hasExplicitRawJab && rawDiv && rawDiv !== rawJab ? [{ text: rawDiv, kode: rawKode }] : []),
+    ...(!hasExplicitRawJab && !rawDiv && rawKode ? [{ text: '', kode: rawKode }] : [])
   ];
 
   for (const cand of candidates) {
@@ -296,7 +330,7 @@ export function resolveJabatanAndDivisiFromMaster(params: {
   return {
     jabatan: fallbackJabatan,
     divisi: cleanFallbackDiv,
-    kodeDivisi: petKode || rawKode || '',
+    kodeDivisi: hasExplicitPetJab || hasExplicitRawJab ? '' : (petKode || rawKode || ''),
     divisiId: '',
     kepalaDivisi: '',
     matchedMaster: false

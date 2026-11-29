@@ -167,7 +167,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     }
   }, []);
 
-  const { data: realtimeJabatan } = useFirestoreRealtime<MasterJabatan>('jabatan');
+  const fetchJabatanFallback = React.useCallback(async (): Promise<MasterJabatan[]> => {
+    try {
+      const res = await fetch('/api/v1/master/jabatan');
+      if (!res.ok) return [];
+      const json = await safeParseJson<{ success?: boolean; data?: MasterJabatan[] }>(res);
+      return Array.isArray(json?.data) ? json.data : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const { data: realtimeJabatan } = useFirestoreRealtime<MasterJabatan>('jabatan', fetchJabatanFallback);
   const { data: realtimeDivisi } = useFirestoreRealtime<MasterDivisi>('divisi', fetchDivisiFallback);
 
   useEffect(() => {
@@ -348,7 +359,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     'Asisten Lapangan'
   ];
 
-  // Gabungkan opsi Jenis Jabatan dari Master Divisi + Master Jabatan + jabatan aktif petugas (bebas duplikat)
+  // Gabungkan opsi Jenis Jabatan dari Master Jabatan (utama) + Master Divisi + jabatan aktif petugas (bebas duplikat)
   const availableJabatanList = useMemo(() => {
     const map = new Map<string, string>();
     const addName = (raw?: string) => {
@@ -357,11 +368,13 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       const key = trimmed.toLowerCase();
       if (!map.has(key)) map.set(key, trimmed);
     };
+    if (masterJabatanList.length > 0) {
+      masterJabatanList.forEach(j => addName(j.nama));
+    }
     if (masterDivisiOptions.length > 0) {
       masterDivisiOptions.forEach(opt => addName(opt.jabatan));
-    } else if (masterJabatanList.length > 0) {
-      masterJabatanList.forEach(j => addName(j.nama));
-    } else {
+    }
+    if (map.size === 0) {
       presetJabatan.forEach(addName);
     }
     petugasList.forEach(p => {
@@ -515,10 +528,15 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const handleOpenPetugasModal = (petugas?: Petugas) => {
     setPetugasFormError(null);
     if (petugas) {
-      const inList = availableJabatanList.some(j => j === petugas.jabatan);
-      setCustomJabatanInput(Boolean(petugas.jabatan) && !inList && availableJabatanList.length > 0);
+      const matchedOpt = availableJabatanList.find(
+        j => j.toLowerCase() === (petugas.jabatan || '').trim().toLowerCase()
+      );
+      setCustomJabatanInput(Boolean(petugas.jabatan) && !matchedOpt && availableJabatanList.length > 0);
       setIsPetugasEditMode(true);
-      setEditingPetugas({ ...petugas });
+      setEditingPetugas({
+        ...petugas,
+        jabatan: matchedOpt || petugas.jabatan
+      });
     } else {
       setCustomJabatanInput(false);
       setIsPetugasEditMode(false);
@@ -575,11 +593,19 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       const cleanNomor = (editingPetugas.nomor || '').trim() || computeNextNomorPetugas(petugasList);
       const cleanAlamat = (editingPetugas.alamat || '').trim() || '-';
 
+      const resolvedJabDiv = resolveJabatanAndDivisiFromMaster({
+        rawJabatan: cleanJabatan,
+        divisiList: masterDivisiList,
+        jabatanList: masterJabatanList
+      });
+
       const payload: Record<string, any> = {
         ...editingPetugas,
         nomor: cleanNomor,
         nama: cleanNama,
-        jabatan: cleanJabatan,
+        jabatan: resolvedJabDiv.jabatan || cleanJabatan,
+        divisi: resolvedJabDiv.divisi,
+        kodeDivisi: resolvedJabDiv.kodeDivisi,
         alamat: cleanAlamat,
         besaranGaji: gajiNum
       };
@@ -2796,13 +2822,28 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     </label>
                     {!customJabatanInput && availableJabatanList.length > 0 ? (
                       <select
-                        value={availableJabatanList.includes(editingPetugas.jabatan || '') ? (editingPetugas.jabatan || '') : '__custom__'}
+                        value={
+                          availableJabatanList.find(
+                            j => j.toLowerCase() === (editingPetugas.jabatan || '').trim().toLowerCase()
+                          ) || '__custom__'
+                        }
                         onChange={e => {
                           if (e.target.value === '__custom__') {
                             setCustomJabatanInput(true);
-                            setEditingPetugas({ ...editingPetugas, jabatan: '' });
+                            setEditingPetugas({ ...editingPetugas, jabatan: '', divisi: '', kodeDivisi: '' });
                           } else {
-                            setEditingPetugas({ ...editingPetugas, jabatan: e.target.value });
+                            const selectedJab = e.target.value;
+                            const resolved = resolveJabatanAndDivisiFromMaster({
+                              rawJabatan: selectedJab,
+                              divisiList: masterDivisiList,
+                              jabatanList: masterJabatanList
+                            });
+                            setEditingPetugas({
+                              ...editingPetugas,
+                              jabatan: resolved.jabatan || selectedJab,
+                              divisi: resolved.divisi,
+                              kodeDivisi: resolved.kodeDivisi
+                            });
                           }
                         }}
                         className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
@@ -2819,7 +2860,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                           list="jabatan-suggestions"
                           placeholder="Pilih atau ketik jabatan..."
                           value={editingPetugas.jabatan || ''}
-                          onChange={e => setEditingPetugas({ ...editingPetugas, jabatan: e.target.value })}
+                          onChange={e => setEditingPetugas({ ...editingPetugas, jabatan: e.target.value, divisi: '', kodeDivisi: '' })}
                           className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
                         />
                         {availableJabatanList.length > 0 && (
@@ -2827,7 +2868,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                             type="button"
                             onClick={() => {
                               setCustomJabatanInput(false);
-                              setEditingPetugas({ ...editingPetugas, jabatan: availableJabatanList[0] });
+                              const firstJab = availableJabatanList[0];
+                              const resolved = resolveJabatanAndDivisiFromMaster({
+                                rawJabatan: firstJab,
+                                divisiList: masterDivisiList,
+                                jabatanList: masterJabatanList
+                              });
+                              setEditingPetugas({
+                                ...editingPetugas,
+                                jabatan: resolved.jabatan || firstJab,
+                                divisi: resolved.divisi,
+                                kodeDivisi: resolved.kodeDivisi
+                              });
                             }}
                             className="px-2.5 py-2 text-[11px] font-semibold border border-slate-200 dark:border-slate-700 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 shrink-0"
                           >
