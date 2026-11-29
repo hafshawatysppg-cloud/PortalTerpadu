@@ -1242,7 +1242,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
             </tbody>
 
             {/* 3-Row Nutritional Footer: Total, Target AKG Sasaran, % Pencapaian AKG */}
-            <tfoot>
+            <tfoot className="tabular-nums">
               <tr className="bg-amber-400 text-amber-950 font-black text-xs border-t-2 border-amber-500">
                 <td colSpan={2} className="py-2 px-3 text-left uppercase tracking-wider border-r border-amber-500">
                   TOTAL KANDUNGAN GIZI PER PORSI
@@ -1551,7 +1551,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               <button
                 type="button"
                 onClick={handlePrintOut}
-                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
                 title="Cetak Print Out lembar siklus menu & kandungan gizi"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -1560,7 +1560,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               <button
                 type="button"
                 onClick={handleExportExcel}
-                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-bold rounded-2xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-bold rounded-2xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
                 title="Download tabel siklus menu & kandungan gizi format Excel (.xlsx)"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1569,7 +1569,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               <button
                 type="button"
                 onClick={handleExportPdf}
-                className="px-3.5 py-2 bg-rose-700 hover:bg-rose-800 active:bg-rose-900 text-white font-bold rounded-2xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                className="px-3.5 py-2 bg-rose-700 hover:bg-rose-800 active:bg-rose-900 text-white font-bold rounded-2xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
                 title="Download laporan resmi analisis AKG siklus menu format PDF (.pdf)"
               >
                 <Download className="w-3.5 h-3.5" />

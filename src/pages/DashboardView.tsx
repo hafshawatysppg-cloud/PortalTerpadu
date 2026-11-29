@@ -70,6 +70,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const [recentLogs, setRecentLogs] = useState<any[]>([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [quickToast, setQuickToast] = useState<string | null>(null);
 
   interface StockItemSummary {
     id: string;
@@ -167,14 +168,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const handleModalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalTitle.trim()) return;
-    alert(`Transaksi ${modalType.toUpperCase()} berhasil ditambahkan!`);
+    setQuickToast(`Transaksi ${modalType.toUpperCase()} berhasil dicatat!`);
+    setTimeout(() => setQuickToast(null), 3500);
     setIsAddModalOpen(false);
     setModalTitle('');
     setModalNote('');
   };
 
+  const quickBentoModules = [
+    {
+      title: 'Master Menu',
+      metric: 'Resep & Jadwal',
+      desc: 'Susunan menu harian SPPG',
+      path: '/master-menu',
+      accent: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800',
+    },
+    {
+      title: 'Siklus Menu AKG',
+      metric: 'TKPI + Serat',
+      desc: 'Kalkulator gizi per porsi',
+      path: '/siklus-menu',
+      accent: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800',
+    },
+    {
+      title: 'Laporan Distribusi',
+      metric: 'Ompreng & Driver',
+      desc: 'Serah terima & penjemputan',
+      path: '/laporan-distribusi',
+      accent: 'text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700',
+    },
+    {
+      title: 'Monitoring Suhu',
+      metric: 'CCP ≥ 75°C',
+      desc: 'Pengolahan & masuk ompreng',
+      path: '/monitoring-suhu',
+      accent: 'text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700',
+    },
+    {
+      title: 'Keuangan Akuntan',
+      metric: 'RAB & Realisasi',
+      desc: 'Bahan baku, gaji & kas',
+      path: '/akuntan',
+      accent: 'text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700',
+    },
+  ];
+
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-16">
+    <div className="space-y-5 w-full pb-6">
+      {quickToast && (
+        <div className="fixed top-16 right-5 z-50 px-4 py-2.5 bg-emerald-600 text-white text-xs font-semibold rounded-xl shadow-lg flex items-center gap-2 print:hidden">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{quickToast}</span>
+        </div>
+      )}
+
       {/* Official Letterhead Header for Print / PDF Archival */}
       <div className="hidden print:block print-official-header">
         <GlobalReportHeader
@@ -185,50 +232,81 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           metadata={[
             { label: 'Sifat Dokumen', value: 'Laporan Resmi Operasional (Arsip Fisik)' },
             { label: 'Pencetak / Pemohon', value: user?.nama || 'Petugas Administrasi Portal' },
-            { label: 'Status Sistem', value: 'Online Cloud Real-time Synced' },
+            { label: 'Status Sistem', value: 'MySQL Server Real-time Synced' },
             { label: 'Klasifikasi Pengarsipan', value: 'Eksekutif Manajerial & Audit' }
           ]}
         />
       </div>
 
-      {/* Large Greeting Section */}
-      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/60 dark:border-slate-800/80 rounded-[24px] p-6 sm:p-8 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6 transition-all print:hidden">
-        <div className="space-y-1.5 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-xs font-medium rounded-full">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            <span>Badan Gizi Nasional RI</span>
+      {/* Hero Greeting Banner (Full-Width) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all print:hidden">
+        <div className="space-y-1 max-w-3xl">
+          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-[11px] font-semibold rounded-md">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>SPPG Hafshawaty • Badan Gizi Nasional RI</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Welcome Back{user ? `, ${user.nama}` : ''}
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Selamat Datang{user ? `, ${user.nama}` : ' di Portal Terpadu SPPG'}
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-            Monitor inventory, fuel usage, and operational activities.
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            Pantau menu harian, distribusi porsi penerima manfaat, monitoring suhu CCP, stok gudang, dan realisasi keuangan dalam satu layar penuh.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             onClick={() => window.print()}
-            className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-full text-xs font-semibold shadow-2xs hover:shadow-sm transition-all duration-200 flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
             title="Cetak format PDF / Berkas Fisik"
           >
-            <Printer className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-            <span>Cetak Rekap Dashboard (PDF)</span>
+            <Printer className="w-4 h-4 shrink-0" />
+            <span>Cetak Rekap Dashboard</span>
           </button>
         </div>
       </div>
 
-      {/* 🍱 Daftar Menu Harian Makan Bergizi Gratis (MBG) */}
-      <DaftarMenuHarianDashboardWidget onNavigate={onNavigate} />
+      {/* Bento Quick Module Strip (Adapts cleanly up to 5 columns on Ultrawide 2xl) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5 gap-4 print:hidden">
+        {quickBentoModules.map((mod) => (
+          <button
+            key={mod.path}
+            type="button"
+            onClick={() => onNavigate(mod.path)}
+            className="text-left bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/60 rounded-2xl p-4 shadow-2xs hover:shadow-sm transition-all flex flex-col justify-between gap-2.5 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                {mod.title}
+              </span>
+              <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${mod.accent}`}>
+                {mod.metric}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {mod.desc}
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
 
-      {/* 👥 Penerima Manfaat Hari Ini & Hari Selanjutnya */}
-      <PenerimaManfaatDashboardWidget onNavigate={onNavigate} />
+      {/* Bento Operational Widgets Grid (Menu Harian + Penerima Manfaat + Tugas Divisi) */}
+      <div className="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">
+        <div className="2xl:col-span-6 space-y-5 min-w-0">
+          <DaftarMenuHarianDashboardWidget onNavigate={onNavigate} />
+        </div>
+        <div className="2xl:col-span-6 space-y-5 min-w-0">
+          <PenerimaManfaatDashboardWidget onNavigate={onNavigate} />
+        </div>
+      </div>
 
       {/* 📋 Keterangan Tugas Divisi Berdasarkan Tanggal */}
       <KeteranganTugasDivisiWidget onNavigate={onNavigate} />
 
-      {/* Main Grid: Left Side Analytics & Stock Status, Right Side Recent Activities */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      {/* Main Bento Grid: Left Side Analytics & Stock Status, Right Side Recent Activities */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left Side (7 columns) */}
         <div className="lg:col-span-7 space-y-8">
           {/* Large Analytics Chart Container */}
@@ -317,10 +395,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {stockItems.map((item) => (
                     <tr key={item.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 font-mono text-slate-500 dark:text-slate-400">{item.kode}</td>
+                      <td className="py-3.5 font-mono text-slate-500 dark:text-slate-400 tabular-nums">{item.kode}</td>
                       <td className="py-3.5 font-semibold text-slate-900 dark:text-slate-100">{item.nama}</td>
                       <td className="py-3.5 text-slate-500">{item.kategori}</td>
-                      <td className="py-3.5 font-bold text-slate-900 dark:text-slate-100 text-right">
+                      <td className="py-3.5 font-bold text-slate-900 dark:text-slate-100 text-right tabular-nums">
                         {item.stok.toLocaleString('id-ID')} <span className="font-normal text-slate-400 text-[11px]">{item.satuan}</span>
                       </td>
                       <td className="py-3.5 text-center">
@@ -522,13 +600,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* Floating Circular Add Button (Bottom Right) */}
+      {/* Floating Circular Add Button (Bottom Right, positioned cleanly above MobileBottomDock) */}
       <button
         onClick={() => setIsAddModalOpen(true)}
-        className="fixed bottom-8 right-8 w-14 h-14 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-full shadow-lg shadow-blue-500/30 flex items-center justify-center transition-all duration-300 z-40 cursor-pointer hover:rotate-90 group"
-        title="Add New Record"
+        className="fixed bottom-24 md:bottom-8 right-5 md:right-8 w-12 h-12 md:w-14 md:h-14 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full shadow-lg shadow-emerald-600/30 flex items-center justify-center transition-all duration-300 z-40 cursor-pointer hover:rotate-90 group print:hidden"
+        title="Tambah Catatan Cepat"
+        aria-label="Tambah Catatan Cepat"
       >
-        <Plus className="w-7 h-7 stroke-[2.5]" />
+        <Plus className="w-6 h-6 stroke-[2.5]" />
       </button>
 
       {/* Sleek Apple Glass Modal Dialog for Quick Action */}

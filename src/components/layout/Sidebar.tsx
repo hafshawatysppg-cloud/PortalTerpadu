@@ -639,11 +639,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
         ) : (
           <div className="p-3.5 bg-slate-50/80 dark:bg-slate-800/40 m-3 rounded-2xl border border-slate-100 dark:border-slate-700/50 space-y-2">
             <div className="flex items-center gap-2.5">
-              <img
-                src={user.foto || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
-                alt={user.nama}
-                className="w-8 h-8 rounded-full object-cover ring-2 ring-blue-500/20"
-              />
+              {user.foto && !user.foto.includes('unsplash.com') ? (
+                <img
+                  src={user.foto}
+                  alt={user.nama}
+                  className="w-8 h-8 rounded-full object-cover ring-2 ring-emerald-500/20 shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {(user.nama || 'U').trim().slice(0, 2).toUpperCase()}
+                </div>
+              )}
               <div className="overflow-hidden flex-1">
                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {user.nama}

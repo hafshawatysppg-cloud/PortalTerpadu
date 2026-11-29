@@ -119,6 +119,7 @@ import {
   buildMasterDivisiJabatanOptions,
   resolveJabatanAndDivisiFromMaster
 } from '../../utils/masterDivisiJabatanHelper';
+import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
 
 interface AkuntanViewProps {
   currentPath: string;
@@ -126,6 +127,9 @@ interface AkuntanViewProps {
 }
 
 export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigate }) => {
+  const [moduleSearch, setModuleSearch] = useState('');
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
+
   // Toast Notification state (supports success & error notifications)
   const [toastMessage, setToastMessage] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const triggerToast = (msg: string, type: 'success' | 'error' = 'success') => {
@@ -2670,12 +2674,41 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     );
   };
 
+  const akuntanNavItems = [
+    { key: 'overview', label: 'Overview Keuangan', meta: `Pagu ${formatRupiah(paguKeseluruhanValid)}`, path: '/akuntan', badge: 'Ringkasan', icon: WalletCards },
+    { key: 'rab-bahan-baku', label: 'RAB Bahan Baku', meta: formatRupiah(totalAnggaranRabBb), path: '/akuntan/rab-bahan-baku', badge: 'RAB BB', icon: Receipt },
+    { key: 'rab-op-barang', label: 'RAB Operasional Barang', meta: formatRupiah(totalAnggaranRabOp), path: '/akuntan/rab-operasional/barang', badge: 'Barang', icon: Boxes },
+    { key: 'rekap-gaji-karyawan', label: 'Gaji Karyawan (Rincian)', meta: formatRupiah(totalGajiKaryawan), path: '/akuntan/rab-operasional/jasa/gaji-karyawan/rekap-gaji', badge: 'Relawan', icon: Users },
+    { key: 'rekap-harian-gaji', label: 'Rekap Gaji Harian', meta: 'Akumulasi Per Tanggal', path: '/akuntan/rab-operasional/jasa/gaji-karyawan/rekap-harian', badge: 'Harian', icon: Calendar },
+    { key: 'slip-gaji-karyawan', label: 'Slip Gaji Relawan', meta: 'Tanda Terima Upah', path: '/akuntan/rab-operasional/jasa/gaji-karyawan/slip-gaji', badge: 'Slip', icon: FileText },
+    { key: 'rekap-pic-lembaga', label: 'Insentif PIC Sekolah', meta: formatRupiah(totalInsentifPicLembaga), path: '/akuntan/rab-operasional/jasa/insentif-pic-lembaga/rekap', badge: 'Sekolah', icon: GraduationCap },
+    { key: 'kwitansi-pic-lembaga', label: 'Kwitansi PIC Sekolah', meta: 'Export PDF & Excel', path: '/akuntan/rab-operasional/jasa/insentif-pic-lembaga/kwitansi', badge: 'Kwitansi', icon: FileCheck2 },
+    { key: 'rekap-pic-posyandu', label: 'Insentif PIC Posyandu', meta: formatRupiah(totalInsentifPicPosyandu), path: '/akuntan/rab-operasional/jasa/insentif-pic-posyandu/rekap', badge: '3B/Balita', icon: HeartPulse },
+    { key: 'kwitansi-pic-posyandu', label: 'Kwitansi PIC Posyandu', meta: 'Export PDF & Excel', path: '/akuntan/rab-operasional/jasa/insentif-pic-posyandu/kwitansi', badge: 'Kwitansi', icon: FileCheck2 },
+    { key: 'operasional-lainnya', label: 'Operasional Lainnya', meta: formatRupiah(totalOperasionalLainnya), path: '/akuntan/rab-operasional/jasa/operasional-lainnya', badge: 'Utilitas', icon: Coins },
+    { key: 'berita-acara-fasilitas', label: 'Berita Acara Fasilitas', meta: formatRupiah(totalInsentifFasilitas), path: '/akuntan/insentif-fasilitas/berita-acara', badge: 'BAST', icon: FileSignature },
+    { key: 'rekap-fasilitas', label: 'Rekap Insentif Fasilitas', meta: `Pagu ${formatRupiah(paguSewaFasilitasValid)}`, path: '/akuntan/insentif-fasilitas/rekap', badge: 'Sewa', icon: Building2 },
+    { key: 'realisasi-bahan-baku', label: 'Realisasi Bahan Baku', meta: formatRupiah(totalRealisasiBb), path: '/akuntan/realisasi-bahan-baku', badge: 'Logistik', icon: PackageCheck },
+    { key: 'realisasi-operasional', label: 'Realisasi Operasional', meta: 'Tarik Kedatangan Barang', path: '/akuntan/realisasi-operasional', badge: 'Belanja', icon: Truck },
+    { key: 'cetak-laporan', label: 'Cetak Laporan Terpadu', meta: 'Print Out A4 & PDF', path: '/akuntan/cetak-laporan', badge: 'A4', icon: Printer },
+  ];
+
+  const filteredAkuntanNav = akuntanNavItems.filter((item) => {
+    const q = moduleSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.label.toLowerCase().includes(q) ||
+      item.meta.toLowerCase().includes(q) ||
+      item.badge.toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="space-y-6">
+    <div className="w-full h-full bg-slate-50 dark:bg-slate-950 print:h-auto print:overflow-visible">
       {/* Toast Notification */}
       {toastMessage && (
         <div
-          className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-semibold animate-in slide-in-from-top-3 border ${
+          className={`fixed top-16 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-semibold animate-in slide-in-from-top-3 border print:hidden ${
             toastMessage.type === 'error'
               ? 'bg-rose-600 text-white border-rose-500'
               : 'bg-slate-900 text-white border-slate-700'
@@ -2690,38 +2723,107 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         </div>
       )}
 
-      {/* Top Banner & Multi-Level Breadcrumb */}
-      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
-        {/* Breadcrumb Hierarchy */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-semibold">
-          {routeMeta.breadcrumbs.map((crumb, idx) => (
-            <React.Fragment key={idx}>
-              {idx > 0 && <ChevronRight className="w-3 h-3 text-slate-400" />}
-              <span
-                className={
-                  idx === routeMeta.breadcrumbs.length - 1
-                    ? 'text-teal-700 dark:text-teal-400 font-black uppercase tracking-wider'
-                    : 'hover:text-slate-700 dark:hover:text-slate-300'
-                }
-              >
-                {crumb}
-              </span>
-            </React.Fragment>
-          ))}
-        </div>
-
+      <MasterDetailLayout
+        title="Keuangan & Akuntan"
+        subtitle={`${beneficiaryInfo.totalPm.toLocaleString('id-ID')} PM • Tgl ${selectedDate}`}
+        countLabel={`${filteredAkuntanNav.length} Buku`}
+        searchValue={moduleSearch}
+        onSearchChange={setModuleSearch}
+        searchPlaceholder="Cari buku RAB, gaji, realisasi..."
+        mobileShowDetail={mobileShowDetail}
+        onMobileBack={() => setMobileShowDetail(false)}
+        mobileBackLabel="Kembali ke Daftar Keuangan"
+        leftWidthClass="w-full lg:w-[340px] xl:w-[380px]"
+        topSlot={
+          <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedDate(val);
+                  void updateAkuntanConfigDoc({ selectedDate: val }).catch((err) => {
+                    console.error('Gagal menyimpan tanggal terpilih ke Firebase:', err);
+                  });
+                }}
+                className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer tabular-nums"
+                title="Pilih tanggal untuk sinkronisasi Penerima Manfaat & Food Cost"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchBeneficiaryForAkuntan(selectedDate)}
+              className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-500 transition-all cursor-pointer shrink-0"
+              title="Refresh sinkronisasi data Penerima Manfaat"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingBeneficiary ? 'animate-spin text-emerald-600' : ''}`} />
+            </button>
+          </div>
+        }
+        listContent={
+          <div>
+            {filteredAkuntanNav.map((item) => {
+              const NavIcon = item.icon;
+              const isActive = routeMeta.key === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    onNavigate(item.path);
+                    setMobileShowDetail(true);
+                  }}
+                  className={`w-full text-left px-4 py-3 transition-colors flex items-center gap-3 cursor-pointer ${
+                    isActive
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-l-4 border-emerald-600'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 border-l-4 border-transparent'
+                  }`}
+                >
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isActive
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <NavIcon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {item.label}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold shrink-0">
+                        {item.badge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 truncate tabular-nums mt-0.5">
+                      {item.meta}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        }
+        detailContent={
+          <div className="space-y-6">
+      {/* Top Banner & Actions */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 print:hidden">
         {/* Title, Badge & Quick Global Actions */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/70 border border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
-              <HeaderIcon className="w-6 h-6" />
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <HeaderIcon className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
                   {routeMeta.title}
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-700">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                   {routeMeta.badge}
                 </span>
               </div>
@@ -2733,43 +2835,17 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
           {/* Quick Toolbar Actions */}
           <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
-            {/* Filter Tanggal Terintegrasi Penerima Manfaat */}
-            <div className="flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-800/90 px-3 py-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs shadow-2xs">
-              <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedDate(val);
-                  void updateAkuntanConfigDoc({ selectedDate: val }).catch((err) => {
-                    console.error('Gagal menyimpan tanggal terpilih ke Firebase:', err);
-                  });
-                }}
-                className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
-                title="Pilih tanggal untuk sinkronisasi Penerima Manfaat & Food Cost"
-              />
-              <button
-                type="button"
-                onClick={() => fetchBeneficiaryForAkuntan(selectedDate)}
-                className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-500 transition-all cursor-pointer"
-                title="Refresh sinkronisasi data Penerima Manfaat"
-              >
-                <RefreshCw className={`w-3 h-3 ${isLoadingBeneficiary ? 'animate-spin text-teal-600' : ''}`} />
-              </button>
-            </div>
-
             {/* Tombol Tarik Data Food Cost untuk Menu RAB Bahan Baku */}
             {routeMeta.key === 'rab-bahan-baku' && (
               <button
                 type="button"
                 onClick={handleTarikDataFoodCost}
                 disabled={isSyncing}
-                className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-2xl text-xs shadow-md shadow-emerald-500/20 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap"
                 title="Tarik data Nama Bahan Baku, Pembulatan dan Satuan dari menu Food Cost"
               >
                 <UtensilsCrossed className="w-3.5 h-3.5" />
-                <span>{isSyncing ? 'Menyinkronkan...' : '⚡ Tarik Data Food Cost'}</span>
+                <span>{isSyncing ? 'Menyinkronkan...' : 'Tarik Data Food Cost'}</span>
               </button>
             )}
 
@@ -2779,10 +2855,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 type="button"
                 onClick={() => syncGajiKaryawanFromPetugas(selectedDate, false)}
                 disabled={isSyncingPetugas || isGajiKaryawanLocked}
-                className={`px-3.5 py-2 font-bold rounded-2xl text-xs shadow-md flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50 ${
+                className={`px-3.5 py-2 font-semibold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap ${
                   isGajiKaryawanLocked
                     ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
-                    : 'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-teal-500/20'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                 }`}
                 title={
                   isGajiKaryawanLocked
@@ -2791,11 +2867,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 }
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPetugas ? 'animate-spin' : ''}`} />
-                <span>{isSyncingPetugas ? 'Menyinkronkan Slip...' : '⚡ Sinkronkan Slip Petugas'}</span>
+                <span>{isSyncingPetugas ? 'Menyinkronkan Slip...' : 'Sinkronkan Slip Petugas'}</span>
               </button>
             )}
 
-            {/* Realisasi Sync Button (Spesifikasi Teknis #3) */}
+            {/* Realisasi Sync Button */}
             {(routeMeta.key === 'realisasi-bahan-baku' || routeMeta.key === 'realisasi-operasional') && (() => {
               const isLockedNow =
                 routeMeta.key === 'realisasi-bahan-baku' ? isRealisasiBbLocked : isRealisasiOpLocked;
@@ -2808,10 +2884,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     )
                   }
                   disabled={isSyncing || isLockedNow}
-                  className={`px-4 py-2 font-bold rounded-2xl text-xs shadow-md flex items-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50 ${
+                  className={`px-4 py-2 font-semibold rounded-xl text-xs shadow-xs flex items-center gap-2 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap ${
                     isLockedNow
                       ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
-                      : 'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-teal-500/20'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   }`}
                   title={
                     isLockedNow
@@ -2820,7 +2896,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   }
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isSyncing ? 'Menyinkronkan...' : '⚡ Tarik Data Kedatangan Barang'}</span>
+                  <span>{isSyncing ? 'Menyinkronkan...' : 'Tarik Data Kedatangan'}</span>
                 </button>
               );
             })()}
@@ -2830,11 +2906,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               <button
                 type="button"
                 onClick={() => handleSyncPaguFasilitas(true)}
-                className="px-3.5 py-2 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold rounded-2xl text-xs shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap tabular-nums"
                 title="Sesuaikan insentif fasilitas: Rp 2.000 × total PM"
               >
                 <Building2 className="w-3.5 h-3.5" />
-                <span>⚡ Sinkron Pagu Sewa ({formatRupiah(paguSewaFasilitasValid)})</span>
+                <span>Sinkron Pagu ({formatRupiah(paguSewaFasilitasValid)})</span>
               </button>
             )}
 
@@ -2854,130 +2930,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   triggerToast(`Laporan ${routeMeta.title} berhasil diekspor ke Excel (.xlsx)!`);
                 }
               }}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
               title="Download Data Format Excel"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Ekspor Excel</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Quick Sub-navigation pills (4-Level hierarchy switcher) */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 min-w-max text-xs">
-            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">
-              Navigasi Cepat Akuntan:
-            </span>
-            <button
-              onClick={() => onNavigate('/akuntan')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath === '/akuntan'
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Overview
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/rab-bahan-baku')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/rab-bahan-baku')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              RAB Bahan Baku
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/rab-operasional/barang')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/rab-operasional/barang')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              RAB Op. Barang
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/rab-operasional/jasa/gaji-karyawan/rekap-gaji')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/rab-operasional/jasa/gaji-karyawan')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Gaji Karyawan
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/rab-operasional/jasa/insentif-pic-lembaga/rekap')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/rab-operasional/jasa/insentif-pic-lembaga')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Insentif PIC Sekolah
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/rab-operasional/jasa/insentif-pic-posyandu/rekap')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/rab-operasional/jasa/insentif-pic-posyandu')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Insentif PIC Posyandu
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/rab-operasional/jasa/operasional-lainnya')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/rab-operasional/jasa/operasional-lainnya')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Op. Lainnya
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/insentif-fasilitas/berita-acara')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/insentif-fasilitas')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Insentif Fasilitas
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/realisasi-bahan-baku')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/realisasi-bahan-baku')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              📦 Realisasi Bahan Baku
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/realisasi-operasional')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/realisasi-operasional')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              🚚 Realisasi Operasional
-            </button>
-            <button
-              onClick={() => onNavigate('/akuntan/cetak-laporan')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/akuntan/cetak-laporan')
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              🖨️ Cetak Laporan
             </button>
           </div>
         </div>
@@ -6575,6 +6532,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           </div>
         </div>
       )}
+          </div>
+        }
+      />
     </div>
   );
 };

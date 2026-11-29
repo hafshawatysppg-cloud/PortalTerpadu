@@ -50,6 +50,7 @@ import {
   updateMasterMenuDoc
 } from '../../lib/firestoreOperationalStore';
 import { getAuthHeaders } from '../../lib/authHeaders';
+import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
 
 export type { MasterMenuRecord };
 export { initialMasterMenuRecords };
@@ -68,6 +69,8 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showToast, setShowToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [selectedMasterMenuId, setSelectedMasterMenuId] = useState<string | null>(null);
 
   // Master Menu dedicated state & real-time Firestore persistence
   const [masterMenus, setMasterMenus] = useState<MasterMenuRecord[]>(() => getMasterMenusSnapshot());
@@ -574,12 +577,33 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
     )
   );
 
+  const giziSubModules = [
+    { key: 'gizi-overview', label: 'Dashboard Utama Gizi', meta: 'Ringkasan Mutu & SOP', path: '/gizi', badge: 'Overview', icon: UtensilsCrossed },
+    { key: 'master-menu', label: 'Master Menu', meta: `${masterMenus.length} jadwal resep`, path: '/master-menu', badge: 'Resep', icon: BookOpen },
+    { key: 'siklus-menu', label: 'Siklus Menu (AKG)', meta: 'Kalkulasi TKPI & Serat', path: '/siklus-menu', badge: 'TKPI', icon: RotateCw },
+    { key: 'food-cost', label: 'Food Cost & Belanja', meta: 'Analisa HPP Porsi', path: '/gizi/food-cost', badge: 'HPP', icon: Coins },
+    { key: 'organoleptik', label: 'Uji Organoleptik', meta: 'Rasa, Aroma & Tekstur', path: '/gizi/organoleptik', badge: 'QC', icon: Soup },
+    { key: 'suhu-makanan-pengolahan', label: 'Suhu Pengolahan (CCP)', meta: 'Target Inti >= 75°C', path: '/monitoring-suhu/pengolahan/form', badge: 'CCP', icon: Flame },
+    { key: 'suhu-makanan-masuk-ompreng', label: 'Suhu Masuk Ompreng', meta: 'Target >= 60°C', path: '/monitoring-suhu/masuk-ompreng/form', badge: 'Ompreng', icon: PackageCheck },
+    { key: 'suhu-makanan-cetak-laporan', label: 'Cetak Laporan Suhu', meta: 'Print Out A4 & PDF', path: '/monitoring-suhu/cetak-laporan', badge: 'A4', icon: Printer },
+    { key: 'suhu-kelembapan-gudang-kering', label: 'Gudang Kering (RH)', meta: '50% - 65% RH', path: '/monitoring-suhu/kelembapan-gudang-kering', badge: 'RH 58%', icon: Droplets },
+    { key: 'suhu-freezer', label: 'Suhu Freezer', meta: 'Target <= -18°C', path: '/monitoring-suhu/freezer', badge: '-19°C', icon: Snowflake },
+    { key: 'suhu-chiller', label: 'Suhu Chiller', meta: 'Target 0°C - 4°C', path: '/monitoring-suhu/chiller', badge: '2.8°C', icon: Refrigerator },
+    { key: 'suhu-pemorsian', label: 'Ruang Pemorsian', meta: 'Target 18°C - 22°C', path: '/monitoring-suhu/pemorsian', badge: '20°C', icon: Utensils },
+    { key: 'kebersihan-dapur', label: 'Kebersihan Dapur', meta: 'Audit Sanitasi Grade A', path: '/gizi/kebersihan-dapur', badge: 'Grade A', icon: Sparkles },
+  ];
+
+  const selectedMasterMenuRecord =
+    filteredMasterMenus.find((m) => m.id === selectedMasterMenuId) ||
+    masterMenus.find((m) => m.id === selectedMasterMenuId) ||
+    null;
+
   return (
-    <div className="space-y-6 pb-12">
+    <div className="w-full h-full bg-slate-50 dark:bg-slate-950 print:h-auto print:overflow-visible">
       {/* Toast Notification */}
       {showToast && (
         <div
-          className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-top-2 border print:hidden ${
+          className={`fixed top-16 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-top-2 border print:hidden ${
             showToast.type === 'error'
               ? 'bg-rose-600 text-white border-rose-500'
               : 'bg-slate-900 text-white border-slate-700'
@@ -594,39 +618,240 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         </div>
       )}
 
-      {/* Top Header Card */}
-      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4 print:hidden">
-        {/* Breadcrumbs Row */}
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-400 dark:text-slate-500">
-          <button
-            onClick={() => onNavigate('/gizi')}
-            className="hover:text-emerald-600 transition-colors cursor-pointer flex items-center gap-1"
-          >
-            <UtensilsCrossed className="w-3.5 h-3.5" />
-            <span>MODUL GIZI</span>
-          </button>
-          {config.breadcrumbs.slice(1).map((crumb, idx) => (
-            <React.Fragment key={idx}>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600" />
-              <span className={idx === config.breadcrumbs.length - 2 ? 'text-emerald-700 dark:text-emerald-400 font-extrabold uppercase' : 'hover:text-slate-600 dark:hover:text-slate-300'}>
-                {crumb}
-              </span>
-            </React.Fragment>
-          ))}
-        </div>
+      <MasterDetailLayout
+        title={
+          config.key === 'master-menu'
+            ? 'Master Menu'
+            : config.key === 'siklus-menu'
+            ? 'Jadwal Siklus Menu'
+            : 'Ahli Gizi & Suhu'
+        }
+        subtitle={
+          config.key === 'master-menu'
+            ? 'Pilih tanggal untuk kelola daftar masakan'
+            : config.key === 'siklus-menu'
+            ? 'Pilih tanggal Master Menu untuk hitung AKG'
+            : 'Sub-modul gizi, TKPI, dan CCP suhu'
+        }
+        countLabel={
+          config.key === 'master-menu' || config.key === 'siklus-menu'
+            ? `${filteredMasterMenus.length} Jadwal`
+            : `${giziSubModules.length} Modul`
+        }
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder={
+          config.key === 'master-menu' || config.key === 'siklus-menu'
+            ? 'Cari tanggal atau nama masakan...'
+            : 'Cari sub-modul gizi...'
+        }
+        addButtonLabel={
+          config.key === 'master-menu'
+            ? 'Menu Baru'
+            : isSuhuPengolahan
+            ? 'Form Suhu'
+            : config.key === 'siklus-menu' || isMakananCetakLaporan
+            ? undefined
+            : 'Input Baru'
+        }
+        onAddNew={
+          config.key === 'siklus-menu' || isMakananCetakLaporan
+            ? undefined
+            : () => {
+                if (isSuhuPengolahan) {
+                  onNavigate('/monitoring-suhu/pengolahan/form');
+                  setMobileShowDetail(true);
+                } else if (config.key === 'master-menu') {
+                  handleOpenAddMasterMenu();
+                } else {
+                  setIsModalOpen(true);
+                }
+              }
+        }
+        mobileShowDetail={mobileShowDetail}
+        onMobileBack={() => setMobileShowDetail(false)}
+        mobileBackLabel="Kembali ke Daftar Gizi"
+        leftWidthClass="w-full lg:w-[340px] xl:w-[380px]"
+        topSlot={
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            {[
+              { label: 'Master Menu', path: '/master-menu', active: config.key === 'master-menu' },
+              { label: 'Siklus AKG', path: '/siklus-menu', active: config.key === 'siklus-menu' },
+              { label: 'Organoleptik', path: '/gizi/organoleptik', active: isOrganoleptik },
+              { label: 'Suhu CCP', path: '/monitoring-suhu/pengolahan/form', active: isSuhuPengolahan },
+              { label: 'Ompreng', path: '/monitoring-suhu/masuk-ompreng/form', active: isSuhuMasukOmpreng },
+            ].map((tab) => (
+              <button
+                key={tab.path}
+                type="button"
+                onClick={() => {
+                  onNavigate(tab.path);
+                  setMobileShowDetail(true);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  tab.active
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        }
+        listContent={
+          config.key === 'master-menu' || config.key === 'siklus-menu' ? (
+            <div>
+              {config.key === 'master-menu' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMasterMenuId(null);
+                    setMobileShowDetail(true);
+                  }}
+                  className={`w-full text-left px-4 py-3 transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                    !selectedMasterMenuId
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-l-4 border-emerald-600'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 border-l-4 border-transparent'
+                  }`}
+                >
+                  <div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Semua Jadwal Master Menu
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {filteredMasterMenus.length} hari menu tersimpan
+                    </p>
+                  </div>
+                  <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
+                </button>
+              )}
 
+              {filteredMasterMenus.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  Tidak ada jadwal menu ditemukan.
+                </div>
+              ) : (
+                filteredMasterMenus.map((item) => {
+                  const isActive =
+                    config.key === 'siklus-menu'
+                      ? selectedDateFilter === item.tanggalPelaksanaan
+                      : selectedMasterMenuId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (config.key === 'siklus-menu') {
+                          setSelectedDateFilter(item.tanggalPelaksanaan);
+                        } else {
+                          setSelectedMasterMenuId(item.id);
+                        }
+                        setMobileShowDetail(true);
+                      }}
+                      className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer space-y-1.5 ${
+                        isActive
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-l-4 border-emerald-600'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 border-l-4 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {formatDateIndo(item.tanggalPelaksanaan)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-100/80 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold tabular-nums shrink-0">
+                          {item.menuItems.length} Menu
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {item.menuItems.join(' • ')}
+                      </p>
+                      <span className="text-[10px] text-slate-400 tabular-nums block">
+                        {item.tanggalPelaksanaan}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            <div>
+              {giziSubModules
+                .filter((mod) => {
+                  const q = searchTerm.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    mod.label.toLowerCase().includes(q) ||
+                    mod.meta.toLowerCase().includes(q) ||
+                    mod.badge.toLowerCase().includes(q)
+                  );
+                })
+                .map((mod) => {
+                  const ModIcon = mod.icon;
+                  const isActive =
+                    config.key === mod.key ||
+                    (mod.key === 'organoleptik' && isOrganoleptik) ||
+                    (mod.key === 'suhu-makanan-pengolahan' && isSuhuPengolahan) ||
+                    (mod.key === 'suhu-makanan-masuk-ompreng' && isSuhuMasukOmpreng) ||
+                    (mod.key === 'suhu-makanan-cetak-laporan' && isMakananCetakLaporan);
+                  return (
+                    <button
+                      key={mod.key}
+                      type="button"
+                      onClick={() => {
+                        onNavigate(mod.path);
+                        setMobileShowDetail(true);
+                      }}
+                      className={`w-full text-left px-4 py-3 transition-colors flex items-center gap-3 cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-l-4 border-emerald-600'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 border-l-4 border-transparent'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          isActive
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <ModIcon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {mod.label}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold tabular-nums shrink-0">
+                            {mod.badge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {mod.meta}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          )
+        }
+        detailContent={
+          <div className="space-y-5">
+      {/* Top Header Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 print:hidden">
         {/* Title, Badge & Action Buttons */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-2xs">
-              <HeaderIcon className="w-6 h-6" />
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <HeaderIcon className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
                   {config.title}
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                   {config.badge}
                 </span>
               </div>
@@ -638,7 +863,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
-            {!isMakananCetakLaporan && (
+            {!isMakananCetakLaporan && config.key !== 'siklus-menu' && (
               <button
                 onClick={() => {
                   if (isSuhuPengolahan) {
@@ -649,10 +874,10 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                     setIsModalOpen(true);
                   }
                 }}
-                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-2xl text-xs font-bold shadow-md shadow-emerald-500/20 flex items-center gap-2 transition-all cursor-pointer"
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
-                <span>{isSuhuPengolahan ? '+ Form Suhu Baru' : '+ Input Data Baru'}</span>
+                <span>{isSuhuPengolahan ? 'Form Suhu Baru' : 'Input Data Baru'}</span>
               </button>
             )}
             {config.key === 'master-menu' ? (
@@ -660,7 +885,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                 <button
                   type="button"
                   onClick={handlePrintMasterMenu}
-                  className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   title="Cetak Print Out A4 Daftar Master Menu"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -670,14 +895,14 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                   <button
                     type="button"
                     onClick={() => setIsExportMenuOpen(prev => !prev)}
-                    className="px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                     title="Ekspor Data Master Menu"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Ekspor Menu</span>
                   </button>
                   {isExportMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-1.5 z-40 space-y-1 animate-in fade-in zoom-in-95">
+                    <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-1.5 z-40 space-y-1">
                       <button
                         type="button"
                         onClick={handleExportMasterMenuExcel}
@@ -706,11 +931,11 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                   )}
                 </div>
               </div>
-            ) : !isMakananCetakLaporan ? (
+            ) : !isMakananCetakLaporan && config.key !== 'siklus-menu' ? (
               <>
                 <button
                   onClick={() => triggerToast(`Data laporan ${config.badge} berhasil diekspor!`)}
-                  className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   title="Download Rekapitulasi Data"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -718,92 +943,13 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                 </button>
                 <button
                   onClick={() => triggerToast('Mencetak lembar logbook resmi SPPG Badan Gizi Nasional...')}
-                  className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
                   title="Cetak Logbook"
                 >
                   <Printer className="w-3.5 h-3.5" />
                 </button>
               </>
             ) : null}
-          </div>
-        </div>
-
-        {/* Quick Sub-navigation bar across all 10 sub-features */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 min-w-max text-xs">
-            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">
-              Navigasi Cepat:
-            </span>
-            <button
-              onClick={() => onNavigate('/master-menu')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/master-menu')
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Master Menu
-            </button>
-            <button
-              onClick={() => onNavigate('/siklus-menu')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/siklus-menu')
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Siklus Menu (AKG)
-            </button>
-            <button
-              onClick={() => onNavigate('/gizi/food-cost')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                currentPath.includes('/food-cost')
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Food Cost
-            </button>
-            <button
-              onClick={() => onNavigate('/gizi/organoleptik')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                isOrganoleptik
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Organoleptik
-            </button>
-            <button
-              onClick={() => onNavigate('/monitoring-suhu/pengolahan/form')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                isSuhuPengolahan
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              🔥 Suhu Pengolahan (CCP)
-            </button>
-            <button
-              onClick={() => onNavigate('/monitoring-suhu/masuk-ompreng/form')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                isSuhuMasukOmpreng
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              📦 Suhu Masuk Ompreng
-            </button>
-            <button
-              onClick={() => onNavigate('/monitoring-suhu/cetak-laporan')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer text-xs ${
-                isMakananCetakLaporan
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              🖨️ Cetak Laporan Makanan
-            </button>
           </div>
         </div>
 
@@ -946,6 +1092,68 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         </div>
       )}
 
+      {/* Selected Master Menu Inline Detail Card */}
+      {config.key === 'master-menu' && selectedMasterMenuRecord && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                Detail Jadwal Master Menu
+              </span>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                {formatDateIndo(selectedMasterMenuRecord.tanggalPelaksanaan)}
+              </h2>
+              <p className="text-xs text-slate-500 tabular-nums">
+                {selectedMasterMenuRecord.tanggalPelaksanaan} • {selectedMasterMenuRecord.menuItems.length} komponen masakan
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDateFilter(selectedMasterMenuRecord.tanggalPelaksanaan);
+                  onNavigate('/siklus-menu');
+                }}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Hitung Gizi di Siklus Menu</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenEditMasterMenu(selectedMasterMenuRecord)}
+                className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetMenu(selectedMasterMenuRecord)}
+                className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {selectedMasterMenuRecord.menuItems.map((m, mIdx) => (
+              <div
+                key={mIdx}
+                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center gap-3"
+              >
+                <span className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-bold tabular-nums flex items-center justify-center shrink-0">
+                  {mIdx + 1}
+                </span>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">{m}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Main Content Section */}
       {isOrganoleptik ? (
         <OrganoleptikView masterMenus={masterMenus} />
@@ -974,7 +1182,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         />
       ) : (
         /* Main Table / Data Section */
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
         {/* Table Filter & Search Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -1192,12 +1400,15 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>Terintegrasi Standar Operasional Prosedur (SOP) Badan Gizi Nasional Republik Indonesia.</span>
           </div>
-          <div>
+          <div className="tabular-nums">
             Menampilkan {config.key === 'master-menu' ? filteredMasterMenus.length : filteredRows.length} total rekaman
           </div>
         </div>
       </div>
       )}
+          </div>
+        }
+      />
 
       {/* Input Form Modal */}
       {isModalOpen && (

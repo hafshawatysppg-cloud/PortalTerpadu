@@ -1,13 +1,39 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     background-color: #F8FAFC;
-    color: #111827;
+    color: #0F172A;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  .dark body {
+    background-color: #020617;
+    color: #F8FAFC;
+  }
+
+  table td,
+  table th,
+  input[type="number"],
+  input[type="time"],
+  input[type="date"] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Custom Apple Glassmorphism & Shadow Utilities */
@@ -100,7 +126,7 @@
   }
 
   /* Ensure main wrapper expands naturally without clipping or scrollbars */
-  main, .flex-1, .space-y-6, .space-y-8, .max-w-7xl {
+  main, .flex-1, .space-y-6, .space-y-8, .max-w-7xl, .w-screen, .h-screen, .overflow-hidden {
     overflow: visible !important;
     height: auto !important;
     width: 100% !important;

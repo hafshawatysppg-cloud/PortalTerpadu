@@ -42,6 +42,7 @@ import {
   isSafeImageSrc,
   type CompressedImageData,
 } from '../../utils/imageCompression';
+import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
 
 function createLocalSamplePhoto(
   type: 'pengiriman' | 'penjemputan',
@@ -156,13 +157,28 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   };
 
   const [activeTab, setActiveTab] = useState<'form' | 'data' | 'driver'>(getActiveTab(currentPath));
+  const [detailMode, setDetailMode] = useState<'form' | 'report' | 'table' | 'driver'>(
+    getActiveTab(currentPath) === 'data' ? 'table' : getActiveTab(currentPath) === 'driver' ? 'driver' : 'form'
+  );
+  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(false);
 
   useEffect(() => {
-    setActiveTab(getActiveTab(currentPath));
+    const nextTab = getActiveTab(currentPath);
+    setActiveTab(nextTab);
+    if (nextTab === 'data') {
+      setDetailMode('table');
+    } else if (nextTab === 'driver') {
+      setDetailMode('driver');
+    } else {
+      setDetailMode('form');
+    }
   }, [currentPath]);
 
   const handleTabChange = (tab: 'form' | 'data' | 'driver') => {
     setActiveTab(tab);
+    if (tab === 'data') setDetailMode('table');
+    else if (tab === 'driver') setDetailMode('driver');
+    else setDetailMode('form');
     if (onNavigate) {
       onNavigate(`/laporan-distribusi/${tab}`);
     }
@@ -685,7 +701,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         noSim: driver.noSim,
         kendaraan: driver.kendaraan || '',
         platNomor: driver.platNomor || '',
-        foto: driver.foto || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+        foto: driver.foto || '',
         status: driver.status,
         catatan: driver.catatan || ''
       });
@@ -697,7 +713,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         noSim: '',
         kendaraan: '',
         platNomor: '',
-        foto: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+        foto: '',
         status: 'Aktif',
         catatan: ''
       });
@@ -796,16 +812,41 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
+  const masterReportsList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const base = activeTab === 'data' ? filteredReports : reports;
+    return base.filter((rep) => {
+      if (!q) return true;
+      return (
+        rep.namaInstansi.toLowerCase().includes(q) ||
+        rep.driverNama.toLowerCase().includes(q) ||
+        rep.tanggal.toLowerCase().includes(q) ||
+        (rep.catatan && rep.catatan.toLowerCase().includes(q))
+      );
+    });
+  }, [activeTab, filteredReports, reports, searchQuery]);
+
+  const filteredDriversList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return drivers;
+    return drivers.filter(
+      (d) =>
+        d.nama.toLowerCase().includes(q) ||
+        (d.telepon && d.telepon.toLowerCase().includes(q)) ||
+        (d.noSim && d.noSim.toLowerCase().includes(q))
+    );
+  }, [drivers, searchQuery]);
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-3 sm:p-6 text-slate-800 dark:text-slate-100">
+    <div className="w-full h-full bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 print:h-auto print:overflow-visible">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border animate-bounce ${
+        <div className={`fixed top-16 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border ${
           toastMessage.type === 'success'
             ? 'bg-emerald-600 text-white border-emerald-500'
             : toastMessage.type === 'error'
             ? 'bg-rose-600 text-white border-rose-500'
-            : 'bg-blue-600 text-white border-blue-500'
+            : 'bg-slate-900 text-white border-slate-700'
         }`}>
           {toastMessage.type === 'error' ? (
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
@@ -816,96 +857,370 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         </div>
       )}
 
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 rounded-2xl p-5 sm:p-7 text-white shadow-lg mb-6 relative overflow-hidden">
-        <div className="absolute -right-10 -bottom-10 w-48 h-48 bg-white/5 rounded-full blur-2xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-blue-200 mb-2 border border-white/15">
-              <Truck className="w-3.5 h-3.5 text-blue-300" />
-              Sistem Penyaluran & Penjemputan Ompreng Makanan
+      <MasterDetailLayout
+        title={activeTab === 'driver' ? 'Armada & Driver' : 'Laporan Distribusi'}
+        subtitle={
+          activeTab === 'driver'
+            ? 'Daftar petugas pengantaran ompreng'
+            : 'Catat & pantau penyaluran porsi SPPG'
+        }
+        countLabel={
+          activeTab === 'driver'
+            ? `${filteredDriversList.length} Driver`
+            : `${masterReportsList.length} Laporan`
+        }
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder={
+          activeTab === 'driver' ? 'Cari nama atau SIM driver...' : 'Cari sekolah, driver, tanggal...'
+        }
+        addButtonLabel={activeTab === 'driver' ? 'Tambah Driver' : 'Input Baru'}
+        onAddNew={() => {
+          if (activeTab === 'driver') {
+            handleOpenDriverModal();
+            return;
+          }
+          setSelectedReportDetail(null);
+          setSubmitStatus(null);
+          setDetailMode('form');
+          setMobileShowDetail(true);
+          if (activeTab !== 'form' && onNavigate) {
+            onNavigate('/laporan-distribusi/form');
+          }
+        }}
+        mobileShowDetail={mobileShowDetail}
+        onMobileBack={() => setMobileShowDetail(false)}
+        mobileBackLabel="Kembali ke Daftar Laporan"
+        topSlot={
+          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                handleTabChange('form');
+                setDetailMode('form');
+                setMobileShowDetail(true);
+              }}
+              className={`py-1.5 px-2 rounded-lg transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                activeTab === 'form'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+              }`}
+            >
+              <ClipboardEdit className="w-3.5 h-3.5 shrink-0" />
+              <span>Form</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleTabChange('data');
+                setDetailMode('table');
+                setMobileShowDetail(true);
+              }}
+              className={`py-1.5 px-2 rounded-lg transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                activeTab === 'data'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+              }`}
+            >
+              <TableProperties className="w-3.5 h-3.5 shrink-0" />
+              <span>Tabel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleTabChange('driver');
+                setDetailMode('driver');
+                setMobileShowDetail(true);
+              }}
+              className={`py-1.5 px-2 rounded-lg transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                activeTab === 'driver'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>Driver</span>
+            </button>
+          </div>
+        }
+        listContent={
+          activeTab === 'driver' ? (
+            filteredDriversList.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                Belum ada data driver ditemukan.
+              </div>
+            ) : (
+              <div>
+                {filteredDriversList.map((drv) => (
+                  <button
+                    key={drv.id}
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => ({ ...prev, driverId: drv.id }));
+                      setDetailMode('driver');
+                      setMobileShowDetail(true);
+                    }}
+                    className="w-full text-left px-4 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex items-center gap-3 cursor-pointer"
+                  >
+                    {isSafeImageSrc(drv.foto) ? (
+                      <img
+                        src={drv.foto}
+                        alt={drv.nama}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-sm flex items-center justify-center shrink-0">
+                        {drv.nama?.charAt(0).toUpperCase() || 'D'}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {drv.nama}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                            drv.status === 'Aktif'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : drv.status === 'Tugas'
+                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          {drv.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums mt-0.5">
+                        {drv.telepon || 'Tanpa telepon'} {drv.noSim ? `• SIM ${drv.noSim}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : (
+            <div>
+              {activeTab === 'data' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailMode('table');
+                    setSelectedReportDetail(null);
+                    setMobileShowDetail(true);
+                  }}
+                  className={`w-full text-left px-4 py-3 transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                    detailMode === 'table'
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-l-4 border-emerald-600'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                  }`}
+                >
+                  <div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Ringkasan Tabel &amp; Cetak A4
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {filteredReports.length} lokasi • {totalPorsiTerdistribusi.toLocaleString('id-ID')} porsi
+                    </p>
+                  </div>
+                  <TableProperties className="w-4 h-4 text-emerald-600 shrink-0" />
+                </button>
+              )}
+
+              {masterReportsList.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  Belum ada laporan distribusi pada filter ini.
+                </div>
+              ) : (
+                masterReportsList.map((rep) => {
+                  const isActive = detailMode === 'report' && selectedReportDetail?.id === rep.id;
+                  return (
+                    <button
+                      key={rep.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedReportDetail(rep);
+                        setDetailMode('report');
+                        setMobileShowDetail(true);
+                      }}
+                      className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer space-y-1.5 ${
+                        isActive
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-l-4 border-emerald-600'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 border-l-4 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 line-clamp-1">
+                          {rep.namaInstansi}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-100/80 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold tabular-nums shrink-0">
+                          {rep.jumlahPenerimaManfaat} Porsi
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 gap-2">
+                        <span className="truncate">{rep.driverNama || 'Driver'}</span>
+                        <span className="tabular-nums shrink-0 font-medium">
+                          {rep.tanggal}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                          Kirim {rep.jamPengiriman || '-'} • Jemput {rep.jamPenjemputan || '-'}
+                        </span>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          {rep.status || 'Selesai'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">Laporan Distribusi</h1>
-            <p className="text-blue-100 text-xs sm:text-sm mt-1 max-w-2xl">
-              Pusat pencatatan distribusi porsi makanan bergizi, penugasan driver, dan validasi serah terima ompreng sekolah / instansi sasaran.
-            </p>
+          )
+        }
+        detailContent={
+          <div className="space-y-6">
+      {/* ========================================================================= */}
+      {/* DETAIL INLINE: SELECTED REPORT WORKSPACE */}
+      {/* ========================================================================= */}
+      {detailMode === 'report' && selectedReportDetail && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                  {selectedReportDetail.status || 'Selesai'}
+                </span>
+                <span className="text-xs font-mono text-slate-400">{selectedReportDetail.id}</span>
+              </div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                {selectedReportDetail.namaInstansi}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedReportDetail(null);
+                  setDetailMode('form');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Input Laporan Baru</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPrintModalOpen(true)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak A4</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleDeleteReport(selectedReportDetail.id, selectedReportDetail.namaInstansi);
+                  setSelectedReportDetail(null);
+                  setDetailMode(activeTab === 'data' ? 'table' : 'form');
+                }}
+                className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/15 self-start sm:self-auto">
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <div className="text-xs">
-              <p className="font-semibold text-white">Single Source of Truth</p>
-              <p className="text-blue-200">Terintegrasi Master Template & Penerima Manfaat</p>
+          <div className="p-6 space-y-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-500 block">Tanggal Kirim</span>
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1 block">
+                  {selectedReportDetail.tanggal}
+                </span>
+              </div>
+              <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60">
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 block">Total Porsi</span>
+                <span className="text-sm font-bold text-emerald-800 dark:text-emerald-200 tabular-nums mt-1 block">
+                  {selectedReportDetail.jumlahPenerimaManfaat.toLocaleString('id-ID')} Porsi
+                </span>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-500 block">Distributor / Driver</span>
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1 block truncate">
+                  {selectedReportDetail.driverNama}
+                </span>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-500 block">Jam Kirim / Jemput</span>
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1 block">
+                  {selectedReportDetail.jamPengiriman || '-'} / {selectedReportDetail.jamPenjemputan || '-'}
+                </span>
+              </div>
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                  1. Dokumentasi Pengiriman
+                </span>
+                {isSafeImageSrc(selectedReportDetail.dokPengiriman) ? (
+                  <img
+                    src={selectedReportDetail.dokPengiriman}
+                    alt="Foto Pengiriman"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-64 object-cover rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-full h-64 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-center text-xs text-slate-400">
+                    Tidak ada foto pengiriman
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                  2. Dokumentasi Penjemputan
+                </span>
+                {isSafeImageSrc(selectedReportDetail.dokPenjemputan) ? (
+                  <img
+                    src={selectedReportDetail.dokPenjemputan}
+                    alt="Foto Penjemputan"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-64 object-cover rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-full h-64 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-center text-xs text-slate-400">
+                    Tidak ada foto penjemputan
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {selectedReportDetail.catatan && (
+              <div className="bg-amber-50 dark:bg-amber-950/40 p-4 rounded-xl border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200">
+                <span className="font-bold block mb-1">Catatan Operasional:</span>
+                {selectedReportDetail.catatan}
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Sub-Menu Navigation Tabs */}
-        <div className="flex items-center gap-2 mt-6 pt-4 border-t border-white/15 overflow-x-auto pb-1">
-          <button
-            onClick={() => handleTabChange('form')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all whitespace-nowrap ${
-              activeTab === 'form'
-                ? 'bg-white text-blue-900 shadow-md font-semibold'
-                : 'bg-white/10 hover:bg-white/20 text-white'
-            }`}
-          >
-            <ClipboardEdit className="w-4 h-4" />
-            Form Distribusi
-          </button>
-
-          <button
-            onClick={() => handleTabChange('data')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all whitespace-nowrap ${
-              activeTab === 'data'
-                ? 'bg-white text-blue-900 shadow-md font-semibold'
-                : 'bg-white/10 hover:bg-white/20 text-white'
-            }`}
-          >
-            <TableProperties className="w-4 h-4" />
-            Data Distribusi
-            {reports.length > 0 && (
-              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                activeTab === 'data' ? 'bg-blue-100 text-blue-800' : 'bg-white/20 text-white'
-              }`}>
-                {reports.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => handleTabChange('driver')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all whitespace-nowrap ${
-              activeTab === 'driver'
-                ? 'bg-white text-blue-900 shadow-md font-semibold'
-                : 'bg-white/10 hover:bg-white/20 text-white'
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            Driver
-            {drivers.length > 0 && (
-              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                activeTab === 'driver' ? 'bg-blue-100 text-blue-800' : 'bg-white/20 text-white'
-              }`}>
-                {drivers.length}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SUB MENU 1: FORM DISTRIBUSI */}
       {/* ========================================================================= */}
-      {activeTab === 'form' && (
-        <div className="max-w-4xl mx-auto bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="bg-gradient-to-r from-slate-100 to-slate-50 dark:from-slate-800 dark:to-slate-900 px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      {detailMode === 'form' && (
+        <div className="w-full bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+          <div className="bg-slate-50/80 dark:bg-slate-800/60 px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-400 flex items-center justify-center font-bold">
                 <ClipboardEdit className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">Form Pengisian Distribusi Makanan</h2>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">Form Pengisian Distribusi Makanan</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Isi detail pengiriman dan penjemputan ompreng ke sekolah/instansi sasaran
                 </p>
@@ -915,7 +1230,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
             <button
               type="button"
               onClick={fetchInitialData}
-              className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+              className="p-2 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition cursor-pointer"
               title="Sinkronisasi Data Terkini"
             >
               <RefreshCw className="w-4 h-4" />
@@ -1242,7 +1557,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3.5 px-6 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 transition-all text-base disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all text-sm sm:text-base disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isSubmitting ? (
                   <>
@@ -1258,138 +1573,14 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </button>
             </div>
           </form>
-
-          {/* Riwayat Laporan Distribusi Terbaru dari Database MySQL */}
-          <div className="mt-6 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <TableProperties className="w-4 h-4 text-blue-600" />
-                  <span>Riwayat Laporan Distribusi Terbaru (MySQL)</span>
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Menampilkan pratinjau dokumentasi pengiriman &amp; penjemputan yang tersimpan di database MySQL.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTabChange('data')}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
-              >
-                Lihat Semua ({reports.length})
-              </button>
-            </div>
-
-            {reports.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                Belum ada riwayat laporan distribusi tersimpan.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                {reports.slice(0, 8).map((rep) => {
-                  return (
-                    <div
-                      key={rep.id}
-                      className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition"
-                    >
-                      <div className="space-y-1 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
-                            {rep.namaInstansi}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold">
-                            {rep.jumlahPenerimaManfaat} Porsi
-                          </span>
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>{rep.status || 'Selesai'}</span>
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
-                          <span>Tanggal: <strong className="text-slate-700 dark:text-slate-200">{rep.tanggal}</strong></span>
-                          <span>Distributor: <strong className="text-slate-700 dark:text-slate-200">{rep.driverNama}</strong></span>
-                          <span>Kirim: <strong className="text-emerald-600 dark:text-emerald-400">{rep.jamPengiriman || '-'} WIB</strong></span>
-                          {rep.jamPenjemputan && (
-                            <span>Jemput: <strong className="text-amber-600 dark:text-amber-400">{rep.jamPenjemputan} WIB</strong></span>
-                          )}
-                        </div>
-                        {rep.catatan && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-1">
-                            Catatan: {rep.catatan}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {isSafeImageSrc(rep.dokPengiriman) ? (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedReportDetail(rep)}
-                            className="relative group w-16 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 cursor-pointer"
-                            title="Pratinjau Foto Pengiriman"
-                          >
-                            <img
-                              src={rep.dokPengiriman}
-                              alt="Foto Pengiriman"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                            <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[9px] font-bold text-center py-0.5">
-                              Kirim
-                            </span>
-                          </button>
-                        ) : (
-                          <div className="w-16 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-[10px] text-slate-400">
-                            No Kirim
-                          </div>
-                        )}
-
-                        {isSafeImageSrc(rep.dokPenjemputan) ? (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedReportDetail(rep)}
-                            className="relative group w-16 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 cursor-pointer"
-                            title="Pratinjau Foto Penjemputan"
-                          >
-                            <img
-                              src={rep.dokPenjemputan}
-                              alt="Foto Penjemputan"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                            <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[9px] font-bold text-center py-0.5">
-                              Jemput
-                            </span>
-                          </button>
-                        ) : (
-                          <div className="w-16 h-12 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-[10px] text-slate-400">
-                            No Jemput
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReportDetail(rep)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
-                          title="Lihat Detail"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </div>
       )}
 
       {/* ========================================================================= */}
       {/* SUB MENU 2: DATA DISTRIBUSI */}
       {/* ========================================================================= */}
-      {activeTab === 'data' && (
-        <div className="space-y-6">
+      {detailMode === 'table' && (
+        <div className="space-y-5">
           {/* Filter & Summary Bar */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -1569,7 +1760,11 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                             {isSafeImageSrc(rep.dokPengiriman) ? (
                               <button
                                 type="button"
-                                onClick={() => setSelectedReportDetail(rep)}
+                                onClick={() => {
+                                  setSelectedReportDetail(rep);
+                                  setDetailMode('report');
+                                  setMobileShowDetail(true);
+                                }}
                                 className="relative w-12 h-9 rounded-md overflow-hidden border border-emerald-300 dark:border-emerald-700 bg-slate-900 cursor-pointer"
                                 title="Foto Pengiriman"
                               >
@@ -1588,7 +1783,11 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                             {isSafeImageSrc(rep.dokPenjemputan) ? (
                               <button
                                 type="button"
-                                onClick={() => setSelectedReportDetail(rep)}
+                                onClick={() => {
+                                  setSelectedReportDetail(rep);
+                                  setDetailMode('report');
+                                  setMobileShowDetail(true);
+                                }}
                                 className="relative w-12 h-9 rounded-md overflow-hidden border border-blue-300 dark:border-blue-700 bg-slate-900 cursor-pointer"
                                 title="Foto Penjemputan"
                               >
@@ -1614,7 +1813,11 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                         <td className="p-3.5 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <button
-                              onClick={() => setSelectedReportDetail(rep)}
+                              onClick={() => {
+                                  setSelectedReportDetail(rep);
+                                  setDetailMode('report');
+                                  setMobileShowDetail(true);
+                                }}
                               className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition"
                               title="Detail Dokumentasi & Laporan"
                             >
@@ -1642,12 +1845,12 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       {/* ========================================================================= */}
       {/* SUB MENU 3: DRIVER */}
       {/* ========================================================================= */}
-      {activeTab === 'driver' && (
+      {detailMode === 'driver' && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-blue-600" />
+                <UserCheck className="w-5 h-5 text-emerald-600" />
                 Daftar Petugas Driver
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -1657,7 +1860,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
             <button
               onClick={() => handleOpenDriverModal()}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 transition self-start sm:self-auto"
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 transition self-start sm:self-auto cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Tambah Driver Baru
@@ -1665,21 +1868,27 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           </div>
 
           {/* Driver Grid Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {drivers.map(drv => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {filteredDriversList.map(drv => (
               <div
                 key={drv.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm hover:shadow-md transition relative overflow-hidden group"
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs hover:shadow-md transition relative overflow-hidden group"
               >
                 <div className="flex items-start gap-4">
                   {/* Foto Driver */}
                   <div className="relative">
-                    <img
-                      src={isSafeImageSrc(drv.foto) ? drv.foto : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}
-                      alt={drv.nama}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-500/30 shadow-sm"
-                    />
+                    {isSafeImageSrc(drv.foto) ? (
+                      <img
+                        src={drv.foto}
+                        alt={drv.nama}
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500/30 shadow-xs"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-xl flex items-center justify-center border border-emerald-200 dark:border-emerald-800">
+                        {drv.nama?.charAt(0).toUpperCase() || 'D'}
+                      </div>
+                    )}
                     <span className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white dark:border-slate-900 ${
                       drv.status === 'Aktif' ? 'bg-emerald-500' : drv.status === 'Tugas' ? 'bg-amber-500' : 'bg-slate-400'
                     }`} />
@@ -1756,11 +1965,14 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           </div>
         </div>
       )}
+          </div>
+        }
+      />
 
       {/* ========================================================================= */}
-      {/* MODAL: REPORT DETAIL & DOKUMENTASI */}
+      {/* MODAL: REPORT DETAIL & DOKUMENTASI (LEGACY FALLBACK WHEN OPENED FROM TABLE) */}
       {/* ========================================================================= */}
-      {selectedReportDetail && (
+      {false && selectedReportDetail && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-8">
             <div className="bg-blue-600 p-5 text-white flex items-center justify-between">
@@ -2039,12 +2251,18 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 <label className="block font-semibold mb-1.5 text-slate-700 dark:text-slate-300">Foto Profile Driver *</label>
                 <div className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl">
                   <div className="relative flex-shrink-0">
-                    <img
-                      src={isSafeImageSrc(driverFormData.foto) ? driverFormData.foto : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}
-                      alt="Preview Foto Driver"
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-xl object-cover border-2 border-blue-500/40 shadow-sm"
-                    />
+                    {isSafeImageSrc(driverFormData.foto) ? (
+                      <img
+                        src={driverFormData.foto}
+                        alt="Preview Foto Driver"
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-xl object-cover border-2 border-emerald-500/40 shadow-sm"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-lg flex items-center justify-center border border-emerald-200 dark:border-emerald-800">
+                        {driverFormData.nama?.charAt(0).toUpperCase() || 'D'}
+                      </div>
+                    )}
                     {driverFormData.foto && (
                       <button
                         type="button"

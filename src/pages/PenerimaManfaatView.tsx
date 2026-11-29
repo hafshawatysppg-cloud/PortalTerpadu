@@ -2122,11 +2122,11 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/80 p-4 md:p-6 lg:p-8 space-y-6 text-slate-800 font-sans">
+    <div className="w-full space-y-6 text-slate-800 dark:text-slate-100 font-sans">
       
       {/* Toast Notification */}
       {toastMessage && (
-        <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-xl backdrop-blur-md transition-all duration-300 ${
+        <div className={`fixed top-16 right-5 z-50 flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-xl backdrop-blur-md transition-all duration-300 ${
           toastMessage.type === 'success' 
             ? 'bg-emerald-600 text-white shadow-emerald-900/10' 
             : 'bg-rose-600 text-white shadow-rose-900/10'

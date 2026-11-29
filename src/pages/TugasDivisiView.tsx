@@ -652,10 +652,10 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
   const overallProgress = overallTotalChecklists > 0 ? Math.round((overallCompletedCount / overallTotalChecklists) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 p-4 sm:p-6 lg:p-8 space-y-6 font-sans antialiased text-slate-800 dark:text-slate-100">
+    <div className="w-full space-y-6 font-sans antialiased text-slate-800 dark:text-slate-100">
       {/* Toast Notification */}
       {notification && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl border backdrop-blur-xl flex items-center gap-3 animate-slide-up transition-all ${
+        <div className={`fixed bottom-24 md:bottom-6 right-5 md:right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl border backdrop-blur-xl flex items-center gap-3 animate-slide-up transition-all ${
           notification.type === 'success' 
             ? 'bg-emerald-500/95 text-white border-emerald-400' 
             : 'bg-rose-500/95 text-white border-rose-400'

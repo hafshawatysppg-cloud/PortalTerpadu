@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginView } from './pages/auth/LoginView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
+import { MobileBottomDock } from './components/layout/MobileBottomDock';
 import { GlobalSearchModal } from './components/common/GlobalSearchModal';
 
 // Pages
@@ -129,6 +130,18 @@ const PortalMain: React.FC = () => {
       }
       return next;
     });
+  }, []);
+
+  // Global Ctrl+K / Cmd+K Quick Search Shortcut
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   // Auto-redirect to dashboard root if user is authenticated while on /login
@@ -315,17 +328,32 @@ const PortalMain: React.FC = () => {
     pathname: currentPath,
   };
 
+  const isSplitViewRoute =
+    checkAccess(currentPath) &&
+    !currentPath.startsWith('/gizi/food-cost') &&
+    !currentPath.startsWith('/food-cost') &&
+    !currentPath.startsWith('/akuntan/food-cost') &&
+    (currentPath.startsWith('/laporan-distribusi') ||
+      currentPath.startsWith('/gizi') ||
+      currentPath.startsWith('/master-menu') ||
+      currentPath.startsWith('/siklus-menu') ||
+      currentPath.startsWith('/monitoring-suhu') ||
+      currentPath.startsWith('/akuntan') ||
+      currentPath.startsWith('/e-surat') ||
+      currentPath.startsWith('/esurat'));
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">
+    <div className="w-screen h-screen overflow-hidden print:w-auto print:h-auto print:overflow-visible bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <Header
         currentPath={currentPath}
         onToggleSidebar={handleToggleSidebar}
         onNavigate={handleNavigate}
         darkMode={darkMode}
         onToggleDarkMode={toggleDarkMode}
+        onOpenSearch={() => setIsSearchOpen(true)}
       />
 
-      <div className="flex flex-1 overflow-hidden relative">
+      <div className="flex flex-1 min-h-0 overflow-hidden relative print:overflow-visible print:h-auto">
         <Sidebar
           currentPath={currentPath}
           onNavigate={handleNavigate}
@@ -333,8 +361,14 @@ const PortalMain: React.FC = () => {
           onClose={handleCloseSidebar}
         />
 
-        <main className="flex-1 overflow-y-auto p-3 sm:p-5 md:p-6 lg:p-8">
-          <div className="max-w-7xl mx-auto space-y-6">
+        <main
+          className={
+            isSplitViewRoute
+              ? 'flex-1 min-w-0 min-h-0 overflow-hidden print:overflow-visible print:h-auto'
+              : 'flex-1 min-w-0 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 md:pb-6 print:p-0 print:overflow-visible print:h-auto'
+          }
+        >
+          <div className={isSplitViewRoute ? 'w-full h-full print:h-auto' : 'w-full space-y-6'}>
             {guardRoute(
               <Routes location={normalizedLocation}>
                 {/* Halaman Utama / Dashboard */}
@@ -554,6 +588,12 @@ const PortalMain: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <MobileBottomDock
+        currentPath={currentPath}
+        onNavigate={handleNavigate}
+        checkAccess={checkAccess}
+      />
 
       <GlobalSearchModal
         isOpen={isSearchOpen}
