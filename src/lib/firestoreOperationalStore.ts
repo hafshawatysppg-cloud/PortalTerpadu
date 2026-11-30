@@ -659,6 +659,35 @@ export async function updateAkuntanConfigDoc(patch: Partial<AkuntanConfigState>)
   }
 }
 
+export async function fetchPortalSettingPayload<T = unknown>(key: string): Promise<T | null> {
+  try {
+    const res = await fetch(`/api/portal-settings/${encodeURIComponent(key)}`);
+    if (!res.ok) return null;
+    const json = await safeParseJson<{ success?: boolean; data?: T | null }>(res);
+    return json?.success ? (json.data ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePortalSettingPayload<T = unknown>(
+  key: string,
+  payload: T,
+  category: string = 'akuntan'
+): Promise<void> {
+  const res = await fetch(`/api/portal-settings/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      category,
+      payload: sanitizeForFirestore(payload)
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`Gagal menyimpan pengaturan ${key} (HTTP ${res.status})`);
+  }
+}
+
 export async function saveAkuntanItemDoc<T extends { id: string }>(
   collectionName: string,
   item: T

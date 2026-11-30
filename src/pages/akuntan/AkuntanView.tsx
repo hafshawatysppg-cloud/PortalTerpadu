@@ -484,6 +484,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     return saved?.records || [];
   });
   const [isSyncingPetugas, setIsSyncingPetugas] = useState<boolean>(false);
+  const [slipGajiSyncNonce, setSlipGajiSyncNonce] = useState<number>(0);
+  const [slipGajiPeriodeState, setSlipGajiPeriodeState] = useState<{ isLocked: boolean; isSyncing: boolean }>({
+    isLocked: false,
+    isSyncing: false
+  });
 
   // Per-date Lock State Map & Saved Rekap Gaji Harian Map
   const [gajiKaryawanLockedMap, setGajiKaryawanLockedMap] = useState<Record<string, boolean>>(
@@ -2143,29 +2148,18 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     }
   }, []);
 
-  // Sinkronisasi data Gaji Karyawan dengan Slip Gaji Harian dari Menu Daftar Petugas
+  // Sinkronisasi data Gaji Karyawan dengan data terbaru Daftar Petugas & Slip Gaji Harian (hanya dipicu klik admin, lalu langsung mengunci data)
   const syncGajiKaryawanFromPetugas = React.useCallback(async (targetDate: string, isAuto: boolean = false) => {
-    const cfg = getAkuntanConfigsSnapshot();
-    const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[targetDate]);
-    const savedForDate = cfg.rekapGajiHarianMap?.[targetDate];
-
-    if (lockedForDate) {
-      if (isAuto) {
-        if (savedForDate?.records && savedForDate.records.length > 0) {
-          setGajiKaryawan(savedForDate.records);
-        }
-        return;
-      }
-      triggerToast('Data Rincian Petugas tanggal ini sudah dikunci. Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang.');
+    if (isAuto) {
       return;
     }
 
-    if (isAuto) {
-      const isConfigured = Boolean(cfg.gajiKaryawanConfigured);
-      if (!isConfigured) {
-        setGajiKaryawan([]);
-        return;
-      }
+    const cfg = getAkuntanConfigsSnapshot();
+    const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[targetDate]);
+
+    if (lockedForDate) {
+      triggerToast('Data Rincian Petugas tanggal ini sudah dikunci. Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang dari Daftar Petugas.');
+      return;
     }
 
     setIsSyncingPetugas(true);
@@ -2174,36 +2168,78 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       let currentJabList = masterSyncRef.current.effectiveJabatanList;
       let currentPetList = masterSyncRef.current.effectivePetugasMasterList;
 
-      if (!isAuto || (currentDivList.length === 0 && currentJabList.length === 0)) {
-        try {
-          if (!isAuto) {
-            await fetch('/api/petugas/sync-master-divisi', { method: 'POST' });
-          }
-          const [divRows, jabRows, petRows] = await Promise.all([
-            fetchDivisiFallback(),
-            fetchJabatanFallback(),
-            fetchPetugasFallback()
-          ]);
-          if (divRows.length > 0) {
-            currentDivList = divRows;
-            setMasterDivisiFallback(divRows);
-          }
-          if (jabRows.length > 0) {
-            currentJabList = jabRows;
-            setMasterJabatanFallback(jabRows);
-          }
-          if (petRows.length > 0) {
-            currentPetList = petRows;
-            setPetugasMasterFallback(petRows);
-          }
-        } catch (_) {}
+      try {
+        await fetch('/api/petugas/sync-master-divisi', { method: 'POST' });
+      } catch (_) {}
+
+      const [divRows, jabRows, petRows, absensiRes, slipRes] = await Promise.all([
+        fetchDivisiFallback(),
+        fetchJabatanFallback(),
+        fetchPetugasFallback(),
+        fetch(`/api/petugas/absensi?tanggal=${encodeURIComponent(targetDate)}`).catch(() => null),
+        fetch(`/api/petugas/slip-gaji?tanggal=${encodeURIComponent(targetDate)}`).catch(() => null)
+      ]);
+
+      if (divRows.length > 0) {
+        currentDivList = divRows;
+        setMasterDivisiFallback(divRows);
+      }
+      if (jabRows.length > 0) {
+        currentJabList = jabRows;
+        setMasterJabatanFallback(jabRows);
+      }
+      if (petRows.length > 0) {
+        currentPetList = petRows;
+        setPetugasMasterFallback(petRows);
       }
 
-      const res = await fetch(`/api/petugas/slip-gaji?tanggal=${targetDate}`);
-      const json = await res.json();
-      let slips: any[] = json.success && Array.isArray(json.data) ? json.data : [];
+      const slipJson = slipRes && slipRes.ok ? await slipRes.json().catch(() => null) : null;
+      let slips: any[] = slipJson?.success && Array.isArray(slipJson.data) ? slipJson.data : [];
 
-      if (slips.length === 0 && !isAuto) {
+      const absensiJson = absensiRes && absensiRes.ok ? await absensiRes.json().catch(() => null) : null;
+      const savedAbsensi =
+        absensiJson?.success &&
+        absensiJson.data &&
+        absensiJson.data.statusRekap !== 'Draft' &&
+        Array.isArray(absensiJson.data.items)
+          ? absensiJson.data
+          : null;
+
+      if (savedAbsensi) {
+        const presentItems = savedAbsensi.items.filter(
+          (it: any) => it.statusAbsensi === 'Hadir' || it.statusAbsensi === 'Setengah Hari'
+        );
+        slips = presentItems.map((it: any, idx: number) => {
+          const matchedSlip = slips.find(
+            (s: any) =>
+              (it.petugasId && s.petugasId === it.petugasId) ||
+              (it.namaPetugas && String(s.namaPetugas || '').trim().toLowerCase() === String(it.namaPetugas).trim().toLowerCase())
+          );
+          const kehadiranHari =
+            it.kehadiranHari !== undefined
+              ? Number(it.kehadiranHari)
+              : it.statusAbsensi === 'Setengah Hari'
+              ? 0.5
+              : 1;
+          return {
+            ...(matchedSlip || {}),
+            id: matchedSlip?.id || generateUniqueDocId(`SLIP_${targetDate}`),
+            nomorSlip:
+              matchedSlip?.nomorSlip ||
+              `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
+            tanggal: targetDate,
+            petugasId: it.petugasId,
+            nomorPetugas: it.nomorPetugas,
+            namaPetugas: it.namaPetugas,
+            jabatan: it.jabatan,
+            kehadiranHari,
+            tarifGajiPerHari: it.besaranGaji ?? matchedSlip?.tarifGajiPerHari ?? 120000,
+            tanggalBayar: targetDate
+          };
+        });
+      }
+
+      if (slips.length === 0 && !savedAbsensi) {
         try {
           const genRes = await fetch('/api/petugas/slip-gaji/batch-generate', {
             method: 'POST',
@@ -2217,80 +2253,77 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         } catch (_) {}
       }
 
-      if (slips.length === 0 && !isAuto) {
-        try {
-          let rawPetList: any[] = currentPetList;
-          if (rawPetList.length === 0) {
-            const petRes = await fetch('/api/petugas');
-            const petJson = await petRes.json();
-            if (petJson.success && Array.isArray(petJson.data)) {
-              rawPetList = petJson.data;
-            }
-          }
-          if (rawPetList.length > 0) {
-            const activePetugas = rawPetList.filter((p: any) => p.status === 'Aktif');
-            slips = (activePetugas.length > 0 ? activePetugas : rawPetList).map((p: any, idx: number) => {
-              const resolvedPet = resolveJabatanAndDivisiFromMaster({
-                rawJabatan: p.jabatan,
-                rawDivisi: p.divisi,
-                rawKodeDivisi: p.kodeDivisi,
-                divisiList: currentDivList,
-                jabatanList: currentJabList
-              });
-              return {
-                id: generateUniqueDocId(`SLIP_${targetDate}`),
-                nomorSlip: `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-                tanggal: targetDate,
-                petugasId: p.id,
-                nomorPetugas: p.nomor || `PTG-${String(idx + 1).padStart(2, '0')}`,
-                namaPetugas: p.nama,
-                jabatan: resolvedPet.jabatan,
-                divisi: resolvedPet.divisi,
-                kodeDivisi: resolvedPet.kodeDivisi,
-                kehadiranHari: 1,
-                tarifGajiPerHari: p.besaranGaji || 120000,
-                gajiPokokHarian: p.besaranGaji || 120000,
-                uangMakanHarian: 0,
-                uangTransportHarian: 0,
-                uangLemburHarian: 0,
-                bonusHarian: 0,
-                potonganHarian: 0,
-                totalPenghasilanKotor: p.besaranGaji || 120000,
-                totalGajiBersih: p.besaranGaji || 120000,
-                metodePembayaran: p.namaBank === 'Tunai' ? 'Tunai' : (p.namaBank || 'Transfer Bank'),
-                statusPembayaran: 'Lunas',
-                tanggalBayar: targetDate
-              };
-            });
-          }
-        } catch (_) {}
+      if (slips.length === 0 && !savedAbsensi && currentPetList.length > 0) {
+        const activePetugas = currentPetList.filter((p: any) => p.status === 'Aktif');
+        slips = (activePetugas.length > 0 ? activePetugas : currentPetList).map((p: any, idx: number) => {
+          const resolvedPet = resolveJabatanAndDivisiFromMaster({
+            rawJabatan: p.jabatan,
+            rawDivisi: p.divisi,
+            rawKodeDivisi: p.kodeDivisi,
+            divisiList: currentDivList,
+            jabatanList: currentJabList
+          });
+          return {
+            id: generateUniqueDocId(`SLIP_${targetDate}`),
+            nomorSlip: `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
+            tanggal: targetDate,
+            petugasId: p.id,
+            nomorPetugas: p.nomor || `PTG-${String(idx + 1).padStart(2, '0')}`,
+            namaPetugas: p.nama,
+            jabatan: resolvedPet.jabatan,
+            divisi: resolvedPet.divisi,
+            kodeDivisi: resolvedPet.kodeDivisi,
+            kehadiranHari: 1,
+            tarifGajiPerHari: p.besaranGaji ?? 120000,
+            gajiPokokHarian: p.besaranGaji ?? 120000,
+            uangMakanHarian: 0,
+            uangTransportHarian: 0,
+            uangLemburHarian: 0,
+            bonusHarian: 0,
+            potonganHarian: 0,
+            totalPenghasilanKotor: p.besaranGaji ?? 120000,
+            totalGajiBersih: p.besaranGaji ?? 120000,
+            metodePembayaran: p.namaBank === 'Tunai' ? 'Tunai' : (p.namaBank || 'Transfer Bank'),
+            statusPembayaran: 'Lunas',
+            tanggalBayar: targetDate
+          };
+        });
       }
 
       if (slips.length > 0) {
         const existingGaji = getGajiKaryawanSnapshot();
         const mappedKaryawan: GajiKaryawanRecord[] = slips.map((s: any, idx: number) => {
-          const kehadiran = Number(s.kehadiranHari !== undefined ? s.kehadiranHari : 1);
-          const tarifHarian = Number(s.tarifGajiPerHari || s.gajiPokokHarian || 120000);
-          const gajiPokok = Number(s.gajiPokokHarian || Math.round(kehadiran * tarifHarian));
-          const tunjanganHadir = Number((s.uangMakanHarian || 0) + (s.uangTransportHarian || 0));
-          const uangLembur = Number(s.uangLemburHarian || 0);
-          const bonusKinerja = Number(s.bonusHarian || 0);
-          const totalPotongan = Number(s.potonganHarian || 0);
-          const totalPenerimaan = Number(s.totalPenghasilanKotor || (gajiPokok + tunjanganHadir + uangLembur + bonusKinerja));
-          const gajiBersih = Number(s.totalGajiBersih || Math.max(0, totalPenerimaan - totalPotongan));
-          const existing = existingGaji.find((g) => g.nomorSlip === s.nomorSlip);
-
           const matchedPet = currentPetList.find(
             (p) =>
-              p.id === s.petugasId ||
+              (s.petugasId && p.id === s.petugasId) ||
               (s.nomorPetugas && p.nomor === s.nomorPetugas) ||
               (s.namaPetugas && p.nama.trim().toLowerCase() === String(s.namaPetugas).trim().toLowerCase())
           );
 
+          const kehadiran = Number(s.kehadiranHari !== undefined ? s.kehadiranHari : 1);
+          const tarifHarian = Number(
+            matchedPet && matchedPet.besaranGaji !== undefined && matchedPet.besaranGaji !== null
+              ? matchedPet.besaranGaji
+              : s.tarifGajiPerHari ?? s.gajiPokokHarian ?? 120000
+          );
+          const gajiPokok = Math.round(kehadiran * tarifHarian);
+          const tunjanganHadir = Number((s.uangMakanHarian || 0) + (s.uangTransportHarian || 0));
+          const uangLembur = Number(s.uangLemburHarian || 0);
+          const bonusKinerja = Number(s.bonusHarian || 0);
+          const totalPotongan = Number(s.potonganHarian || 0);
+          const totalPenerimaan = gajiPokok + tunjanganHadir + uangLembur + bonusKinerja;
+          const gajiBersih = Math.max(0, totalPenerimaan - totalPotongan);
+          const existing = existingGaji.find(
+            (g) =>
+              g.tanggalBayar === targetDate &&
+              ((s.nomorSlip && g.nomorSlip === s.nomorSlip) ||
+                (matchedPet?.nama && g.nama.trim().toLowerCase() === matchedPet.nama.trim().toLowerCase()))
+          );
+
           const resolvedMaster = resolveJabatanAndDivisiFromMaster({
-            rawJabatan: s.jabatan,
-            rawDivisi: s.divisi,
-            rawKodeDivisi: s.kodeDivisi,
+            rawJabatan: matchedPet?.jabatan || s.jabatan,
+            rawDivisi: matchedPet?.divisi || s.divisi,
+            rawKodeDivisi: matchedPet?.kodeDivisi || s.kodeDivisi,
             petugasJabatan: matchedPet?.jabatan,
             petugasDivisi: matchedPet?.divisi,
             petugasKodeDivisi: matchedPet?.kodeDivisi,
@@ -2298,52 +2331,77 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             jabatanList: currentJabList
           });
 
+          const rawBank = matchedPet?.namaBank || s.metodePembayaran || '';
+          const rekeningBank =
+            rawBank === 'Tunai' ? 'Tunai (Kas Dapur)' : rawBank || 'Transfer Bank';
+
           return {
             id: existing?.id || s.id || generateUniqueDocId(`GK_${targetDate}`),
             nomorSlip: s.nomorSlip || `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-            nik: s.nomorPetugas || s.petugasId || `PTG-${String(idx + 1).padStart(2, '0')}`,
-            nama: s.namaPetugas || s.nama || `Petugas ${idx + 1}`,
+            nik: matchedPet?.nomor || s.nomorPetugas || s.petugasId || `PTG-${String(idx + 1).padStart(2, '0')}`,
+            nama: matchedPet?.nama || s.namaPetugas || s.nama || `Petugas ${idx + 1}`,
             jabatan: resolvedMaster.jabatan || s.jabatan || 'Staf Operasional',
             divisi: resolvedMaster.divisi || s.divisi || resolvedMaster.jabatan || s.jabatan || 'Operasional SPPG',
             kodeDivisi: resolvedMaster.kodeDivisi || s.kodeDivisi || '',
             tipeGaji: 'Harian',
             hariKerja: kehadiran,
             kehadiranHari: kehadiran,
-            gajiPokok: gajiPokok,
-            tunjanganHadir: tunjanganHadir,
-            uangLembur: uangLembur,
-            bonusKinerja: bonusKinerja,
+            gajiPokok,
+            tunjanganHadir,
+            uangLembur,
+            bonusKinerja,
             potonganBpjs: 0,
             potonganAbsensi: totalPotongan,
-            totalPenerimaan: totalPenerimaan,
-            totalPotongan: totalPotongan,
-            gajiBersih: gajiBersih,
+            totalPenerimaan,
+            totalPotongan,
+            gajiBersih,
             periode: s.hariTanggalFormatted || `Harian (${targetDate})`,
-            tanggalBayar: s.tanggalBayar || s.tanggal || targetDate,
-            statusBayar: s.statusPembayaran === 'Lunas' ? 'Lunas' : (s.statusPembayaran || 'Menunggu Verifikasi'),
-            rekeningBank: s.metodePembayaran === 'Tunai' ? 'Tunai (Kas Dapur)' : (s.metodePembayaran || 'Transfer Bank')
+            tanggalBayar: targetDate,
+            statusBayar: s.statusPembayaran === 'Lunas' ? 'Lunas' : (s.statusPembayaran || 'Lunas'),
+            rekeningBank
           };
         });
+
+        const totalPokok = mappedKaryawan.reduce((sum, item) => sum + (item.gajiPokok || 0), 0);
+        const totalBersih = mappedKaryawan.reduce((sum, item) => sum + (item.gajiBersih || 0), 0);
+        const allPaid = mappedKaryawan.every(
+          (r) => r.statusBayar === 'Lunas' || r.statusBayar === 'Dibayar' || r.statusBayar === 'Sudah Dibayar'
+        );
+        const savedEntry: RekapGajiHarianSavedRecord = {
+          tanggal: targetDate,
+          totalKaryawanMasuk: mappedKaryawan.length,
+          totalGajiPokok: totalPokok,
+          totalGajiBersih: totalBersih,
+          statusPembayaran: allPaid ? 'Lunas / Siap Dicairkan' : 'Menunggu Verifikasi',
+          savedAt: new Date().toISOString(),
+          records: mappedKaryawan
+        };
+
+        const latestCfg = getAkuntanConfigsSnapshot();
+        const updatedLockedMap = { ...(latestCfg.gajiKaryawanLockedMap || {}), [targetDate]: true };
+        const updatedRekapMap = { ...(latestCfg.rekapGajiHarianMap || {}), [targetDate]: savedEntry };
 
         const existingForDate = existingGaji.filter(
           (g) => g.tanggalBayar === targetDate || !g.tanggalBayar
         );
         await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedKaryawan, existingForDate);
-        await updateAkuntanConfigDoc({ gajiKaryawanConfigured: true });
+        await updateAkuntanConfigDoc({
+          gajiKaryawanConfigured: true,
+          gajiKaryawanLockedMap: updatedLockedMap,
+          rekapGajiHarianMap: updatedRekapMap
+        });
         setGajiKaryawan(mappedKaryawan);
-        if (!isAuto) {
-          triggerToast(`Berhasil menyinkronkan ${mappedKaryawan.length} slip gaji harian petugas sesuai Master Divisi. Klik "Simpan Data" untuk menyimpan ke Rekap Gaji Harian!`);
-        }
+        setGajiKaryawanLockedMap(updatedLockedMap);
+        setRekapGajiHarianMap(updatedRekapMap);
+        triggerToast(
+          `Berhasil menyinkronkan ${mappedKaryawan.length} rincian gaji dari data terbaru Daftar Petugas & mengunci data tanggal ${targetDate}!`
+        );
       } else {
-        if (!isAuto) {
-          triggerToast('Data slip gaji harian petugas belum tersedia di menu Daftar Petugas.');
-        }
+        triggerToast('Data petugas / slip gaji harian belum tersedia di menu Daftar Petugas.');
       }
     } catch (err: any) {
       console.error('Error syncing slip gaji harian petugas:', err);
-      if (!isAuto) {
-        triggerToast(err?.message || 'Gagal menyinkronkan data slip gaji petugas ke Firebase.', 'error');
-      }
+      triggerToast(err?.message || 'Gagal menyinkronkan data slip gaji petugas.', 'error');
     } finally {
       setIsSyncingPetugas(false);
     }
@@ -3003,26 +3061,37 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             )}
 
             {/* Sinkronisasi Slip Petugas Button */}
-            {(routeMeta.key === 'rekap-gaji-karyawan' || routeMeta.key === 'rekap-harian-gaji' || routeMeta.key === 'slip-gaji-karyawan') && (
-              <button
-                type="button"
-                onClick={() => syncGajiKaryawanFromPetugas(selectedDate, false)}
-                disabled={isSyncingPetugas || isGajiKaryawanLocked}
-                className={`px-3.5 py-2 font-semibold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap ${
-                  isGajiKaryawanLocked
-                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
-                title={
-                  isGajiKaryawanLocked
-                    ? 'Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang'
-                    : 'Sinkronkan data dengan slip gaji harian dan absensi petugas di menu Daftar Petugas'
-                }
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPetugas ? 'animate-spin' : ''}`} />
-                <span>{isSyncingPetugas ? 'Menyinkronkan Slip...' : 'Sinkronkan Slip Petugas'}</span>
-              </button>
-            )}
+            {(routeMeta.key === 'rekap-gaji-karyawan' || routeMeta.key === 'rekap-harian-gaji' || routeMeta.key === 'slip-gaji-karyawan') && (() => {
+              const isSlipPeriodeTab = routeMeta.key === 'slip-gaji-karyawan';
+              const isLockedBtn = isSlipPeriodeTab ? slipGajiPeriodeState.isLocked : isGajiKaryawanLocked;
+              const isSyncingBtn = isSlipPeriodeTab ? slipGajiPeriodeState.isSyncing : isSyncingPetugas;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSlipPeriodeTab) {
+                      setSlipGajiSyncNonce((n) => n + 1);
+                    } else {
+                      void syncGajiKaryawanFromPetugas(selectedDate, false);
+                    }
+                  }}
+                  disabled={isSyncingBtn || isLockedBtn}
+                  className={`px-3.5 py-2 font-semibold rounded-xl text-xs shadow-xs flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 whitespace-nowrap ${
+                    isLockedBtn
+                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                  title={
+                    isLockedBtn
+                      ? 'Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang & mengunci dari Daftar Petugas'
+                      : 'Sinkronkan data terbaru dari menu Daftar Petugas lalu kunci data agar tidak berubah otomatis'
+                  }
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBtn ? 'animate-spin' : ''}`} />
+                  <span>{isSyncingBtn ? 'Menyinkronkan Slip...' : 'Sinkronkan Slip Petugas'}</span>
+                </button>
+              );
+            })()}
 
             {/* Realisasi Sync Button */}
             {(routeMeta.key === 'realisasi-bahan-baku' || routeMeta.key === 'realisasi-operasional') && (() => {
@@ -3985,7 +4054,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
           {/* Mode 0: SLIP GAJI (TANDA TERIMA UPAH RELAWAN SESUAI PERIODE) */}
           {routeMeta.key === 'slip-gaji-karyawan' ? (
-            <SlipGajiRelawanView defaultDate={selectedDate} onToast={triggerToast} />
+            <SlipGajiRelawanView
+              defaultDate={selectedDate}
+              onToast={triggerToast}
+              externalSyncTrigger={slipGajiSyncNonce}
+              onLockStateChange={setSlipGajiPeriodeState}
+            />
           ) : routeMeta.key === 'rekap-harian-gaji' ? (
             <div className="space-y-4">
               {/* Highlight Card Ringkasan Total Karyawan Masuk */}
@@ -4196,10 +4270,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     </div>
                     <div>
                       <div className="font-bold text-amber-900 dark:text-amber-200">
-                        Status Data ({selectedDate}): Tersimpan di Rekap Gaji Harian & Terkunci
+                        Status Data ({selectedDate}): Tersimpan &amp; Terkunci (Tidak Berubah Otomatis)
                       </div>
                       <div className="text-[11px] text-amber-700/90 dark:text-amber-300/80">
-                        Rincian gaji tanggal <strong>{selectedDate}</strong> telah tersimpan ke <strong>Rekap Gaji Harian</strong>. Klik tombol <strong>"Edit Data"</strong> untuk merevisi atau menyinkronkan ulang.
+                        Rincian gaji tanggal <strong>{selectedDate}</strong> telah dikunci sehingga tidak otomatis berubah jika ada pembaruan di <strong>Daftar Petugas</strong>. Klik <strong>"Edit Data"</strong> lalu klik <strong>"Sinkronkan Slip Petugas"</strong> untuk memperbarui &amp; mengunci ulang.
                       </div>
                     </div>
                   </div>
@@ -4220,10 +4294,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     </div>
                     <div>
                       <div className="font-bold text-teal-900 dark:text-teal-200">
-                        Status Data ({selectedDate}): Mode Edit Aktif
+                        Status Data ({selectedDate}): Mode Edit Aktif (Belum Terkunci)
                       </div>
                       <div className="text-[11px] text-teal-700/90 dark:text-teal-300/80">
-                        Setelah klik <strong>⚡ Sinkronkan Slip Petugas</strong> atau mengedit kehadiran & nominal di bawah, klik tombol <strong>"Simpan Data"</strong> agar tersimpan permanen di <strong>Rekap Gaji Harian</strong>.
+                        Klik <strong>⚡ Sinkronkan Slip Petugas</strong> untuk menarik data terbaru dari menu <strong>Daftar Petugas</strong> sekaligus mengunci data, atau edit manual lalu klik <strong>"Simpan Data"</strong>.
                       </div>
                     </div>
                   </div>
@@ -4234,7 +4308,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center disabled:opacity-50"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>Simpan ke Rekap Gaji Harian</span>
+                    <span>Simpan Data &amp; Kunci</span>
                   </button>
                 </div>
               )}

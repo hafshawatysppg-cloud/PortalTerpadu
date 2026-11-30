@@ -14,7 +14,10 @@ import {
   CheckCircle2,
   UserCheck,
   Wallet,
-  X
+  X,
+  Lock,
+  Unlock,
+  Edit
 } from 'lucide-react';
 import { MasterDivisi, Petugas } from '../../types';
 import { SlipGajiNumberingConfig } from '../../types/akuntan';
@@ -22,7 +25,9 @@ import { safeParseJson } from '../../lib/safeJson';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import {
   DEFAULT_SLIP_GAJI_NUMBERING,
+  fetchPortalSettingPayload,
   getAkuntanConfigsSnapshot,
+  savePortalSettingPayload,
   subscribeOperationalSlice,
   updateAkuntanConfigDoc
 } from '../../lib/firestoreOperationalStore';
@@ -69,9 +74,22 @@ interface SlipGajiPeriodeResponse {
   items: SlipGajiPeriodeItem[];
 }
 
+interface LockedSlipPeriodeSnapshot {
+  periodKey: string;
+  startDate: string;
+  endDate: string;
+  locked: boolean;
+  syncedAt: string;
+  data: SlipGajiPeriodeResponse;
+}
+
+const SLIP_SNAPSHOT_SETTING_KEY = 'slip_gaji_locked_snapshots';
+
 interface SlipGajiRelawanViewProps {
   defaultDate?: string;
   onToast?: (msg: string, type?: 'success' | 'error') => void;
+  externalSyncTrigger?: number;
+  onLockStateChange?: (state: { isLocked: boolean; isSyncing: boolean }) => void;
 }
 
 function getMondayOfWeek(isoDate: string): string {
@@ -98,7 +116,9 @@ function formatRupiah(val: number): string {
 
 export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   defaultDate,
-  onToast
+  onToast,
+  externalSyncTrigger = 0,
+  onLockStateChange
 }) => {
   const initialRefDate = defaultDate || new Date().toISOString().split('T')[0];
 
@@ -169,9 +189,12 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   const [onlyAttending, setOnlyAttending] = useState<boolean>(false);
 
   const [loading, setLoading] = useState<boolean>(false);
+  const [isSyncingSlip, setIsSyncingSlip] = useState<boolean>(false);
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [periodeData, setPeriodeData] = useState<SlipGajiPeriodeResponse | null>(null);
   const [selectedPetugasId, setSelectedPetugasId] = useState<string>('');
+  const [snapshotsLoaded, setSnapshotsLoaded] = useState<boolean>(false);
+  const [lockedSnapshots, setLockedSnapshots] = useState<Record<string, LockedSlipPeriodeSnapshot>>({});
 
   // Sinkronisasi pengaturan nomor surat dari AkuntanConfig (MySQL + Snapshot)
   useEffect(() => {
@@ -308,7 +331,50 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     [effectiveDivisiList]
   );
 
-  const fetchPeriodeData = useCallback(async () => {
+  const normalizedRange = useMemo(() => {
+    const cleanStart = startDate <= endDate ? startDate : endDate;
+    const cleanEnd = startDate <= endDate ? endDate : startDate;
+    return {
+      cleanStart,
+      cleanEnd,
+      periodKey: `${cleanStart}__${cleanEnd}`
+    };
+  }, [startDate, endDate]);
+
+  const currentSnapshot = lockedSnapshots[normalizedRange.periodKey];
+  const isPeriodeLocked = Boolean(currentSnapshot?.locked);
+
+  useEffect(() => {
+    onLockStateChange?.({ isLocked: isPeriodeLocked, isSyncing: isSyncingSlip });
+  }, [isPeriodeLocked, isSyncingSlip, onLockStateChange]);
+
+  useEffect(() => {
+    let active = true;
+    fetchPortalSettingPayload<Record<string, LockedSlipPeriodeSnapshot>>(SLIP_SNAPSHOT_SETTING_KEY)
+      .then((payload) => {
+        if (!active) return;
+        if (payload && typeof payload === 'object') {
+          setLockedSnapshots(payload);
+        }
+      })
+      .finally(() => {
+        if (active) setSnapshotsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const persistSnapshotMap = useCallback(async (nextMap: Record<string, LockedSlipPeriodeSnapshot>) => {
+    const entries = Object.entries(nextMap).sort((a, b) =>
+      String(b[1]?.syncedAt || '').localeCompare(String(a[1]?.syncedAt || ''))
+    );
+    const trimmedMap = Object.fromEntries(entries.slice(0, 25));
+    setLockedSnapshots(trimmedMap);
+    await savePortalSettingPayload(SLIP_SNAPSHOT_SETTING_KEY, trimmedMap, 'akuntan');
+  }, []);
+
+  const loadLivePeriodeData = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(
@@ -333,9 +399,162 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     }
   }, [startDate, endDate, onToast]);
 
+  const fetchPeriodeData = useCallback(async () => {
+    if (!snapshotsLoaded) return;
+    const snap = lockedSnapshots[normalizedRange.periodKey];
+    if (snap?.data) {
+      setPeriodeData(snap.data);
+      setSelectedPetugasId((prev) => {
+        const items = snap.data.items || [];
+        if (prev && items.some((it) => it.petugasId === prev)) return prev;
+        const firstPresent = items.find((it) => it.totalKehadiran > 0);
+        return firstPresent?.petugasId || items[0]?.petugasId || '';
+      });
+      return;
+    }
+
+    await loadLivePeriodeData();
+  }, [snapshotsLoaded, lockedSnapshots, normalizedRange.periodKey, loadLivePeriodeData]);
+
   useEffect(() => {
     fetchPeriodeData();
   }, [fetchPeriodeData]);
+
+  const handleSyncSlipPetugas = useCallback(async () => {
+    if (isPeriodeLocked) {
+      onToast?.(
+        'Slip Gaji periode ini sudah terkunci. Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang dari Daftar Petugas.'
+      );
+      return;
+    }
+    if (isSyncingSlip) return;
+
+    setIsSyncingSlip(true);
+    try {
+      const [petRows, periodeRes] = await Promise.all([
+        fetchPetugasFallback(),
+        fetch(
+          `/api/petugas/slip-gaji/periode?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`
+        )
+      ]);
+      if (petRows.length > 0) {
+        setPetugasFallback(petRows);
+      }
+      if (!periodeRes.ok) throw new Error(`HTTP ${periodeRes.status}`);
+      const json = await safeParseJson<{ success?: boolean; data?: SlipGajiPeriodeResponse; message?: string }>(
+        periodeRes
+      );
+      if (!json?.success || !json.data) {
+        throw new Error(json?.message || 'Data periode slip gaji tidak tersedia');
+      }
+
+      const freshPetugas = petRows.length > 0 ? petRows : effectivePetugasList;
+      const petById = new Map<string, Petugas>();
+      const petByNomor = new Map<string, Petugas>();
+      const petByNama = new Map<string, Petugas>();
+      freshPetugas.forEach((p) => {
+        if (p.id) petById.set(p.id, p);
+        if (p.nomor) petByNomor.set(String(p.nomor).trim().toLowerCase(), p);
+        if (p.nama) petByNama.set(p.nama.trim().toLowerCase(), p);
+      });
+
+      let totalGajiKeseluruhan = 0;
+      const syncedItems: SlipGajiPeriodeItem[] = json.data.items.map((it) => {
+        const matched =
+          petById.get(it.petugasId) ||
+          (it.nomor ? petByNomor.get(String(it.nomor).trim().toLowerCase()) : undefined) ||
+          petByNama.get(it.nama.trim().toLowerCase());
+        const gajiHarian = matched
+          ? Math.max(0, Number(matched.besaranGaji ?? it.gajiHarian ?? 0))
+          : Math.max(0, Number(it.gajiHarian ?? 0));
+        const totalGaji = Math.round(Number(it.totalKehadiran || 0) * gajiHarian);
+        totalGajiKeseluruhan += totalGaji;
+        return {
+          ...it,
+          nomor: matched?.nomor || it.nomor,
+          nama: matched?.nama || it.nama,
+          jabatan: matched?.jabatan || it.jabatan,
+          status: matched?.status || it.status,
+          namaBank: String(matched?.namaBank ?? it.namaBank ?? '').trim() || '-',
+          nomorRekening: String(matched?.nomorRekening ?? it.nomorRekening ?? '').trim() || '-',
+          gajiHarian,
+          totalGaji
+        };
+      });
+
+      const syncedResponse: SlipGajiPeriodeResponse = {
+        ...json.data,
+        totalGajiKeseluruhan,
+        items: syncedItems
+      };
+
+      const nextSnapshot: LockedSlipPeriodeSnapshot = {
+        periodKey: normalizedRange.periodKey,
+        startDate: normalizedRange.cleanStart,
+        endDate: normalizedRange.cleanEnd,
+        locked: true,
+        syncedAt: new Date().toISOString(),
+        data: syncedResponse
+      };
+
+      await persistSnapshotMap({
+        ...lockedSnapshots,
+        [normalizedRange.periodKey]: nextSnapshot
+      });
+      setPeriodeData(syncedResponse);
+      setSelectedPetugasId((prev) => {
+        if (prev && syncedItems.some((it) => it.petugasId === prev)) return prev;
+        const firstPresent = syncedItems.find((it) => it.totalKehadiran > 0);
+        return firstPresent?.petugasId || syncedItems[0]?.petugasId || '';
+      });
+      onToast?.(
+        `Berhasil menyinkronkan ${syncedItems.length} slip gaji dari data terbaru Daftar Petugas & mengunci periode ${normalizedRange.cleanStart} s/d ${normalizedRange.cleanEnd}!`
+      );
+    } catch (err: any) {
+      console.error('Gagal menyinkronkan slip gaji dari Daftar Petugas:', err);
+      onToast?.(err?.message || 'Gagal menyinkronkan Slip Gaji dari Daftar Petugas', 'error');
+    } finally {
+      setIsSyncingSlip(false);
+    }
+  }, [
+    isPeriodeLocked,
+    isSyncingSlip,
+    fetchPetugasFallback,
+    startDate,
+    endDate,
+    effectivePetugasList,
+    normalizedRange,
+    persistSnapshotMap,
+    lockedSnapshots,
+    onToast
+  ]);
+
+  const handleUnlockPeriode = useCallback(async () => {
+    const existing = lockedSnapshots[normalizedRange.periodKey];
+    if (!existing) return;
+    try {
+      await persistSnapshotMap({
+        ...lockedSnapshots,
+        [normalizedRange.periodKey]: {
+          ...existing,
+          locked: false
+        }
+      });
+      onToast?.(
+        `Kunci Slip Gaji periode ${normalizedRange.cleanStart} s/d ${normalizedRange.cleanEnd} dibuka. Klik "Sinkronkan Slip Petugas" untuk memperbarui & mengunci ulang.`
+      );
+    } catch (err: any) {
+      onToast?.(err?.message || 'Gagal membuka kunci Slip Gaji periode ini', 'error');
+    }
+  }, [lockedSnapshots, normalizedRange, persistSnapshotMap, onToast]);
+
+  const prevSyncTriggerRef = useRef<number>(externalSyncTrigger);
+  useEffect(() => {
+    if (externalSyncTrigger > prevSyncTriggerRef.current) {
+      prevSyncTriggerRef.current = externalSyncTrigger;
+      void handleSyncSlipPetugas();
+    }
+  }, [externalSyncTrigger, handleSyncSlipPetugas]);
 
   const filteredItems = useMemo(() => {
     const items = periodeData?.items || [];
@@ -385,9 +604,10 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
 
   const buildSlipDataWithSeq = useCallback(
     (item: SlipGajiPeriodeItem, seqNum: number): SlipGajiRelawanData => {
-      const matchedPetugas =
-        petugasLookup.byId.get(item.petugasId) ||
-        petugasLookup.byNama.get(item.nama.trim().toLowerCase());
+      const matchedPetugas = isPeriodeLocked
+        ? undefined
+        : petugasLookup.byId.get(item.petugasId) ||
+          petugasLookup.byNama.get(item.nama.trim().toLowerCase());
       const resolvedBank =
         String(matchedPetugas?.namaBank ?? item.namaBank ?? '').trim() || '-';
       const resolvedRekening =
@@ -413,6 +633,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
       };
     },
     [
+      isPeriodeLocked,
       digitLength,
       kodeJenisSurat,
       kodeInstansi,
@@ -743,12 +964,27 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
       <div className="bg-slate-50/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-black uppercase tracking-wide text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <FileText className="w-4 h-4 text-teal-600" />
-              <span>Periode & Dokumen Slip Gaji (Tanda Terima Upah Relawan)</span>
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-black uppercase tracking-wide text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-teal-600" />
+                <span>Periode &amp; Dokumen Slip Gaji (Tanda Terima Upah Relawan)</span>
+              </h3>
+              {isPeriodeLocked ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                  <Lock className="w-3 h-3" />
+                  Terkunci (Sinkron Manual)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800">
+                  <Unlock className="w-3 h-3" />
+                  Belum Terkunci
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Kehadiran & total gaji terhitung otomatis dari absensi harian dalam rentang tanggal dipilih. Penandatangan Pengawas Keuangan & Ka. SPPG tersinkronisasi dari Master Divisi.
+              {isPeriodeLocked
+                ? 'Data periode ini telah dikunci sehingga tidak otomatis berubah jika ada pembaruan di menu Daftar Petugas. Klik "Edit Data" lalu "Sinkronkan Slip Petugas" untuk memperbarui.'
+                : 'Klik "Sinkronkan Slip Petugas" untuk menarik data terbaru dari Daftar Petugas & mengunci rincian slip periode ini agar tidak berubah otomatis.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -773,15 +1009,46 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
             >
               Bulan Ini
             </button>
+            {isPeriodeLocked && (
+              <button
+                type="button"
+                onClick={handleUnlockPeriode}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
+                title="Buka kunci periode ini agar bisa disinkronkan ulang dari Daftar Petugas"
+              >
+                <Edit className="w-3.5 h-3.5" />
+                <span>Edit Data</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={fetchPeriodeData}
-              disabled={loading}
-              className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              onClick={handleSyncSlipPetugas}
+              disabled={isSyncingSlip || isPeriodeLocked}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 ${
+                isPeriodeLocked
+                  ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+              }`}
+              title={
+                isPeriodeLocked
+                  ? 'Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang & mengunci dari Daftar Petugas'
+                  : 'Sinkronkan rincian slip dengan data terbaru dari menu Daftar Petugas lalu kunci data'
+              }
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Muat Ulang</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSlip ? 'animate-spin' : ''}`} />
+              <span>{isSyncingSlip ? 'Menyinkronkan...' : '⚡ Sinkronkan Slip Petugas'}</span>
             </button>
+            {!isPeriodeLocked && (
+              <button
+                type="button"
+                onClick={loadLivePeriodeData}
+                disabled={loading}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Muat Ulang</span>
+              </button>
+            )}
           </div>
         </div>
 
