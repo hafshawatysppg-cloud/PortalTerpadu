@@ -85,6 +85,9 @@ import {
   exportTableToExcel,
   printRekapPicSekolahA4,
   downloadRekapPicSekolahPdf,
+  printRekapFasilitasA4,
+  downloadRekapFasilitasPdf,
+  printBeritaAcaraFasilitasA4,
   printKwitansiPicA5
 } from '../../utils/akuntanDocGenerator';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
@@ -92,6 +95,7 @@ import { DashboardAkuntan } from '../../components/akuntan/DashboardAkuntan';
 import { CetakLaporanAkuntanView } from '../../components/akuntan/CetakLaporanAkuntanView';
 import { SlipGajiRelawanView } from '../../components/akuntan/SlipGajiRelawanView';
 import { KwitansiPicPeriodeView } from '../../components/akuntan/KwitansiPicPeriodeView';
+import { BeritaAcaraFasilitasPeriodeView } from '../../components/akuntan/BeritaAcaraFasilitasPeriodeView';
 import { calculateDailyRecordsPortion } from '../../utils/portionHelper';
 import { INITIAL_PDF_INGREDIENTS } from '../../components/nutrition/nutritionData';
 import {
@@ -138,6 +142,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [downloadingPicSekolahPdf, setDownloadingPicSekolahPdf] = useState(false);
   const [downloadingPicPosyanduPdf, setDownloadingPicPosyanduPdf] = useState(false);
+  const [downloadingFasilitasPdf, setDownloadingFasilitasPdf] = useState(false);
 
   // Toast Notification state (supports success & error notifications)
   const [toastMessage, setToastMessage] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
@@ -5652,7 +5657,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 {routeMeta.key === 'rekap-fasilitas' ? 'Tabel Rekapitulasi Insentif Fasilitas' : 'Berita Acara Pemanfaatan Fasilitas SPPG (BAST)'}
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onNavigate('/akuntan/insentif-fasilitas/berita-acara')}
@@ -5674,6 +5679,49 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 }`}
               >
                 Rekap Fasilitas
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await printRekapFasilitasA4(insentifFasilitas, {
+                      selectedDate,
+                      beneficiaryInfo,
+                      templateConfig: docTemplateConfig
+                    });
+                  } catch (err: any) {
+                    triggerToast(err?.message || 'Gagal menyiapkan cetak Rekap Insentif Fasilitas', 'error');
+                  }
+                }}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                title="Cetak Rekap Insentif Fasilitas dengan Kop Resmi Master Template Dokumen"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
+              </button>
+              <button
+                type="button"
+                disabled={downloadingFasilitasPdf}
+                onClick={async () => {
+                  setDownloadingFasilitasPdf(true);
+                  try {
+                    await downloadRekapFasilitasPdf(insentifFasilitas, {
+                      selectedDate,
+                      beneficiaryInfo,
+                      templateConfig: docTemplateConfig
+                    });
+                    triggerToast('PDF Rekap Insentif Fasilitas dengan Kop Resmi berhasil diunduh.');
+                  } catch (err: any) {
+                    triggerToast(err?.message || 'Gagal mengunduh PDF Rekap Insentif Fasilitas', 'error');
+                  } finally {
+                    setDownloadingFasilitasPdf(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                title="Unduh PDF Rekap Insentif Fasilitas dengan Kop Resmi Master Template Dokumen"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadingFasilitasPdf ? 'Memproses...' : 'Unduh PDF'}</span>
               </button>
               <button
                 type="button"
@@ -5701,7 +5749,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     <th className="py-3 px-3 text-right">Pagu Sewa Fasilitas</th>
                     <th className="py-3 px-3 text-right">Insentif Disetujui</th>
                     <th className="py-3 px-3 text-center">Status</th>
-                    <th className="py-3 px-3 text-center w-28">Aksi</th>
+                    <th className="py-3 px-3 text-center w-32">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -5748,9 +5796,29 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                           </button>
                           <button
                             type="button"
-                            onClick={() => generateBeritaAcaraFasilitasPdf(fas)}
+                            onClick={async () => {
+                              try {
+                                await printBeritaAcaraFasilitasA4(fas, docTemplateConfig);
+                              } catch (err: any) {
+                                triggerToast(err?.message || 'Gagal mencetak BAST Fasilitas', 'error');
+                              }
+                            }}
+                            className="p-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg cursor-pointer transition-all shadow-2xs"
+                            title="Cetak BAST dengan Kop Resmi"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await generateBeritaAcaraFasilitasPdf(fas, docTemplateConfig);
+                              } catch (err: any) {
+                                triggerToast(err?.message || 'Gagal mengunduh PDF BAST Fasilitas', 'error');
+                              }
+                            }}
                             className="p-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg cursor-pointer transition-all shadow-2xs"
-                            title="Download Dokumen PDF BAST"
+                            title="Download Dokumen PDF BAST (Kop Resmi)"
                           >
                             <Download className="w-3.5 h-3.5" />
                           </button>
@@ -5785,93 +5853,14 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             </div>
           )}
 
-          {/* KONTEN SUBMENU: JIKA BERITA ACARA TAMPILKAN FORMAT KARTU DOKUMEN RESMI BAST */}
+          {/* KONTEN SUBMENU: BERITA ACARA FASILITAS PERIODE (ADOPSI ALGORITMA SLIP GAJI RELAWAN) */}
           {routeMeta.key === 'berita-acara-fasilitas' && (
-            <div className="space-y-4">
-              {insentifFasilitas.map(fas => (
-                <div
-                  key={fas.id}
-                  className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4"
-                >
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-700">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                          {fas.nomorBa}
-                        </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          {fas.status}
-                        </span>
-                      </div>
-                      <h3 className="text-base font-black text-slate-900 dark:text-slate-100 mt-1">
-                        {fas.namaFasilitas}
-                      </h3>
-                      <div className="text-xs text-slate-500">{fas.lokasi} | Pemilik/Pengelola: {fas.pemilikPenyedia}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs text-slate-400">Nominal Insentif Fasilitas:</div>
-                      <div className="text-lg font-black text-amber-700 dark:text-amber-300">
-                        {formatRupiah(fas.totalInsentif)}
-                      </div>
-                      <div className="text-[10px] font-semibold text-slate-500">
-                        Dasar: Rp 2.000 × {beneficiaryInfo.totalPm.toLocaleString('id-ID')} PM
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/60 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span className="text-amber-900 dark:text-amber-200 font-semibold">
-                        Kompensasi Pemanfaatan Fasilitas Dapur Berdasarkan Pagu Harian SPPG:
-                      </span>
-                    </div>
-                    <div className="font-black text-amber-950 dark:text-amber-100">
-                      Rp 2.000 × {beneficiaryInfo.totalPm.toLocaleString('id-ID')} PM = {formatRupiah(fas.totalInsentif)}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Rincian Fasilitas & Area yang Disediakan:
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      {fas.fasilitasRincian.map((item, idx) => (
-                        <div key={idx} className="flex items-start gap-2 bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                          <span className="text-slate-800 dark:text-slate-200 font-medium">{item}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="pt-3 flex items-center justify-between flex-wrap gap-2">
-                    <div className="text-xs text-slate-500">
-                      Pihak Pertama: <span className="font-bold text-slate-700 dark:text-slate-300">{fas.pihakPertama}</span> |
-                      Pihak Kedua: <span className="font-bold text-slate-700 dark:text-slate-300">{fas.pihakKedua}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => generateBeritaAcaraFasilitasPdf(fas)}
-                        className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download Berita Acara PDF</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBeritaAcara(fas)}
-                        className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Detail BAST</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <BeritaAcaraFasilitasPeriodeView
+              defaultDate={selectedDate}
+              fasilitasList={insentifFasilitas}
+              beneficiaryInfo={beneficiaryInfo}
+              onToast={triggerToast}
+            />
           )}
         </div>
       )}
@@ -6772,14 +6761,22 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 </div>
               </div>
 
-              <div className="pt-2">
+              <div className="pt-2 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => generateBeritaAcaraFasilitasPdf(selectedBeritaAcara)}
-                  className="w-full py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  onClick={() => printBeritaAcaraFasilitasA4(selectedBeritaAcara, docTemplateConfig)}
+                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Cetak BAST (Kop Resmi)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => generateBeritaAcaraFasilitasPdf(selectedBeritaAcara, docTemplateConfig)}
+                  className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Download Berita Acara Resmi (PDF)</span>
+                  <span>Download PDF (Kop Resmi)</span>
                 </button>
               </div>
             </div>

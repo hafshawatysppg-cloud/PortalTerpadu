@@ -780,7 +780,7 @@ export const drawMasterKopResmiPdf = (
   return blockBottomY + (lh.borderStyle === 'double' ? 1.2 : 0) + extraMargin;
 };
 
-const waitForIframeAndPrint = (iframe: HTMLIFrameElement, fallbackMs: number = 2200) => {
+export const waitForIframeAndPrint = (iframe: HTMLIFrameElement, fallbackMs: number = 2200) => {
   const win = iframe.contentWindow;
   const doc = win?.document;
   const triggerPrint = () => {
@@ -1558,70 +1558,684 @@ export function generateKwitansiExcel(records: InsentifPicRecord[], title: strin
   XLSX.writeFile(wb, `Rekap_Kwitansi_${title.replace(/\s+/g, '_')}.xlsx`);
 }
 
+export interface RekapFasilitasDocOptions {
+  selectedDate: string;
+  beneficiaryInfo?: {
+    porsiBesar: number;
+    porsiKecil: number;
+    totalPm: number;
+  };
+  templateConfig?: MasterDocumentTemplateConfig;
+  title?: string;
+  subTitle?: string;
+  filePrefix?: string;
+}
+
 /**
- * GENERATE BERITA ACARA INSENTIF FASILITAS PDF
+ * CETAK LANGSUNG REKAP INSENTIF FASILITAS (A4 + KOP RESMI MASTER TEMPLATE)
  */
-export function generateBeritaAcaraFasilitasPdf(record: InsentifFasilitasRecord) {
+export async function printRekapFasilitasA4(
+  records: InsentifFasilitasRecord[],
+  options: RekapFasilitasDocOptions
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(options.templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+
+  const sigList = resolveActiveSignaturesFromTemplate(config);
+  const sigImages = await Promise.all(
+    sigList.map(async (sig) => ({
+      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : '',
+      stampUrl: sig.stampImageUrl ? await loadImageAsPngDataUrl(sig.stampImageUrl) : ''
+    }))
+  );
+
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const totalPm = Number(options.beneficiaryInfo?.totalPm || 0);
+  const porsiBesar = Number(options.beneficiaryInfo?.porsiBesar || 0);
+  const porsiKecil = Number(options.beneficiaryInfo?.porsiKecil || 0);
+  const paguSewaFasilitas = totalPm * 2000;
+  const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
+  const tglLabel = formatTanggalIndo(options.selectedDate);
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const printedAt = new Date().toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
+  const rowsHtml =
+    records.length === 0
+      ? `<tr><td colspan="9" class="empty">Belum ada data insentif fasilitas untuk tanggal ${escapeHtml(options.selectedDate)}.</td></tr>`
+      : records
+          .map(
+            (fas, idx) => `
+          <tr>
+            <td class="c">${idx + 1}</td>
+            <td class="mono">${escapeHtml(fas.nomorBa)}</td>
+            <td>
+              <div class="b">${escapeHtml(fas.namaFasilitas)}</div>
+              <div class="sub">${escapeHtml(fas.lokasi)}</div>
+            </td>
+            <td>
+              <div class="b">${escapeHtml(fas.pemilikPenyedia)}</div>
+              <div class="sub">${escapeHtml(fas.pihakKedua)}</div>
+            </td>
+            <td class="c b">${totalPm.toLocaleString('id-ID')} PM</td>
+            <td class="r">Rp 2.000</td>
+            <td class="r b">${escapeHtml(formatRupiah(paguSewaFasilitas))}</td>
+            <td class="r b">${escapeHtml(formatRupiah(fas.totalInsentif))}</td>
+            <td class="c">${escapeHtml(fas.status || 'Aktif')}</td>
+          </tr>`
+          )
+          .join('');
+
+  const sigColsHtml = sigList
+    .map((sig, i) => {
+      const imgs = sigImages[i];
+      const dateHeader =
+        i === sigList.length - 1 ? `${escapeHtml(kotaLabel)}, ${escapeHtml(tglLabel)}<br/>` : '&nbsp;<br/>';
+      return `
+        <div class="sig-col">
+          <div class="sig-meta">${dateHeader}<strong>${escapeHtml(sig.keterangan || 'Mengetahui')}</strong><br/><span>${escapeHtml(sig.jabatan)}</span></div>
+          <div class="sig-area">
+            ${imgs?.stampUrl ? `<img src="${escapeHtml(imgs.stampUrl)}" class="sig-stamp" alt="Stempel" />` : ''}
+            ${imgs?.sigUrl ? `<img src="${escapeHtml(imgs.sigUrl)}" class="sig-img" alt="TTD" />` : ''}
+          </div>
+          <div class="sig-name">${escapeHtml(sig.nama)}</div>
+          ${sig.nip ? `<div class="sig-nip">NIP/ID: ${escapeHtml(sig.nip)}</div>` : ''}
+        </div>
+      `;
+    })
+    .join('');
+
+  const footerHtml = config.footer?.showFooter
+    ? `<div class="doc-footer">
+         <div>
+           ${config.footer.isConfidential ? `<span class="conf-badge">${escapeHtml(config.footer.confidentialText || 'DOKUMEN RESMI')}</span>` : ''}
+           <span>${escapeHtml(config.footer.customDocumentNote || '')}</span>
+         </div>
+         ${config.footer.showPrintDate ? `<div>Dicetak: ${escapeHtml(printedAt)}</div>` : ''}
+       </div>`
+    : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Rekap Insentif Fasilitas - ${escapeHtml(options.selectedDate)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: Arial, Helvetica, sans-serif; font-size: 9pt; line-height: 1.35; }
+    .doc-title { text-align: center; margin: 6px 0 10px 0; }
+    .doc-title h2 { margin: 0; font-size: 11.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; text-decoration: underline; }
+    .doc-title p { margin: 3px 0 0 0; font-size: 8.8pt; color: #334155; }
+    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; margin-bottom: 12px; font-size: 8.2pt; }
+    .meta-lbl { display: block; font-size: 7pt; font-weight: 700; color: #64748b; text-transform: uppercase; }
+    .meta-val { font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+    table.rpt { width: 100%; border-collapse: collapse; font-size: 8pt; }
+    table.rpt th, table.rpt td { border: 1px solid #334155; padding: 5px 5px; vertical-align: middle; }
+    table.rpt thead th { background: #f1f5f9; color: #0f172a; font-weight: 800; text-transform: uppercase; font-size: 7.2pt; text-align: center; }
+    table.rpt .c { text-align: center; }
+    table.rpt .r { text-align: right; font-variant-numeric: tabular-nums; }
+    table.rpt .b { font-weight: 700; }
+    table.rpt .mono { font-family: monospace; font-size: 7.5pt; font-weight: 700; }
+    table.rpt .sub { font-size: 7pt; color: #475569; margin-top: 1px; }
+    table.rpt .empty { text-align: center; font-style: italic; color: #64748b; padding: 14px; }
+    table.rpt tfoot td { background: #fffbeb; font-weight: 800; border-top: 2px solid #b45309; color: #0f172a; }
+    .terbilang-box { margin-top: 8px; padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-size: 8.2pt; font-style: italic; }
+    .sigs { display: grid; grid-template-columns: repeat(${sigList.length}, 1fr); gap: 16px; margin-top: 22px; text-align: center; page-break-inside: avoid; font-size: 8.6pt; }
+    .sig-meta { line-height: 1.35; }
+    .sig-area { position: relative; height: 58px; display: flex; align-items: center; justify-content: center; margin: 4px 0; }
+    .sig-img { max-height: 52px; max-width: 130px; object-fit: contain; position: relative; z-index: 2; }
+    .sig-stamp { max-height: 52px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 24%; z-index: 1; }
+    .sig-name { font-weight: 800; text-decoration: underline; }
+    .sig-nip { font-size: 7.5pt; color: #475569; }
+    .doc-footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: #475569; }
+    .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
+  </style>
+</head>
+<body>
+  ${kopHtml}
+  <div class="doc-title">
+    <h2>${escapeHtml(options.title || 'REKAPITULASI INSENTIF & SEWA FASILITAS DAPUR SPPG')}</h2>
+    <p>${escapeHtml(options.subTitle || `Alokasi Rp 2.000 / Penerima Manfaat (PB: ${porsiBesar.toLocaleString('id-ID')} | PK: ${porsiKecil.toLocaleString('id-ID')})`)}</p>
+  </div>
+  <div class="meta-grid">
+    <div><span class="meta-lbl">Tanggal Operasional</span><span class="meta-val">${escapeHtml(tglLabel)}</span></div>
+    <div><span class="meta-lbl">Total Sasaran PM</span><span class="meta-val">${totalPm.toLocaleString('id-ID')} PM</span></div>
+    <div><span class="meta-lbl">Pagu Sewa (Rp 2.000/PM)</span><span class="meta-val">${escapeHtml(formatRupiah(paguSewaFasilitas))}</span></div>
+    <div><span class="meta-lbl">Total Insentif Fasilitas</span><span class="meta-val">${escapeHtml(formatRupiah(totalInsentif))}</span></div>
+  </div>
+  <table class="rpt">
+    <thead>
+      <tr>
+        <th style="width:24px">No</th>
+        <th style="width:92px">No. BAST</th>
+        <th>Nama Fasilitas &amp; Lokasi</th>
+        <th>Pengelola / Penyedia</th>
+        <th style="width:54px">Sasaran PM</th>
+        <th style="width:54px">Tarif/PM</th>
+        <th style="width:76px">Pagu Sewa</th>
+        <th style="width:78px">Insentif</th>
+        <th style="width:46px">Status</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4" class="r">TOTAL INSENTIF &amp; PAGU SEWA FASILITAS (${totalPm.toLocaleString('id-ID')} PM × Rp 2.000)</td>
+        <td class="c">${totalPm.toLocaleString('id-ID')} PM</td>
+        <td class="r">Rp 2.000</td>
+        <td class="r">${escapeHtml(formatRupiah(paguSewaFasilitas))}</td>
+        <td class="r">${escapeHtml(formatRupiah(totalInsentif))}</td>
+        <td class="c">AKTIF</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div class="terbilang-box">
+    <strong>Terbilang:</strong> "# ${escapeHtml(terbilang(totalInsentif))} Rupiah #"
+  </div>
+  <div class="sigs">${sigColsHtml}</div>
+  ${footerHtml}
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  const frameDoc = iframe.contentWindow?.document;
+  if (!frameDoc) {
+    window.print();
+    return;
+  }
+
+  frameDoc.open();
+  frameDoc.write(html);
+  frameDoc.close();
+  waitForIframeAndPrint(iframe, 2400);
+}
+
+/**
+ * UNDUH PDF REKAP INSENTIF FASILITAS (A4 + KOP RESMI MASTER TEMPLATE)
+ */
+export async function downloadRekapFasilitasPdf(
+  records: InsentifFasilitasRecord[],
+  options: RekapFasilitasDocOptions
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(options.templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const sigList = resolveActiveSignaturesFromTemplate(config);
+  const sigImages = await Promise.all(
+    sigList.map(async (sig) => ({
+      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : ''
+    }))
+  );
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4'
   });
 
-  // Header Garuda / BGN
-  doc.setFillColor(13, 148, 136);
-  doc.rect(0, 0, 210, 24, 'F');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: marginX,
+    marginRight: marginX,
+    topY: 10
+  });
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(13);
+  const totalPm = Number(options.beneficiaryInfo?.totalPm || 0);
+  const porsiBesar = Number(options.beneficiaryInfo?.porsiBesar || 0);
+  const porsiKecil = Number(options.beneficiaryInfo?.porsiKecil || 0);
+  const paguSewaFasilitas = totalPm * 2000;
+  const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
+  const tglLabel = formatTanggalIndo(options.selectedDate);
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const filePrefix = options.filePrefix || 'Rekap_Insentif_Fasilitas';
+
+  // Document Title
+  doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.text('BADAN GIZI NASIONAL - SPPG', 14, 11);
+  doc.setFontSize(11.5);
+  const titleText = options.title || 'REKAPITULASI INSENTIF & SEWA FASILITAS DAPUR SPPG';
+  doc.text(titleText, pageWidth / 2, y + 1, { align: 'center' });
+  const titleW = doc.getTextWidth(titleText);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.35);
+  doc.line(pageWidth / 2 - titleW / 2, y + 2, pageWidth / 2 + titleW / 2, y + 2);
 
-  doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
-  doc.text('BERITA ACARA SERAH TERIMA & PEMANFAATAN FASILITAS OPERASIONAL', 14, 18);
+  doc.setFontSize(8.4);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    options.subTitle ||
+      `Alokasi Rp 2.000 / Penerima Manfaat (PB: ${porsiBesar.toLocaleString('id-ID')} | PK: ${porsiKecil.toLocaleString('id-ID')})`,
+    pageWidth / 2,
+    y + 6.5,
+    { align: 'center' }
+  );
 
-  // Document details
+  y += 10;
+
+  // Metadata Box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, y, pageWidth - marginX * 2, 12, 1.5, 1.5, 'FD');
+
+  doc.setFontSize(7.2);
+  doc.setTextColor(100, 116, 139);
+  doc.setFont('helvetica', 'bold');
+  doc.text('TANGGAL OPERASIONAL', marginX + 3, y + 4.3);
+  doc.text('TOTAL SASARAN PM', marginX + 52, y + 4.3);
+  doc.text('PAGU SEWA (RP 2.000/PM)', marginX + 94, y + 4.3);
+  doc.text('TOTAL INSENTIF FASILITAS', marginX + 140, y + 4.3);
+
+  doc.setFontSize(8.4);
+  doc.setTextColor(15, 23, 42);
+  doc.text(tglLabel, marginX + 3, y + 9.2);
+  doc.text(`${totalPm.toLocaleString('id-ID')} PM`, marginX + 52, y + 9.2);
+  doc.text(formatRupiah(paguSewaFasilitas), marginX + 94, y + 9.2);
+  doc.text(formatRupiah(totalInsentif), marginX + 140, y + 9.2);
+
+  y += 15;
+
+  const tableRows = records.map((fas, idx) => [
+    String(idx + 1),
+    fas.nomorBa,
+    `${fas.namaFasilitas}\n${fas.lokasi}`,
+    `${fas.pemilikPenyedia}\n${fas.pihakKedua}`,
+    `${totalPm.toLocaleString('id-ID')} PM`,
+    'Rp 2.000',
+    formatRupiah(paguSewaFasilitas),
+    formatRupiah(fas.totalInsentif),
+    fas.status || 'Aktif'
+  ]);
+
+  autoTable(doc, {
+    startY: y,
+    head: [['No', 'No. BAST', 'Nama Fasilitas & Lokasi', 'Pengelola / Penyedia', 'Sasaran PM', 'Tarif/PM', 'Pagu Sewa', 'Insentif', 'Status']],
+    body: tableRows.length > 0 ? tableRows : [['-', '-', 'Belum ada data fasilitas', '-', '0 PM', 'Rp 2.000', 'Rp 0', 'Rp 0', '-']],
+    foot: [[
+      '',
+      '',
+      `TOTAL (${totalPm.toLocaleString('id-ID')} PM × Rp 2.000)`,
+      '',
+      `${totalPm.toLocaleString('id-ID')} PM`,
+      'Rp 2.000',
+      formatRupiah(paguSewaFasilitas),
+      formatRupiah(totalInsentif),
+      ''
+    ]],
+    theme: 'grid',
+    headStyles: {
+      fillColor: [180, 83, 9],
+      textColor: 255,
+      fontSize: 7.2,
+      fontStyle: 'bold',
+      halign: 'center'
+    },
+    bodyStyles: {
+      fontSize: 7.3,
+      textColor: [15, 23, 42],
+      valign: 'middle'
+    },
+    footStyles: {
+      fillColor: [255, 251, 235],
+      textColor: [15, 23, 42],
+      fontSize: 7.5,
+      fontStyle: 'bold'
+    },
+    columnStyles: {
+      0: { cellWidth: 8, halign: 'center' },
+      1: { cellWidth: 26, fontStyle: 'bold' },
+      2: { cellWidth: 40, fontStyle: 'bold' },
+      3: { cellWidth: 34 },
+      4: { cellWidth: 17, halign: 'center', fontStyle: 'bold' },
+      5: { cellWidth: 15, halign: 'right' },
+      6: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
+      7: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
+      8: { cellWidth: 12, halign: 'center' }
+    },
+    margin: { left: marginX, right: marginX, bottom: 18 }
+  });
+
+  const finalY = (doc as any).lastAutoTable?.finalY || y + 30;
+  let afterY = finalY + 5;
+  const pageHeight = doc.internal.pageSize.getHeight();
+
+  if (afterY + 46 > pageHeight - 16) {
+    doc.addPage();
+    afterY = 18;
+  }
+
+  // Terbilang Box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(148, 163, 184);
+  doc.roundedRect(marginX, afterY, pageWidth - marginX * 2, 10, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.2);
   doc.setTextColor(30, 41, 59);
-  doc.setFontSize(11);
+  doc.text(`Terbilang: "# ${terbilang(totalInsentif)} Rupiah #"`, marginX + 3, afterY + 6.2);
+
+  // Signatures block synced with Master Template
+  const sigY = afterY + 18;
+  const colW = (pageWidth - marginX * 2) / sigList.length;
+
+  sigList.forEach((sig, i) => {
+    const cx = marginX + colW * i + colW / 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(30, 41, 59);
+
+    if (i === sigList.length - 1) {
+      doc.text(`${kotaLabel}, ${tglLabel}`, cx, sigY - 4, { align: 'center' });
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.text(sig.keterangan || 'Mengetahui', cx, sigY, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.text(sig.jabatan, cx, sigY + 4, { align: 'center' });
+
+    const imgData = sigImages[i]?.sigUrl;
+    if (imgData) {
+      try {
+        doc.addImage(imgData, getImageFormatFromDataUrl(imgData), cx - 14, sigY + 6, 28, 14);
+      } catch {
+        // ignore invalid signature image
+      }
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.text(sig.nama, cx, sigY + 24, { align: 'center' });
+    const nw = doc.getTextWidth(sig.nama);
+    doc.setDrawColor(30, 41, 59);
+    doc.setLineWidth(0.25);
+    doc.line(cx - nw / 2, sigY + 25, cx + nw / 2, sigY + 25);
+
+    if (sig.nip) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`NIP/ID: ${sig.nip}`, cx, sigY + 28.8, { align: 'center' });
+    }
+  });
+
+  if (config.footer?.showFooter) {
+    const totalPages = doc.getNumberOfPages();
+    const noteText = config.footer.customDocumentNote || '';
+    const confPrefix = config.footer.isConfidential
+      ? `[${config.footer.confidentialText || 'DOKUMEN RESMI'}] `
+      : '';
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      const fy = pageHeight - 9;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.2);
+      doc.line(marginX, fy - 3, pageWidth - marginX, fy - 3);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`${confPrefix}${noteText}`.trim(), marginX, fy);
+      if (config.footer.showPageNumber) {
+        doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, fy, { align: 'right' });
+      }
+    }
+  }
+
+  doc.save(`${filePrefix}_${options.selectedDate || 'terkini'}.pdf`);
+}
+
+/**
+ * PRINT LANGSUNG BERITA ACARA INSENTIF FASILITAS (A4 + KOP RESMI MASTER TEMPLATE)
+ */
+export async function printBeritaAcaraFasilitasA4(
+  record: InsentifFasilitasRecord,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const tglLabel = formatTanggalIndo(record.tanggalBeritaAcara);
+  const printedAt = new Date().toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
+  const rowsHtml = [
+    ...record.fasilitasRincian.map(
+      (item, idx) => `
+      <tr>
+        <td class="c">${idx + 1}</td>
+        <td>${escapeHtml(item)}</td>
+        <td>Tersedia &amp; Layak Pakai Higienis</td>
+        <td class="c b">100%</td>
+      </tr>`
+    ),
+    `<tr>
+      <td class="c">-</td>
+      <td class="b">Kompensasi Pemanfaatan Fasilitas (Rp 2.000 / PM)</td>
+      <td>Nilai Pokok</td>
+      <td class="r b">${escapeHtml(formatRupiah(record.kompensasiBulan))}</td>
+    </tr>`,
+    `<tr>
+      <td class="c">-</td>
+      <td>Alokasi Subsidi Utilitas (Air Bersih, Sanitasi &amp; Listrik)</td>
+      <td>Nilai Tambahan</td>
+      <td class="r">${escapeHtml(formatRupiah(record.biayaUtilitas))}</td>
+    </tr>`
+  ].join('');
+
+  const footerHtml = config.footer?.showFooter
+    ? `<div class="doc-footer">
+         <div>
+           ${config.footer.isConfidential ? `<span class="conf-badge">${escapeHtml(config.footer.confidentialText || 'DOKUMEN RESMI')}</span>` : ''}
+           <span>${escapeHtml(config.footer.customDocumentNote || '')}</span>
+         </div>
+         ${config.footer.showPrintDate ? `<div>Dicetak: ${escapeHtml(printedAt)}</div>` : ''}
+       </div>`
+    : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>BAST Fasilitas - ${escapeHtml(record.nomorBa)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 16mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: 'Times New Roman', Times, serif; font-size: 10.5pt; line-height: 1.4; }
+    .doc-title { text-align: center; margin: 6px 0 12px 0; }
+    .doc-title h2 { margin: 0; font-size: 11.5pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
+    .doc-title .no { margin-top: 4px; font-size: 10pt; font-weight: bold; }
+    .intro { text-align: justify; margin: 0 0 12px 0; }
+    .parties { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; font-size: 9.8pt; }
+    .parties h4 { margin: 0 0 3px 0; font-size: 9.8pt; }
+    .parties p { margin: 0 0 6px 14px; }
+    table.rpt { width: 100%; border-collapse: collapse; font-size: 9.2pt; margin-bottom: 10px; }
+    table.rpt th, table.rpt td { border: 1px solid #334155; padding: 5px 7px; vertical-align: middle; }
+    table.rpt thead th { background: #f1f5f9; font-weight: bold; text-align: center; }
+    table.rpt .c { text-align: center; }
+    table.rpt .r { text-align: right; font-variant-numeric: tabular-nums; }
+    table.rpt .b { font-weight: bold; }
+    table.rpt tfoot td { background: #fffbeb; font-weight: bold; border-top: 2px solid #b45309; }
+    .terbilang { padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-style: italic; font-size: 9.5pt; margin-bottom: 16px; }
+    .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 14px; font-size: 10pt; }
+    .sig-space { height: 58px; }
+    .sig-name { font-weight: bold; text-decoration: underline; }
+    .doc-footer { margin-top: 24px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 8pt; color: #475569; font-family: Arial, sans-serif; }
+    .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
+  </style>
+</head>
+<body>
+  ${kopHtml}
+  <div class="doc-title">
+    <h2>BERITA ACARA PEMANFAATAN &amp; INSENTIF FASILITAS PENDUKUNG</h2>
+    <div class="no">NOMOR : ${escapeHtml(record.nomorBa)}</div>
+  </div>
+  <p class="intro">
+    Pada hari ini, tanggal ${escapeHtml(tglLabel)}, yang bertanda tangan di bawah ini masing-masing pihak telah bersepakat mengenai pemanfaatan fasilitas operasional dan kompensasi insentif fasilitas Satuan Pelayanan Program Gizi (SPPG) untuk periode <strong>${escapeHtml(record.periode)}</strong>:
+  </p>
+  <div class="parties">
+    <h4>1. PIHAK PERTAMA (Penyelenggara SPPG):</h4>
+    <p>Nama Penanggung Jawab : ${escapeHtml(record.pihakPertama)}<br/>Jabatan : Kepala / Bagian Keuangan SPPG</p>
+    <h4>2. PIHAK KEDUA (Pengelola / Penyedia Fasilitas):</h4>
+    <p style="margin-bottom:0">Nama Pengelola : ${escapeHtml(record.pihakKedua)} (${escapeHtml(record.pemilikPenyedia)})<br/>Fasilitas &amp; Lokasi : ${escapeHtml(record.namaFasilitas)} — ${escapeHtml(record.lokasi)}</p>
+  </div>
+  <table class="rpt">
+    <thead>
+      <tr>
+        <th style="width:28px">No</th>
+        <th>Uraian Komponen Fasilitas / Hak Kompensasi</th>
+        <th style="width:140px">Kondisi Operasional</th>
+        <th style="width:105px">Nilai / Status</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="2" class="r">TOTAL DANA INSENTIF FASILITAS</td>
+        <td class="c">${escapeHtml(record.status || 'Aktif')}</td>
+        <td class="r">${escapeHtml(formatRupiah(record.totalInsentif))}</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div class="terbilang">
+    <strong>Terbilang:</strong> "# ${escapeHtml(terbilang(record.totalInsentif))} Rupiah #"
+  </div>
+  <div class="sig-grid">
+    <div>
+      <div>&nbsp;</div>
+      <div><strong>PIHAK KEDUA,</strong></div>
+      <div>Pengelola / Penyedia Fasilitas</div>
+      <div class="sig-space"></div>
+      <div class="sig-name">${escapeHtml(record.pihakKedua)}</div>
+      <div>${escapeHtml(record.pemilikPenyedia)}</div>
+    </div>
+    <div>
+      <div>${escapeHtml(kotaLabel)}, ${escapeHtml(tglLabel)}</div>
+      <div><strong>PIHAK PERTAMA,</strong></div>
+      <div>Penyelenggara / Keuangan SPPG</div>
+      <div class="sig-space"></div>
+      <div class="sig-name">${escapeHtml(record.pihakPertama)}</div>
+      <div>SPPG Badan Gizi Nasional</div>
+    </div>
+  </div>
+  ${footerHtml}
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  const frameDoc = iframe.contentWindow?.document;
+  if (!frameDoc) {
+    window.print();
+    return;
+  }
+
+  frameDoc.open();
+  frameDoc.write(html);
+  frameDoc.close();
+  waitForIframeAndPrint(iframe, 2400);
+}
+
+/**
+ * GENERATE BERITA ACARA INSENTIF FASILITAS PDF (DENGAN KOP RESMI MASTER TEMPLATE)
+ */
+export async function generateBeritaAcaraFasilitasPdf(
+  record: InsentifFasilitasRecord,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const tglLabel = formatTanggalIndo(record.tanggalBeritaAcara);
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: marginX,
+    marginRight: marginX,
+    topY: 10
+  });
+
+  // Document title
+  doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.text('BERITA ACARA PEMANFAATAN & INSENTIF FASILITAS PENDUKUNG', 14, 33);
+  doc.setFontSize(11);
+  const titleText = 'BERITA ACARA PEMANFAATAN & INSENTIF FASILITAS PENDUKUNG';
+  doc.text(titleText, pageWidth / 2, y + 1, { align: 'center' });
+  const titleW = doc.getTextWidth(titleText);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.35);
+  doc.line(pageWidth / 2 - titleW / 2, y + 2, pageWidth / 2 + titleW / 2, y + 2);
 
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.8);
+  doc.text(`NOMOR : ${record.nomorBa}`, pageWidth / 2, y + 7, { align: 'center' });
+
+  y += 12;
   doc.setFont('helvetica', 'normal');
-  doc.text(`Nomor Berita Acara : ${record.nomorBa}`, 14, 39);
-  doc.text(`Periode Pemanfaatan : ${record.periode}`, 14, 44);
-  doc.text(`Tanggal Pembuatan   : ${record.tanggalBeritaAcara}`, 14, 49);
-
-  // Narrative Text
   doc.setFontSize(8.5);
-  doc.text(
-    'Pada hari ini, yang bertanda tangan di bawah ini masing-masing pihak telah bersepakat mengenai',
-    14,
-    58
-  );
-  doc.text(
-    'pemanfaatan fasilitas operasional dan kompensasi insentif fasilitas Satuan Pelayanan Program Gizi (SPPG):',
-    14,
-    63
-  );
+  doc.setTextColor(30, 41, 59);
+  const introText = `Pada hari ini, tanggal ${tglLabel}, yang bertanda tangan di bawah ini masing-masing pihak telah bersepakat mengenai pemanfaatan fasilitas operasional dan kompensasi insentif fasilitas Satuan Pelayanan Program Gizi (SPPG) untuk periode ${record.periode}:`;
+  const introLines = doc.splitTextToSize(introText, pageWidth - marginX * 2);
+  doc.text(introLines, marginX, y);
+  y += introLines.length * 4.2 + 3;
 
   // Parties Box
   doc.setFillColor(248, 250, 252);
-  doc.rect(14, 68, 182, 36, 'F');
-  doc.setDrawColor(226, 232, 240);
-  doc.rect(14, 68, 182, 36, 'S');
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(marginX, y, pageWidth - marginX * 2, 34, 1.5, 1.5, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.text('1. PIHAK PERTAMA (Penyelenggara SPPG):', 18, 74);
+  doc.text('1. PIHAK PERTAMA (Penyelenggara SPPG):', marginX + 4, y + 6);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Nama Penanggung Jawab : ${record.pihakPertama}`, 24, 80);
-  doc.text('Jabatan               : Kepala / Bagian Keuangan SPPG Badan Gizi Nasional', 24, 85);
+  doc.text(`Nama Penanggung Jawab : ${record.pihakPertama}`, marginX + 10, y + 11);
+  doc.text('Jabatan               : Kepala / Bagian Keuangan SPPG Badan Gizi Nasional', marginX + 10, y + 16);
 
   doc.setFont('helvetica', 'bold');
-  doc.text('2. PIHAK KEDUA (Pengelola / Penyedia Fasilitas):', 18, 92);
+  doc.text('2. PIHAK KEDUA (Pengelola / Penyedia Fasilitas):', marginX + 4, y + 22);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Nama Pengelola        : ${record.pihakKedua} (${record.pemilikPenyedia})`, 24, 98);
+  doc.text(`Nama Pengelola        : ${record.pihakKedua} (${record.pemilikPenyedia})`, marginX + 10, y + 27);
+  doc.text(`Fasilitas & Lokasi    : ${record.namaFasilitas} (${record.lokasi})`, marginX + 10, y + 31.5);
+
+  y += 38;
 
   // Rincian Fasilitas Table
   const tableData = record.fasilitasRincian.map((item, idx) => [
@@ -1633,7 +2247,7 @@ export function generateBeritaAcaraFasilitasPdf(record: InsentifFasilitasRecord)
 
   tableData.push([
     '',
-    'Kompensasi Pemanfaatan Fasilitas Per Bulan',
+    'Kompensasi Pemanfaatan Fasilitas (Rp 2.000 / PM)',
     'Nilai Pokok',
     formatRupiah(record.kompensasiBulan)
   ]);
@@ -1646,18 +2260,18 @@ export function generateBeritaAcaraFasilitasPdf(record: InsentifFasilitasRecord)
   tableData.push([
     '',
     'TOTAL DANA INSENTIF FASILITAS',
-    'Lunas / Disetujui',
+    record.status || 'Disetujui',
     formatRupiah(record.totalInsentif)
   ]);
 
   autoTable(doc, {
-    startY: 110,
+    startY: y,
     head: [['No', 'Uraian Komponen Fasilitas / Hak Kompensasi', 'Kondisi Operasional', 'Nilai / Status']],
     body: tableData,
     theme: 'grid',
     headStyles: {
-      fillColor: [13, 148, 136],
-      fontSize: 8.5,
+      fillColor: [180, 83, 9],
+      fontSize: 8.2,
       textColor: 255,
       fontStyle: 'bold'
     },
@@ -1671,33 +2285,61 @@ export function generateBeritaAcaraFasilitasPdf(record: InsentifFasilitasRecord)
       2: { cellWidth: 40 },
       3: { cellWidth: 35, halign: 'right', fontStyle: 'bold' }
     },
-    margin: { left: 14, right: 14 }
+    margin: { left: marginX, right: marginX, bottom: 18 }
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY || 180;
+  const finalY = (doc as any).lastAutoTable?.finalY || y + 50;
 
   // Amount in words
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'italic');
-  doc.text(`Terbilang: "# ${terbilang(record.totalInsentif)} Rupiah #"`, 14, finalY + 8);
+  doc.text(`Terbilang: "# ${terbilang(record.totalInsentif)} Rupiah #"`, marginX, finalY + 8);
 
   // Signatures
-  const sigY = finalY + 20;
+  const sigY = finalY + 18;
   doc.setFont('helvetica', 'bold');
-  doc.text('PIHAK PERTAMA,', 25, sigY);
+  doc.text('PIHAK KEDUA,', 25, sigY + 5);
   doc.setFont('helvetica', 'normal');
-  doc.text('Satuan Pelayanan Program Gizi', 25, sigY + 5);
-  doc.line(25, sigY + 24, 75, sigY + 24);
-  doc.text(`( ${record.pihakPertama} )`, 25, sigY + 28);
-  doc.text('NIP / ID. BGN-SPPG-2026', 25, sigY + 32);
+  doc.text('Pengelola / Penyedia Fasilitas', 25, sigY + 10);
+  doc.line(25, sigY + 28, 82, sigY + 28);
+  doc.setFont('helvetica', 'bold');
+  doc.text(record.pihakKedua, 25, sigY + 32.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text(record.pemilikPenyedia, 25, sigY + 36.5);
 
+  doc.text(`${kotaLabel}, ${tglLabel}`, 132, sigY);
   doc.setFont('helvetica', 'bold');
-  doc.text('PIHAK KEDUA,', 135, sigY);
+  doc.text('PIHAK PERTAMA,', 132, sigY + 5);
   doc.setFont('helvetica', 'normal');
-  doc.text('Pengelola / Penyedia Fasilitas', 135, sigY + 5);
-  doc.line(135, sigY + 24, 185, sigY + 24);
-  doc.text(`( ${record.pihakKedua} )`, 135, sigY + 28);
-  doc.text(`Fasilitas: ${record.namaFasilitas}`, 135, sigY + 32);
+  doc.text('Satuan Pelayanan Program Gizi', 132, sigY + 10);
+  doc.line(132, sigY + 28, 188, sigY + 28);
+  doc.setFont('helvetica', 'bold');
+  doc.text(record.pihakPertama, 132, sigY + 32.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text('SPPG Badan Gizi Nasional', 132, sigY + 36.5);
+
+  if (config.footer?.showFooter) {
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const totalPages = doc.getNumberOfPages();
+    const noteText = config.footer.customDocumentNote || '';
+    const confPrefix = config.footer.isConfidential
+      ? `[${config.footer.confidentialText || 'DOKUMEN RESMI'}] `
+      : '';
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      const fy = pageHeight - 9;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.2);
+      doc.line(marginX, fy - 3, pageWidth - marginX, fy - 3);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`${confPrefix}${noteText}`.trim(), marginX, fy);
+      if (config.footer.showPageNumber) {
+        doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, fy, { align: 'right' });
+      }
+    }
+  }
 
   doc.save(`BAST_Fasilitas_${record.nomorBa.replace(/[\/\\]/g, '_')}.pdf`);
 }

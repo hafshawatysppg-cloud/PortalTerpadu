@@ -5053,6 +5053,78 @@ class EnterpriseDataStore {
     };
   }
 
+  public getFasilitasInsentifPeriodeSummary(
+    startDate: string,
+    endDate: string
+  ): {
+    startDate: string;
+    endDate: string;
+    tarifPerPm: number;
+    recordedDates: string[];
+    jumlahHari: number;
+    totalSasaran: number;
+    rataRataSasaran: number;
+    totalInsentif: number;
+    detailHarian: Array<{
+      tanggal: string;
+      jumlahSasaran: number;
+      tarifPerPm: number;
+      nominalHarian: number;
+    }>;
+  } {
+    const cleanStart = startDate <= endDate ? startDate : endDate;
+    const cleanEnd = startDate <= endDate ? endDate : startDate;
+    const tarifPerPm = 2000;
+
+    const validRecords = this.dailyBeneficiaryRecords.filter(
+      (r) =>
+        r.tanggal >= cleanStart &&
+        r.tanggal <= cleanEnd &&
+        r.createdBy !== 'System Copy' &&
+        !(r.createdBy === 'USR-001' && r.createdAt?.endsWith('06:30:00')) &&
+        r.statusKbm !== 'Libur Full'
+    );
+
+    const dailyPmMap = new Map<string, number>();
+    for (const r of validRecords) {
+      const pm = Math.max(0, Number(r.totalPenerima || 0));
+      if (pm <= 0) continue;
+      dailyPmMap.set(r.tanggal, (dailyPmMap.get(r.tanggal) || 0) + pm);
+    }
+
+    const recordedDates = Array.from(dailyPmMap.keys()).sort();
+    let totalSasaran = 0;
+    let totalInsentif = 0;
+
+    const detailHarian = recordedDates.map((tanggal) => {
+      const jumlahSasaran = Math.round(dailyPmMap.get(tanggal) || 0);
+      const nominalHarian = jumlahSasaran * tarifPerPm;
+      totalSasaran += jumlahSasaran;
+      totalInsentif += nominalHarian;
+      return {
+        tanggal,
+        jumlahSasaran,
+        tarifPerPm,
+        nominalHarian
+      };
+    });
+
+    const jumlahHari = recordedDates.length;
+    const rataRataSasaran = jumlahHari > 0 ? Math.round(totalSasaran / jumlahHari) : 0;
+
+    return {
+      startDate: cleanStart,
+      endDate: cleanEnd,
+      tarifPerPm,
+      recordedDates,
+      jumlahHari,
+      totalSasaran,
+      rataRataSasaran,
+      totalInsentif,
+      detailHarian
+    };
+  }
+
   // ==========================================
   // REKAP ABSENSI PETUGAS HARIAN
   // ==========================================

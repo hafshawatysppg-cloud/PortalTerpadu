@@ -721,6 +721,27 @@ router.get('/pic-insentif/periode', (req: Request, res: Response): void => {
   }
 });
 
+// 7a-2. GET PERIODIC FASILITAS INSENTIF SUMMARY (ADOPTED FROM SLIP GAJI PERIODE ALGORITHM)
+router.get('/fasilitas-insentif/periode', (req: Request, res: Response): void => {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const startDate = String(req.query.startDate || todayStr).trim();
+  const endDate = String(req.query.endDate || startDate || todayStr).trim();
+
+  try {
+    const data = dbStore.getFasilitasInsentifPeriodeSummary(startDate, endDate);
+    res.json({
+      success: true,
+      data
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      message: 'Gagal memuat akumulasi insentif fasilitas periode',
+      error: error.message
+    });
+  }
+});
+
 // 7b. POST PLAN (Save / Update Full Daily Beneficiary Planning from "Buat Penerima Manfaat")
 router.post('/plan', (req: Request, res: Response): void => {
   const { tanggal, statusDoc, catatan, lembagaList, userName, userId } = req.body;

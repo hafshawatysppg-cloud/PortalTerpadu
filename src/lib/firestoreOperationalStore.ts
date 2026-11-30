@@ -56,6 +56,16 @@ export const DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING: SlipGajiNumberingConfig = 
   autoIncrementAfterPrint: true
 };
 
+export const DEFAULT_BERITA_ACARA_FASILITAS_NUMBERING: SlipGajiNumberingConfig = {
+  startNumber: 1,
+  nextNomorUrut: 1,
+  digitLength: 3,
+  kodeJenis: 'BAST.FAS',
+  kodeInstansi: 'SPPG-TMG',
+  resetMonthly: true,
+  autoIncrementAfterPrint: true
+};
+
 export interface AkuntanConfigState {
   selectedDate: string;
   rabBbLocked: boolean;
@@ -74,6 +84,7 @@ export interface AkuntanConfigState {
   slipGajiNumbering: SlipGajiNumberingConfig;
   kwitansiPicSekolahNumbering?: SlipGajiNumberingConfig;
   kwitansiPicPosyanduNumbering?: SlipGajiNumberingConfig;
+  beritaAcaraFasilitasNumbering?: SlipGajiNumberingConfig;
 }
 
 const DEFAULT_AKUNTAN_CONFIG: AkuntanConfigState = {
@@ -93,7 +104,8 @@ const DEFAULT_AKUNTAN_CONFIG: AkuntanConfigState = {
   savedPrices: {},
   slipGajiNumbering: { ...DEFAULT_SLIP_GAJI_NUMBERING },
   kwitansiPicSekolahNumbering: { ...DEFAULT_KWITANSI_PIC_SEKOLAH_NUMBERING },
-  kwitansiPicPosyanduNumbering: { ...DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING }
+  kwitansiPicPosyanduNumbering: { ...DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING },
+  beritaAcaraFasilitasNumbering: { ...DEFAULT_BERITA_ACARA_FASILITAS_NUMBERING }
 };
 
 function mergeAkuntanConfigState(
@@ -118,6 +130,11 @@ function mergeAkuntanConfigState(
       ...DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING,
       ...(base.kwitansiPicPosyanduNumbering || {}),
       ...(patch.kwitansiPicPosyanduNumbering || {})
+    },
+    beritaAcaraFasilitasNumbering: {
+      ...DEFAULT_BERITA_ACARA_FASILITAS_NUMBERING,
+      ...(base.beritaAcaraFasilitasNumbering || {}),
+      ...(patch.beritaAcaraFasilitasNumbering || {})
     }
   };
 }
