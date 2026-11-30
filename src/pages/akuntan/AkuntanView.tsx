@@ -82,11 +82,16 @@ import {
   generateKwitansiExcel,
   generateBeritaAcaraFasilitasPdf,
   generateBeritaAcaraFasilitasExcel,
-  exportTableToExcel
+  exportTableToExcel,
+  printRekapPicSekolahA4,
+  downloadRekapPicSekolahPdf,
+  printKwitansiPicA5
 } from '../../utils/akuntanDocGenerator';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { DashboardAkuntan } from '../../components/akuntan/DashboardAkuntan';
 import { CetakLaporanAkuntanView } from '../../components/akuntan/CetakLaporanAkuntanView';
 import { SlipGajiRelawanView } from '../../components/akuntan/SlipGajiRelawanView';
+import { KwitansiPicPeriodeView } from '../../components/akuntan/KwitansiPicPeriodeView';
 import { calculateDailyRecordsPortion } from '../../utils/portionHelper';
 import { INITIAL_PDF_INGREDIENTS } from '../../components/nutrition/nutritionData';
 import {
@@ -120,6 +125,7 @@ import {
   resolveJabatanAndDivisiFromMaster
 } from '../../utils/masterDivisiJabatanHelper';
 import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
 
 interface AkuntanViewProps {
   currentPath: string;
@@ -127,8 +133,11 @@ interface AkuntanViewProps {
 }
 
 export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigate }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [moduleSearch, setModuleSearch] = useState('');
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [downloadingPicSekolahPdf, setDownloadingPicSekolahPdf] = useState(false);
+  const [downloadingPicPosyanduPdf, setDownloadingPicPosyanduPdf] = useState(false);
 
   // Toast Notification state (supports success & error notifications)
   const [toastMessage, setToastMessage] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
@@ -136,6 +145,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     setToastMessage({ msg, type });
     setTimeout(() => setToastMessage(null), 3800);
   };
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    danger?: boolean;
+    onConfirm: () => void | Promise<void>;
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    onConfirm: () => {}
+  });
 
   // Debounced single-item field persistence helper to Firestore
   const fieldSyncTimers = React.useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -449,7 +472,16 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   // Gaji Karyawan Dapur
   const [gajiKaryawan, setGajiKaryawan] = useState<GajiKaryawanRecord[]>(() => {
     const cfg = getAkuntanConfigsSnapshot();
-    return cfg.gajiKaryawanConfigured ? getGajiKaryawanSnapshot() : [];
+    const dateKey = cfg.selectedDate || '2026-11-01';
+    const saved = cfg.rekapGajiHarianMap?.[dateKey];
+    if (Boolean(cfg.gajiKaryawanLockedMap?.[dateKey]) && saved) {
+      return saved.records || [];
+    }
+    const forDate = cfg.gajiKaryawanConfigured
+      ? getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === dateKey)
+      : [];
+    if (forDate.length > 0) return forDate;
+    return saved?.records || [];
   });
   const [isSyncingPetugas, setIsSyncingPetugas] = useState<boolean>(false);
 
@@ -520,23 +552,8 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   );
 
   const syncedGajiKaryawan = useMemo(() => {
-    if (effectiveDivisiList.length === 0 && effectiveJabatanList.length === 0) {
-      return gajiKaryawan;
-    }
-    return gajiKaryawan.map((rec) =>
-      resolveKaryawanMasterJabatan(rec, {
-        divisiList: effectiveDivisiList,
-        jabatanList: effectiveJabatanList,
-        petugasList: effectivePetugasMasterList
-      })
-    );
-  }, [
-    gajiKaryawan,
-    effectiveDivisiList,
-    effectiveJabatanList,
-    effectivePetugasMasterList,
-    resolveKaryawanMasterJabatan
-  ]);
+    return gajiKaryawan;
+  }, [gajiKaryawan]);
 
   const displayedGajiKaryawan = useMemo(() => {
     if (filterGajiKaryawanJabatan === 'Semua') return syncedGajiKaryawan;
@@ -597,10 +614,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     const updatedLockedMap = { ...gajiKaryawanLockedMap, [selectedDate]: true };
     const updatedRekapMap = { ...rekapGajiHarianMap, [selectedDate]: savedEntry };
     try {
+      const existingForDate = getGajiKaryawanSnapshot().filter(
+        (g) => g.tanggalBayar === selectedDate || !g.tanggalBayar
+      );
       await replaceAkuntanDocsForPredicate(
         'akuntan_gaji_karyawan',
         datedRecords,
-        getGajiKaryawanSnapshot()
+        existingForDate
       );
       await updateAkuntanConfigDoc({
         gajiKaryawanConfigured: true,
@@ -630,10 +650,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       }
       const savedForDate = rekapGajiHarianMap[tgl];
       if (savedForDate?.records && savedForDate.records.length > 0) {
+        const existingForDate = getGajiKaryawanSnapshot().filter(
+          (g) => g.tanggalBayar === tgl || !g.tanggalBayar
+        );
+        if (existingForDate.length === 0) {
+          await replaceAkuntanDocsForPredicate(
+            'akuntan_gaji_karyawan',
+            savedForDate.records,
+            existingForDate
+          );
+        }
         setGajiKaryawan(savedForDate.records);
       }
       triggerToast(
-        `Mode edit Rincian Petugas tanggal ${tgl} aktif. Anda dapat merevisi atau menyinkronkan ulang lalu klik "Simpan Data".`
+        `Mode edit Rincian Petugas tanggal ${tgl} aktif. Anda dapat merevisi atau klik "Sinkronkan Slip Petugas" lalu klik "Simpan Data".`
       );
     } catch (err: any) {
       console.error('Gagal membuka kunci Rincian Petugas:', err);
@@ -642,6 +672,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   };
 
   const handleSyncJabatanRincianPetugas = async () => {
+    if (isGajiKaryawanLocked) {
+      triggerToast(
+        'Data Rincian Petugas tanggal ini tersimpan dan terkunci. Klik "Edit Data" terlebih dahulu untuk menyinkronkan jabatan.',
+        'error'
+      );
+      return;
+    }
     if (isSyncingMasterDivisi) return;
     setIsSyncingMasterDivisi(true);
     try {
@@ -672,10 +709,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           })
         );
         setGajiKaryawan(syncedRows);
+        const existingForDate = getGajiKaryawanSnapshot().filter(
+          (g) => g.tanggalBayar === selectedDate || !g.tanggalBayar
+        );
         await replaceAkuntanDocsForPredicate(
           'akuntan_gaji_karyawan',
           syncedRows,
-          getGajiKaryawanSnapshot()
+          existingForDate
         );
         triggerToast(`Jenis jabatan ${syncedRows.length} petugas di Rincian Petugas berhasil disinkronkan dengan Master Divisi!`);
       } else {
@@ -687,6 +727,83 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     } finally {
       setIsSyncingMasterDivisi(false);
     }
+  };
+
+  const handleHapusGajiKaryawanRow = (rec: GajiKaryawanRecord) => {
+    if (isGajiKaryawanLocked) {
+      triggerToast(
+        'Data Rincian Petugas tanggal ini tersimpan dan terkunci. Klik "Edit Data" terlebih dahulu untuk menghapus baris.',
+        'error'
+      );
+      return;
+    }
+    setConfirmModal({
+      isOpen: true,
+      title: 'Hapus Petugas dari Rincian Gaji',
+      message: `Apakah Anda yakin ingin menghapus "${rec.nama}" (${rec.jabatan}) dari Rincian Petugas tanggal ${selectedDate}? Klik "Simpan Data" setelah selesai untuk memperbarui Rekap Gaji Harian.`,
+      confirmText: 'Ya, Hapus',
+      cancelText: 'Batal',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const remaining = gajiKaryawan.filter((item) => item.id !== rec.id);
+          const existingForDate = getGajiKaryawanSnapshot().filter(
+            (g) => g.tanggalBayar === selectedDate || !g.tanggalBayar || g.id === rec.id
+          );
+          await replaceAkuntanDocsForPredicate(
+            'akuntan_gaji_karyawan',
+            remaining,
+            existingForDate
+          );
+          setGajiKaryawan(remaining);
+          triggerToast(`Data gaji "${rec.nama}" berhasil dihapus dari Rincian Petugas.`);
+        } catch (err: any) {
+          console.error('Gagal menghapus baris Rincian Petugas:', err);
+          triggerToast(err?.message || 'Gagal menghapus data petugas dari Rincian Petugas', 'error');
+        }
+      }
+    });
+  };
+
+  const handleHapusRekapGajiHarian = (row: RekapGajiHarianSavedRecord) => {
+    setConfirmModal({
+      isOpen: true,
+      title: 'Hapus Rekap Gaji Harian',
+      message: `Apakah Anda yakin ingin menghapus Rekap Gaji Harian tanggal ${row.tanggal} (${row.totalKaryawanMasuk} karyawan)?`,
+      confirmText: 'Ya, Hapus Rekap',
+      cancelText: 'Batal',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const nextRekapMap = { ...rekapGajiHarianMap };
+          delete nextRekapMap[row.tanggal];
+          const nextLockedMap = { ...gajiKaryawanLockedMap };
+          delete nextLockedMap[row.tanggal];
+
+          const existingForDate = getGajiKaryawanSnapshot().filter(
+            (rec) => rec.tanggalBayar === row.tanggal || rec.periode?.includes(row.tanggal)
+          );
+          if (existingForDate.length > 0) {
+            await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', [], existingForDate);
+          }
+
+          await updateAkuntanConfigDoc({
+            rekapGajiHarianMap: nextRekapMap,
+            gajiKaryawanLockedMap: nextLockedMap
+          });
+
+          setRekapGajiHarianMap(nextRekapMap);
+          setGajiKaryawanLockedMap(nextLockedMap);
+          if (row.tanggal === selectedDate) {
+            setGajiKaryawan([]);
+          }
+          triggerToast(`Rekap Gaji Harian tanggal ${row.tanggal} berhasil dihapus.`);
+        } catch (err: any) {
+          console.error('Gagal menghapus Rekap Gaji Harian:', err);
+          triggerToast(err?.message || 'Gagal menghapus Rekap Gaji Harian', 'error');
+        }
+      }
+    });
   };
 
   const handleUpdateGajiKaryawanRecord = (
@@ -1116,10 +1233,19 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       setGajiKaryawanLockedMap(cfg.gajiKaryawanLockedMap || {});
       setRekapGajiHarianMap(cfg.rekapGajiHarianMap || {});
       if (cfg.rabOpBarangConfigured) setRabOperasionalBarang(getRabOpBarangSnapshot());
-      if (cfg.rekapGajiHarianMap?.[selectedDate]?.records?.length) {
-        setGajiKaryawan(cfg.rekapGajiHarianMap[selectedDate].records);
-      } else if (cfg.gajiKaryawanConfigured) {
-        setGajiKaryawan(getGajiKaryawanSnapshot());
+      const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
+      const savedForDate = cfg.rekapGajiHarianMap?.[selectedDate];
+      if (lockedForDate && savedForDate) {
+        setGajiKaryawan(savedForDate.records || []);
+      } else if (!lockedForDate) {
+        const liveForDate = cfg.gajiKaryawanConfigured
+          ? getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === selectedDate)
+          : [];
+        if (liveForDate.length > 0) {
+          setGajiKaryawan(liveForDate);
+        } else if (savedForDate) {
+          setGajiKaryawan(savedForDate.records || []);
+        }
       }
       if (cfg.picLembagaConfigured) setInsentifPicLembaga(normalizePicSchools(getPicLembagaSnapshot()));
       if (cfg.picPosyanduConfigured) setInsentifPicPosyandu(normalizePicPosyandu(getPicPosyanduSnapshot()));
@@ -1139,10 +1265,16 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       }),
       subscribeOperationalSlice('gajiKaryawan', () => {
         const cfg = getAkuntanConfigsSnapshot();
-        if (cfg.rekapGajiHarianMap?.[selectedDate]?.records?.length) {
-          setGajiKaryawan(cfg.rekapGajiHarianMap[selectedDate].records);
-        } else if (cfg.gajiKaryawanConfigured) {
-          setGajiKaryawan(getGajiKaryawanSnapshot());
+        const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
+        if (lockedForDate) {
+          const saved = cfg.rekapGajiHarianMap?.[selectedDate];
+          if (saved) setGajiKaryawan(saved.records || []);
+          return;
+        }
+        if (cfg.gajiKaryawanConfigured) {
+          setGajiKaryawan(
+            getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === selectedDate)
+          );
         }
       }),
       subscribeOperationalSlice('picLembaga', () => {
@@ -1178,6 +1310,27 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     ];
     return () => unsubs.forEach((u) => u());
   }, [selectedDate, normalizeOpLainnya, normalizePicPosyandu, normalizePicSchools]);
+
+  // Muat Rincian Petugas yang tersimpan untuk tanggal terpilih tanpa sinkronisasi otomatis
+  useEffect(() => {
+    const cfg = getAkuntanConfigsSnapshot();
+    const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
+    const savedForDate = cfg.rekapGajiHarianMap?.[selectedDate];
+    if (lockedForDate && savedForDate) {
+      setGajiKaryawan(savedForDate.records || []);
+      return;
+    }
+    const forDate = cfg.gajiKaryawanConfigured
+      ? getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === selectedDate)
+      : [];
+    if (forDate.length > 0) {
+      setGajiKaryawan(forDate);
+    } else if (savedForDate) {
+      setGajiKaryawan(savedForDate.records || []);
+    } else {
+      setGajiKaryawan([]);
+    }
+  }, [selectedDate]);
 
   // Selected item state for preview modals
   const [selectedSlipKaryawan, setSelectedSlipKaryawan] = useState<GajiKaryawanRecord | null>(null);
@@ -1954,7 +2107,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               lembaga: r.namaInstansi,
               kategori: 'Posyandu / Balita & 3B',
               jumlahSasaran: pm,
-              nominalPerPorsi: pm > 0 ? Math.round(nominal / pm) : 0,
+              nominalPerPorsi: pm > 0 ? 1000 : 0,
               insentifPokok: nominal,
               uangTransport: 0,
               totalInsentif: nominal,
@@ -2172,7 +2325,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           };
         });
 
-        await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedKaryawan, existingGaji);
+        const existingForDate = existingGaji.filter(
+          (g) => g.tanggalBayar === targetDate || !g.tanggalBayar
+        );
+        await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedKaryawan, existingForDate);
         await updateAkuntanConfigDoc({ gajiKaryawanConfigured: true });
         setGajiKaryawan(mappedKaryawan);
         if (!isAuto) {
@@ -2194,6 +2350,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   }, [fetchDivisiFallback, fetchJabatanFallback, fetchPetugasFallback]);
 
   // Auto-sinkronisasi Food Cost & Realisasi saat tanggal aktif berubah atau tab realisasi dibuka
+  // Catatan: Rincian Petugas tidak pernah disinkronkan otomatis; hanya saat admin klik "Sinkronkan Slip Petugas".
   useEffect(() => {
     let active = true;
     const runAutoSync = async () => {
@@ -2204,10 +2361,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         handleTarikDataKedatanganBarang('Operasional', true, selectedDate)
       ]);
       const cfg = getAkuntanConfigsSnapshot();
-      if (cfg.gajiKaryawanConfigured) {
-        syncGajiKaryawanFromPetugas(selectedDate, true);
-      }
-      if (cfg.picLembagaConfigured) {
+      if (cfg.picLembagaConfigured || cfg.picPosyanduConfigured) {
         handleSyncPicDariPenerimaManfaat(selectedDate, false);
       }
     };
@@ -2227,7 +2381,6 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     currentPath,
     syncRabBahanBakuWithFoodCost,
     handleTarikDataKedatanganBarang,
-    syncGajiKaryawanFromPetugas,
     handleSyncPicDariPenerimaManfaat
   ]);
 
@@ -2919,7 +3072,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               type="button"
               onClick={() => {
                 if (routeMeta.key === 'slip-gaji-karyawan' || routeMeta.key === 'rekap-gaji-karyawan' || routeMeta.key === 'rekap-harian-gaji') {
-                  generateSlipGajiExcel(gajiKaryawan, 'Gaji Karyawan');
+                  generateSlipGajiExcel(syncedGajiKaryawan, 'Gaji Karyawan');
                 } else if (routeMeta.key.includes('pic-lembaga')) {
                   generateKwitansiExcel(insentifPicLembaga, 'PIC Lembaga Sekolah');
                 } else if (routeMeta.key.includes('pic-posyandu')) {
@@ -3705,9 +3858,17 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               <button
                 type="button"
                 onClick={handleSyncJabatanRincianPetugas}
-                disabled={isSyncingMasterDivisi}
-                className="px-3.5 py-2 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95 bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
-                title="Sinkronkan jenis jabatan petugas & rincian gaji sesuai data Master Divisi"
+                disabled={isSyncingMasterDivisi || isGajiKaryawanLocked}
+                className={`px-3.5 py-2 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95 disabled:opacity-50 ${
+                  isGajiKaryawanLocked
+                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed shadow-none'
+                    : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                }`}
+                title={
+                  isGajiKaryawanLocked
+                    ? 'Buka kunci dengan tombol "Edit Data" terlebih dahulu untuk menyinkronkan jabatan'
+                    : 'Sinkronkan jenis jabatan petugas & rincian gaji sesuai data Master Divisi'
+                }
               >
                 <RotateCw className={`w-3.5 h-3.5 ${isSyncingMasterDivisi ? 'animate-spin' : ''}`} />
                 <span>{isSyncingMasterDivisi ? 'Menyinkronkan...' : 'Sinkron Jabatan Master Divisi'}</span>
@@ -3985,6 +4146,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>Rincian</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleHapusRekapGajiHarian(row)}
+                                className="px-2.5 py-1.5 bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/70 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 rounded-xl font-bold text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                title={`Hapus Rekap Gaji Harian tanggal ${row.tanggal}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
                               </button>
                             </div>
                           </td>
@@ -4309,6 +4479,24 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             >
                               <Eye className="w-3 h-3" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => handleHapusGajiKaryawanRow(rec)}
+                              disabled={isGajiKaryawanLocked}
+                              className={`px-2 py-1 rounded-lg font-bold text-[10px] inline-flex items-center gap-1 transition-all ${
+                                isGajiKaryawanLocked
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-60'
+                                  : 'bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/70 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 cursor-pointer'
+                              }`}
+                              title={
+                                isGajiKaryawanLocked
+                                  ? 'Klik "Edit Data" terlebih dahulu untuk menghapus baris petugas'
+                                  : `Hapus ${rec.nama} dari Rincian Petugas`
+                              }
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -4397,7 +4585,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 Insentif PIC Lembaga Sekolah (SD/MI, SMP/MTs, SMA/MA)
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onNavigate('/akuntan/rab-operasional/jasa/insentif-pic-lembaga/rekap')}
@@ -4419,6 +4607,57 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 }`}
               >
                 Kwitansi PIC
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const enriched = insentifPicLembaga.map((rec) => ({
+                      ...rec,
+                      tierInfo: rec.tierInfo || hitungInsentifPicSekolah(rec.jumlahSasaran).tierLabel
+                    }));
+                    await printRekapPicSekolahA4(enriched, {
+                      selectedDate,
+                      beneficiaryInfo,
+                      templateConfig: docTemplateConfig
+                    });
+                  } catch (err: any) {
+                    triggerToast(err?.message || 'Gagal menyiapkan cetak rekap PIC Sekolah', 'error');
+                  }
+                }}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                title="Cetak Rekap Insentif PIC Sekolah dengan Kop Resmi Master Template Dokumen"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
+              </button>
+              <button
+                type="button"
+                disabled={downloadingPicSekolahPdf}
+                onClick={async () => {
+                  setDownloadingPicSekolahPdf(true);
+                  try {
+                    const enriched = insentifPicLembaga.map((rec) => ({
+                      ...rec,
+                      tierInfo: rec.tierInfo || hitungInsentifPicSekolah(rec.jumlahSasaran).tierLabel
+                    }));
+                    await downloadRekapPicSekolahPdf(enriched, {
+                      selectedDate,
+                      beneficiaryInfo,
+                      templateConfig: docTemplateConfig
+                    });
+                    triggerToast('PDF Rekap Insentif PIC Sekolah dengan Kop Resmi berhasil diunduh.');
+                  } catch (err: any) {
+                    triggerToast(err?.message || 'Gagal mengunduh PDF rekap PIC Sekolah', 'error');
+                  } finally {
+                    setDownloadingPicSekolahPdf(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                title="Unduh PDF Rekap Insentif PIC Sekolah dengan Kop Resmi Master Template Dokumen"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadingPicSekolahPdf ? 'Memproses...' : 'Unduh PDF'}</span>
               </button>
               <button
                 type="button"
@@ -4507,9 +4746,18 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => generateKwitansiPdf(rec)}
+                                onClick={() => printKwitansiPicA5(rec, docTemplateConfig)}
+                                className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                                title="Cetak Kwitansi dengan Kop Resmi"
+                              >
+                                <Printer className="w-3 h-3" />
+                                <span>Cetak</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => generateKwitansiPdf(rec, docTemplateConfig)}
                                 className="px-2 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                                title="Cetak Kwitansi PDF"
+                                title="Unduh Kwitansi PDF dengan Kop Resmi"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>PDF</span>
@@ -4543,85 +4791,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               </table>
             </div>
           ) : (
-            insentifPicLembaga.length === 0 ? (
-              <div className="p-12 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-3xl bg-slate-50/50 dark:bg-slate-800/30">
-                <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 border border-indigo-300 dark:border-indigo-800 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shadow-xs">
-                    <GraduationCap className="w-6 h-6" />
-                  </div>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-                    Kwitansi PIC Sekolah Belum Tersedia
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Data sekolah dan penerima manfaat belum diatur atau disinkronkan untuk tanggal {selectedDate}.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleSyncPicDariPenerimaManfaat(selectedDate, true)}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>⚡ Sinkronkan Sasaran Sekolah</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {insentifPicLembaga.map(rec => {
-                  const tier = rec.tierInfo || hitungInsentifPicSekolah(rec.jumlahSasaran).tierLabel;
-                  return (
-                    <div
-                      key={rec.id}
-                      className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-4.5 space-y-3 hover:border-teal-400 transition-all shadow-2xs"
-                    >
-                      <div className="flex items-start justify-between">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
-                          {rec.nomorKwitansi}
-                        </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                          {rec.statusBayar}
-                        </span>
-                      </div>
-                      <div>
-                        <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">{rec.namaPic}</h3>
-                        <div className="text-xs text-teal-700 dark:text-teal-400 font-bold">{rec.lembaga}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">Sasaran: {rec.jumlahSasaran} Siswa/Porsi</div>
-                      </div>
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
-                        <div className="flex justify-between items-center text-slate-500">
-                          <span>Skema Tier:</span>
-                          <span className="font-bold text-[10px] px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
-                            {tier}
-                          </span>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 font-black text-teal-800 dark:text-teal-300">
-                          <span>Total Insentif:</span>
-                          <span className="text-sm">{formatRupiah(rec.totalInsentif)}</span>
-                        </div>
-                      </div>
-                      <div className="pt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => generateKwitansiPdf(rec)}
-                          className="flex-1 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Cetak Kwitansi</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedKwitansi(rec)}
-                          className="px-3 py-1.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Lihat</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )
+            <KwitansiPicPeriodeView
+              mode="sekolah"
+              defaultDate={selectedDate}
+              onToast={triggerToast}
+            />
           )}
         </div>
       )}
@@ -4632,13 +4806,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           {/* Header Pagu Harian Operasional & Sinkronisasi 5 Komponen */}
           {renderPaguOperasionalSection('Insentif PIC Posyandu (3B & Balita)')}
 
-          {/* Banner Skema Tarif Khusus Insentif PIC Posyandu (Penyesuaian Resmi) */}
+          {/* Banner Skema Tarif Resmi Insentif PIC Posyandu (Rp 1.000 / Porsi) */}
           <div className="bg-gradient-to-r from-rose-50 via-teal-50/50 to-emerald-50 dark:from-rose-950/40 dark:via-teal-950/30 dark:to-emerald-950/30 border border-rose-200 dark:border-rose-800 rounded-2xl p-4 space-y-2.5 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <HeartPulse className="w-4 h-4 text-rose-600" />
                 <span className="text-xs font-black uppercase tracking-wider text-rose-900 dark:text-rose-200">
-                  Tabel Skema Penyesuaian Insentif Khusus PIC Posyandu
+                  Skema Tarif Resmi Insentif Kader PIC Posyandu (Revisi Terbaru)
                 </span>
               </div>
               <button
@@ -4651,30 +4825,18 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <span>⚡ Sinkronkan Sasaran Posyandu</span>
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center text-[10px]">
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500 font-semibold">&lt; 100 PM</div>
-                <div className="font-black text-rose-700 dark:text-rose-400 mt-0.5 text-xs">Rp 60.000</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-rose-200/80 dark:border-rose-800/60 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-300 font-semibold">Tarif Per Porsi Sasaran</span>
+                <span className="font-black text-rose-700 dark:text-rose-400 tabular-nums text-sm">Rp 1.000 / Porsi</span>
               </div>
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500 font-semibold">101 - 300 PM</div>
-                <div className="font-black text-rose-700 dark:text-rose-400 mt-0.5 text-xs">Rp 150.000</div>
+              <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-300 font-semibold">Kelompok Sasaran</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200">Balita, Ibu Hamil &amp; Menyusui</span>
               </div>
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500 font-semibold">301 - 500 PM</div>
-                <div className="font-black text-rose-700 dark:text-rose-400 mt-0.5 text-xs">Rp 250.000</div>
-              </div>
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500 font-semibold">501 - 1.000 PM</div>
-                <div className="font-black text-rose-700 dark:text-rose-400 mt-0.5 text-xs">Rp 400.000</div>
-              </div>
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500 font-semibold">1.001 - 1.500 PM</div>
-                <div className="font-black text-rose-700 dark:text-rose-400 mt-0.5 text-xs">Rp 550.000</div>
-              </div>
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500 font-semibold">&gt; 1.500 PM</div>
-                <div className="font-black text-rose-700 dark:text-rose-400 mt-0.5 text-xs">Rp 700.000</div>
+              <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-300 font-semibold">Rumus Perhitungan</span>
+                <span className="font-black text-emerald-700 dark:text-emerald-400 tabular-nums">Jumlah Porsi &times; Rp 1.000</span>
               </div>
             </div>
           </div>
@@ -4683,10 +4845,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             <div className="flex items-center gap-2">
               <HeartPulse className="w-5 h-5 text-teal-600" />
               <h2 className="text-sm font-black uppercase tracking-wide text-slate-800 dark:text-slate-200">
-                Insentif Kader PIC Posyandu (Sasaran 3B & Balita)
+                Insentif Kader PIC Posyandu (Sasaran 3B &amp; Balita)
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onNavigate('/akuntan/rab-operasional/jasa/insentif-pic-posyandu/rekap')}
@@ -4711,6 +4873,81 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               </button>
               <button
                 type="button"
+                onClick={async () => {
+                  try {
+                    const enriched = insentifPicPosyandu.map((rec) => {
+                      const calc = hitungInsentifPicPosyandu(rec.jumlahSasaran);
+                      return {
+                        ...rec,
+                        nominalPerPorsi: rec.jumlahSasaran > 0 ? 1000 : 0,
+                        insentifPokok: calc.nominal,
+                        totalInsentif: calc.nominal,
+                        tierInfo: calc.tierLabel
+                      };
+                    });
+                    await printRekapPicSekolahA4(enriched, {
+                      selectedDate,
+                      beneficiaryInfo,
+                      templateConfig: docTemplateConfig,
+                      title: 'REKAPITULASI INSENTIF KADER PIC POSYANDU (3B & BALITA)',
+                      subTitle: 'Penyaluran Insentif Kader PIC Posyandu Sasaran Balita, Ibu Hamil & Ibu Menyusui (Rp 1.000/Porsi)',
+                      entityLabel: 'Posyandu',
+                      sasaranUnit: 'Balita & Bumil',
+                      skemaHeader: 'Skema Tarif Insentif',
+                      filePrefix: 'Rekap_Insentif_PIC_Posyandu'
+                    });
+                  } catch (err: any) {
+                    triggerToast(err?.message || 'Gagal menyiapkan cetak rekap PIC Posyandu', 'error');
+                  }
+                }}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                title="Cetak Rekap Insentif PIC Posyandu dengan Kop Resmi Master Template Dokumen"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
+              </button>
+              <button
+                type="button"
+                disabled={downloadingPicPosyanduPdf}
+                onClick={async () => {
+                  setDownloadingPicPosyanduPdf(true);
+                  try {
+                    const enriched = insentifPicPosyandu.map((rec) => {
+                      const calc = hitungInsentifPicPosyandu(rec.jumlahSasaran);
+                      return {
+                        ...rec,
+                        nominalPerPorsi: rec.jumlahSasaran > 0 ? 1000 : 0,
+                        insentifPokok: calc.nominal,
+                        totalInsentif: calc.nominal,
+                        tierInfo: calc.tierLabel
+                      };
+                    });
+                    await downloadRekapPicSekolahPdf(enriched, {
+                      selectedDate,
+                      beneficiaryInfo,
+                      templateConfig: docTemplateConfig,
+                      title: 'REKAPITULASI INSENTIF KADER PIC POSYANDU (3B & BALITA)',
+                      subTitle: 'Penyaluran Insentif Kader PIC Posyandu Sasaran Balita, Ibu Hamil & Ibu Menyusui (Rp 1.000/Porsi)',
+                      entityLabel: 'Posyandu',
+                      sasaranUnit: 'Balita & Bumil',
+                      skemaHeader: 'Skema Tarif Insentif',
+                      filePrefix: 'Rekap_Insentif_PIC_Posyandu'
+                    });
+                    triggerToast('PDF Rekap Insentif PIC Posyandu dengan Kop Resmi berhasil diunduh.');
+                  } catch (err: any) {
+                    triggerToast(err?.message || 'Gagal mengunduh PDF rekap PIC Posyandu', 'error');
+                  } finally {
+                    setDownloadingPicPosyanduPdf(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                title="Unduh PDF Rekap Insentif PIC Posyandu dengan Kop Resmi Master Template Dokumen"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadingPicPosyanduPdf ? 'Memproses...' : 'Unduh PDF'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => generateKwitansiExcel(insentifPicPosyandu, 'PIC Kader Posyandu')}
                 className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
@@ -4730,7 +4967,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     <th className="py-3 px-3">Nama Kader PIC</th>
                     <th className="py-3 px-3">Nama Posyandu</th>
                     <th className="py-3 px-3 text-center">Sasaran PM</th>
-                    <th className="py-3 px-3">Skema Tier Insentif</th>
+                    <th className="py-3 px-3">Skema Tarif Insentif</th>
                     <th className="py-3 px-3 text-right">Total Insentif</th>
                     <th className="py-3 px-2 text-center">Status</th>
                     <th className="py-3 px-3 text-center">Aksi</th>
@@ -4763,10 +5000,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     </tr>
                   ) : (
                     insentifPicPosyandu.map((rec, idx) => {
-                      const tier = rec.tierInfo || hitungInsentifPicPosyandu(rec.jumlahSasaran).tierLabel;
+                      const tier = hitungInsentifPicPosyandu(rec.jumlahSasaran).tierLabel;
                       return (
                         <tr key={rec.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                          <td className="py-2.5 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-slate-500 tabular-nums">{idx + 1}</td>
                           <td className="py-2.5 px-3">
                             <div className="font-bold text-slate-900 dark:text-slate-100">{rec.namaPic}</div>
                             <div className="text-[10px] text-slate-400">{rec.telepon || '-'} • NIK: {rec.nik}</div>
@@ -4774,15 +5011,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                           <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
                             {rec.lembaga}
                           </td>
-                          <td className="py-2.5 px-3 text-center font-black text-slate-900 dark:text-slate-100">
-                            {rec.jumlahSasaran.toLocaleString('id-ID')} Balita & Bumil
+                          <td className="py-2.5 px-3 text-center font-black text-slate-900 dark:text-slate-100 tabular-nums">
+                            {rec.jumlahSasaran.toLocaleString('id-ID')} Balita &amp; Bumil
                           </td>
                           <td className="py-2.5 px-3">
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
                               {tier}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 text-right font-black text-teal-800 dark:text-teal-300 text-sm">
+                          <td className="py-2.5 px-3 text-right font-black text-teal-800 dark:text-teal-300 text-sm tabular-nums">
                             {formatRupiah(rec.totalInsentif)}
                           </td>
                           <td className="py-2.5 px-2 text-center">
@@ -4794,9 +5031,18 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => generateKwitansiPdf(rec)}
+                                onClick={() => printKwitansiPicA5(rec, docTemplateConfig)}
+                                className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                                title="Cetak Kwitansi dengan Kop Resmi"
+                              >
+                                <Printer className="w-3 h-3" />
+                                <span>Cetak</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => generateKwitansiPdf(rec, docTemplateConfig)}
                                 className="px-2 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                                title="Cetak Kwitansi PDF"
+                                title="Unduh Kwitansi PDF dengan Kop Resmi"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>PDF</span>
@@ -4819,7 +5065,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     <td colSpan={5} className="py-3 px-4 text-right uppercase tracking-wider text-xs">
                       TOTAL INSENTIF PIC POSYANDU:
                     </td>
-                    <td className="py-3 px-3 text-right text-sm font-black text-teal-800 dark:text-teal-300">
+                    <td className="py-3 px-3 text-right text-sm font-black text-teal-800 dark:text-teal-300 tabular-nums">
                       {formatRupiah(insentifPicPosyandu.reduce((sum, item) => sum + item.totalInsentif, 0))}
                     </td>
                     <td colSpan={2} className="py-3 px-3 text-center text-[11px] text-teal-700 dark:text-teal-300 font-bold">
@@ -4830,85 +5076,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               </table>
             </div>
           ) : (
-            insentifPicPosyandu.length === 0 ? (
-              <div className="p-12 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-3xl bg-slate-50/50 dark:bg-slate-800/30">
-                <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-300 flex items-center justify-center shadow-xs">
-                    <HeartPulse className="w-6 h-6" />
-                  </div>
-                  <div className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-                    Kwitansi PIC Posyandu Belum Tersedia
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Data posyandu dan sasaran penerima manfaat belum diatur atau disinkronkan untuk tanggal {selectedDate}.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleSyncPicDariPenerimaManfaat(selectedDate, true)}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>⚡ Sinkronkan Sasaran Posyandu</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {insentifPicPosyandu.map(rec => {
-                  const tier = rec.tierInfo || hitungInsentifPicPosyandu(rec.jumlahSasaran).tierLabel;
-                  return (
-                    <div
-                      key={rec.id}
-                      className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-4.5 space-y-3 hover:border-teal-400 transition-all shadow-2xs"
-                    >
-                      <div className="flex items-start justify-between">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
-                          {rec.nomorKwitansi}
-                        </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                          {rec.statusBayar}
-                        </span>
-                      </div>
-                      <div>
-                        <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">{rec.namaPic}</h3>
-                        <div className="text-xs text-rose-700 dark:text-rose-400 font-bold">{rec.lembaga}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">Sasaran: {rec.jumlahSasaran} Balita & Ibu Hamil</div>
-                      </div>
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
-                        <div className="flex justify-between items-center text-slate-500">
-                          <span>Skema Tier:</span>
-                          <span className="font-bold text-[10px] px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300">
-                            {tier}
-                          </span>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 font-black text-teal-800 dark:text-teal-300">
-                          <span>Total Insentif:</span>
-                          <span className="text-sm">{formatRupiah(rec.totalInsentif)}</span>
-                        </div>
-                      </div>
-                      <div className="pt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => generateKwitansiPdf(rec)}
-                          className="flex-1 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Cetak Kwitansi</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedKwitansi(rec)}
-                          className="px-3 py-1.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Lihat</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )
+            <KwitansiPicPeriodeView
+              mode="posyandu"
+              defaultDate={selectedDate}
+              onToast={triggerToast}
+            />
           )}
         </div>
       )}
@@ -6478,7 +6650,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               <div className="pt-3 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => generateKwitansiPdf(selectedKwitansi)}
+                  onClick={() => printKwitansiPicA5(selectedKwitansi, docTemplateConfig)}
+                  className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Cetak</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => generateKwitansiPdf(selectedKwitansi, docTemplateConfig)}
                   className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Download className="w-4 h-4" />
@@ -6534,6 +6714,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       )}
           </div>
         }
+      />
+
+      <ConfirmModal
+        isOpen={confirmModal.isOpen}
+        title={confirmModal.title}
+        message={confirmModal.message}
+        confirmText={confirmModal.confirmText}
+        cancelText={confirmModal.cancelText}
+        danger={confirmModal.danger}
+        onClose={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+        onConfirm={async () => {
+          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+          await confirmModal.onConfirm();
+        }}
       />
     </div>
   );

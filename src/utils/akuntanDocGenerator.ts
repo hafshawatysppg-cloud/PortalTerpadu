@@ -5,10 +5,14 @@ import {
   GajiKaryawanRecord,
   GajiStafRecord,
   InsentifPicRecord,
-  InsentifFasilitasRecord,
-  RabBahanBakuItem,
-  RealisasiBahanBakuItem
+  InsentifFasilitasRecord
 } from '../types/akuntan';
+import {
+  DEFAULT_MASTER_TEMPLATE_CONFIG,
+  MasterDocumentTemplateConfig,
+  MasterSignature
+} from '../types/documentTemplate';
+import { safeParseJson } from '../lib/safeJson';
 
 /**
  * Konversi angka rupiah ke kalimat teks Indonesia (Terbilang)
@@ -324,94 +328,1159 @@ export function generateSlipGajiExcel(
   XLSX.writeFile(wb, `Rekap_Gaji_${sheetTitle.replace(/\s+/g, '_')}.xlsx`);
 }
 
+const escapeHtml = (value: unknown): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+
+const formatTanggalIndo = (dateStr?: string): string => {
+  if (!dateStr) {
+    return new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+  }
+  const isoMatch = String(dateStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
+    }
+  }
+  return dateStr;
+};
+
+const mergeMasterTemplateConfig = (
+  incoming?: Partial<MasterDocumentTemplateConfig> | null
+): MasterDocumentTemplateConfig => {
+  if (!incoming || typeof incoming !== 'object') {
+    return DEFAULT_MASTER_TEMPLATE_CONFIG;
+  }
+  return {
+    ...DEFAULT_MASTER_TEMPLATE_CONFIG,
+    ...incoming,
+    profile: {
+      ...DEFAULT_MASTER_TEMPLATE_CONFIG.profile,
+      ...(incoming.profile || {})
+    },
+    letterhead: {
+      ...DEFAULT_MASTER_TEMPLATE_CONFIG.letterhead,
+      ...(incoming.letterhead || {})
+    },
+    format: {
+      ...DEFAULT_MASTER_TEMPLATE_CONFIG.format,
+      ...(incoming.format || {})
+    },
+    footer: {
+      ...DEFAULT_MASTER_TEMPLATE_CONFIG.footer,
+      ...(incoming.footer || {})
+    },
+    numbering: {
+      ...DEFAULT_MASTER_TEMPLATE_CONFIG.numbering,
+      ...(incoming.numbering || {}),
+      currentCounters: {
+        ...DEFAULT_MASTER_TEMPLATE_CONFIG.numbering.currentCounters,
+        ...(incoming.numbering?.currentCounters || {})
+      }
+    },
+    signatures: Array.isArray(incoming.signatures)
+      ? incoming.signatures
+      : DEFAULT_MASTER_TEMPLATE_CONFIG.signatures,
+    documentTypes: Array.isArray(incoming.documentTypes)
+      ? incoming.documentTypes
+      : DEFAULT_MASTER_TEMPLATE_CONFIG.documentTypes
+  };
+};
+
+export async function resolveMasterDocumentTemplateConfig(
+  provided?: MasterDocumentTemplateConfig
+): Promise<MasterDocumentTemplateConfig> {
+  if (provided) {
+    return mergeMasterTemplateConfig(provided);
+  }
+  try {
+    const res = await fetch('/api/v1/document-template');
+    if (res.ok) {
+      const json = await safeParseJson<{ success?: boolean; data?: MasterDocumentTemplateConfig }>(res);
+      if (json?.success && json.data) {
+        return mergeMasterTemplateConfig(json.data);
+      }
+    }
+  } catch {
+    // fallback to default config when offline or unavailable
+  }
+  return DEFAULT_MASTER_TEMPLATE_CONFIG;
+}
+
+export const resolveLetterheadLogoUrl = (logoUrl?: string): string => {
+  if (!logoUrl || logoUrl === '/badan_gizi_logo.jpg') {
+    return '/badan-gizi-nasional-seeklogo.png';
+  }
+  return logoUrl;
+};
+
+export const loadImageAsPngDataUrl = async (url?: string): Promise<string> => {
+  const cleaned = String(url || '').trim();
+  if (!cleaned) return '';
+  if (cleaned.startsWith('data:image/')) return cleaned;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width || 128;
+        canvas.height = img.naturalHeight || img.height || 128;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        } else {
+          resolve('');
+        }
+      } catch {
+        resolve('');
+      }
+    };
+    img.onerror = () => resolve('');
+    img.src = cleaned;
+  });
+};
+
+const getImageFormatFromDataUrl = (dataUrl: string): 'PNG' | 'JPEG' => {
+  if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
+    return 'JPEG';
+  }
+  return 'PNG';
+};
+
+const hexToRgb = (hex?: string): [number, number, number] => {
+  const clean = String(hex || '#0f172a').replace('#', '').trim();
+  if (clean.length === 3) {
+    const r = parseInt(clean[0] + clean[0], 16);
+    const g = parseInt(clean[1] + clean[1], 16);
+    const b = parseInt(clean[2] + clean[2], 16);
+    if ([r, g, b].every((n) => Number.isFinite(n))) return [r, g, b];
+  }
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if ([r, g, b].every((n) => Number.isFinite(n))) return [r, g, b];
+  }
+  return [15, 23, 42];
+};
+
+const mapFontFamilyToPdf = (fontFamily?: string): 'helvetica' | 'times' | 'courier' => {
+  const lower = String(fontFamily || '').toLowerCase();
+  if (lower.includes('times') || lower.includes('serif')) return 'times';
+  if (lower.includes('courier') || lower.includes('mono')) return 'courier';
+  return 'helvetica';
+};
+
+export const resolveFullAddressFromTemplate = (config: MasterDocumentTemplateConfig): string => {
+  const { letterhead, profile } = config;
+  if (letterhead.alamatLengkap && letterhead.alamatLengkap.trim()) {
+    return letterhead.alamatLengkap.trim();
+  }
+  const parts = [
+    profile.alamat ? `${profile.alamat}${profile.rtRw ? ` RT/RW ${profile.rtRw}` : ''}` : '',
+    profile.desa ? `Desa ${profile.desa}` : '',
+    profile.kecamatan ? `Kec. ${profile.kecamatan}` : '',
+    profile.kabupaten || '',
+    profile.provinsi ? `Prov. ${profile.provinsi}${profile.kodePos ? ` (${profile.kodePos})` : ''}` : ''
+  ].filter(Boolean);
+  return parts.join(', ');
+};
+
+export const resolveContactLineFromTemplate = (config: MasterDocumentTemplateConfig): string => {
+  if (!config.letterhead.showContactInfo) return '';
+  const { profile } = config;
+  return [
+    profile.nomorTelepon ? `Telp: ${profile.nomorTelepon}` : '',
+    profile.email ? `Email: ${profile.email}` : '',
+    profile.website ? `Web: ${profile.website}` : ''
+  ]
+    .filter(Boolean)
+    .join(' • ');
+};
+
+export const resolveActiveSignaturesFromTemplate = (config: MasterDocumentTemplateConfig): MasterSignature[] => {
+  const active = (config.signatures || [])
+    .filter((s) => s.isActive !== false)
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+  if (active.length > 0) return active.slice(0, 3);
+  return [
+    {
+      id: 'FALLBACK-AKUNTAN',
+      nama: 'Akuntan / Bagian Keuangan SPPG',
+      jabatan: 'Akuntan / Bendahara SPPG',
+      keterangan: 'Disusun Oleh',
+      isActive: true,
+      isDefault: true,
+      order: 1
+    },
+    {
+      id: 'FALLBACK-KA-SPPG',
+      nama: config.profile.penanggungJawabNama || 'Kepala SPPG',
+      jabatan: config.profile.penanggungJawabJabatan || 'Kepala SPPG',
+      nip: config.profile.penanggungJawabNip,
+      keterangan: 'Mengetahui / Menyetujui',
+      isActive: true,
+      isDefault: true,
+      order: 2
+    }
+  ];
+};
+
+export const buildMasterKopHtml = (config: MasterDocumentTemplateConfig, logoSrc: string): string => {
+  const lh = config.letterhead;
+  const profile = config.profile;
+  const fullAddress = resolveFullAddressFromTemplate(config);
+  const contactLine = resolveContactLineFromTemplate(config);
+
+  const instansi = lh.namaInstansi || profile.namaInstansi;
+  const sppg = lh.namaSppg || profile.namaSppg;
+  const yayasan = lh.namaYayasan || profile.namaYayasan;
+
+  const isCenterLogo = lh.logoPosition === 'center';
+  const isRightLogo = lh.logoPosition === 'right';
+  const alignCss = lh.textAlign === 'left' ? 'left' : lh.textAlign === 'right' ? 'right' : 'center';
+  const fontCss =
+    lh.fontFamily && lh.fontFamily !== 'inherit'
+      ? lh.fontFamily
+      : 'Arial, Helvetica, sans-serif';
+  const lineHeightCss =
+    lh.lineSpacing === 'relaxed' ? '1.45' : lh.lineSpacing === 'normal' ? '1.3' : '1.18';
+  const logoSizePx = Math.max(40, Math.min(96, Number(lh.logoSize) || 68));
+  const gapPx = Math.max(8, Number(lh.gapLogoWithText) || 16);
+  const borderColor = lh.borderColor || '#0f172a';
+  const borderThickness = Math.max(1, Number(lh.borderThickness) || 3);
+  const borderStyle = lh.borderStyle || 'double';
+  const kopMarginBottom = Math.max(8, Number(lh.kopMarginBottom) || 16);
+
+  const logoHtml =
+    lh.showLogo && logoSrc
+      ? `<div style="flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+           <img src="${escapeHtml(logoSrc)}" alt="Logo Instansi" style="width:${logoSizePx}px;height:${logoSizePx}px;object-fit:contain;display:block;" />
+         </div>`
+      : '';
+
+  const textHtml = `
+    <div style="flex:1;min-width:0;text-align:${alignCss};line-height:${lineHeightCss};">
+      <div style="text-transform:uppercase;letter-spacing:0.2px;font-size:${lh.instansiFontSize || 15}px;font-weight:${lh.isBoldInstansi ? '800' : '500'};color:#020617;">
+        ${escapeHtml(instansi)}
+      </div>
+      <div style="text-transform:uppercase;margin-top:2px;font-size:${lh.sppgFontSize || 13}px;font-weight:${lh.isBoldSppg ? '700' : '400'};color:#0f172a;">
+        ${escapeHtml(sppg)}
+      </div>
+      ${
+        yayasan
+          ? `<div style="margin-top:2px;font-size:${lh.yayasanFontSize || 12}px;font-weight:${lh.isBoldYayasan ? '600' : '400'};color:#1e293b;">
+               ${escapeHtml(yayasan)}
+             </div>`
+          : ''
+      }
+      <div style="margin-top:3px;font-size:${lh.alamatFontSize || 10}px;font-style:${lh.isItalicAlamat ? 'italic' : 'normal'};color:#334155;">
+        ${escapeHtml(fullAddress)}
+      </div>
+      ${
+        contactLine
+          ? `<div style="margin-top:2px;font-size:${Math.max((lh.alamatFontSize || 10) - 1, 8)}px;color:#475569;">
+               ${escapeHtml(contactLine)}
+             </div>`
+          : ''
+      }
+    </div>
+  `;
+
+  const containerDirection = isCenterLogo
+    ? 'flex-direction:column;justify-content:center;text-align:center;'
+    : isRightLogo
+    ? 'flex-direction:row-reverse;justify-content:space-between;'
+    : 'flex-direction:row;justify-content:space-between;';
+
+  const borderRuleHtml =
+    borderStyle === 'double'
+      ? `<div style="border-top:${borderThickness}px solid ${escapeHtml(borderColor)};border-bottom:1px solid ${escapeHtml(borderColor)};height:5px;margin-bottom:${kopMarginBottom}px;"></div>`
+      : `<div style="border-bottom:${borderThickness}px ${escapeHtml(borderStyle)} ${escapeHtml(borderColor)};margin-bottom:${kopMarginBottom}px;"></div>`;
+
+  return `
+    <div style="font-family:${escapeHtml(fontCss)};width:100%;">
+      <div style="display:flex;align-items:center;padding-bottom:10px;gap:${gapPx}px;${containerDirection}">
+        ${logoHtml}
+        ${textHtml}
+      </div>
+      ${borderRuleHtml}
+    </div>
+  `;
+};
+
+export const drawMasterKopResmiPdf = (
+  doc: jsPDF,
+  config: MasterDocumentTemplateConfig,
+  logoDataUrl: string,
+  options?: {
+    marginLeft?: number;
+    marginRight?: number;
+    topY?: number;
+    compact?: boolean;
+  }
+): number => {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginLeft = options?.marginLeft ?? 14;
+  const marginRight = options?.marginRight ?? 14;
+  const topY = options?.topY ?? 10;
+  const compact = Boolean(options?.compact);
+  const contentWidth = pageWidth - marginLeft - marginRight;
+
+  const lh = config.letterhead;
+  const profile = config.profile;
+  const pdfFont = mapFontFamilyToPdf(lh.fontFamily);
+  const scaleFactor = compact ? 0.62 : 0.72;
+
+  const instansiPt = Math.max(8.5, Math.min(14, (lh.instansiFontSize || 15) * scaleFactor));
+  const sppgPt = Math.max(8, Math.min(12.5, (lh.sppgFontSize || 13) * scaleFactor));
+  const yayasanPt = Math.max(7.5, Math.min(11.5, (lh.yayasanFontSize || 12) * scaleFactor));
+  const alamatPt = Math.max(6.8, Math.min(9.5, (lh.alamatFontSize || 10) * scaleFactor));
+
+  const logoSizeMm = lh.showLogo && logoDataUrl
+    ? Math.max(11, Math.min(compact ? 17 : 22, (lh.logoSize || 68) * (compact ? 0.21 : 0.25)))
+    : 0;
+
+  const isCenterLogo = lh.logoPosition === 'center';
+  const isRightLogo = lh.logoPosition === 'right';
+  const textAlign = lh.textAlign === 'left' ? 'left' : lh.textAlign === 'right' ? 'right' : 'center';
+
+  let textStartX = marginLeft;
+  let textMaxWidth = contentWidth;
+  if (logoSizeMm > 0 && !isCenterLogo) {
+    const gapMm = compact ? 3.5 : 4.5;
+    textMaxWidth = contentWidth - logoSizeMm - gapMm;
+    textStartX = isRightLogo ? marginLeft : marginLeft + logoSizeMm + gapMm;
+  }
+
+  const textAnchorX =
+    textAlign === 'left'
+      ? textStartX
+      : textAlign === 'right'
+      ? textStartX + textMaxWidth
+      : textStartX + textMaxWidth / 2;
+
+  let cursorY = topY;
+
+  if (logoSizeMm > 0 && isCenterLogo) {
+    try {
+      doc.addImage(
+        logoDataUrl,
+        getImageFormatFromDataUrl(logoDataUrl),
+        pageWidth / 2 - logoSizeMm / 2,
+        cursorY,
+        logoSizeMm,
+        logoSizeMm
+      );
+      cursorY += logoSizeMm + 3;
+    } catch {
+      // ignore invalid image
+    }
+  }
+
+  const instansi = String(lh.namaInstansi || profile.namaInstansi || '').toUpperCase();
+  const sppg = String(lh.namaSppg || profile.namaSppg || '').toUpperCase();
+  const yayasan = String(lh.namaYayasan || profile.namaYayasan || '');
+  const fullAddress = resolveFullAddressFromTemplate(config);
+  const contactLine = resolveContactLineFromTemplate(config);
+
+  let textY = cursorY + (compact ? 3.2 : 3.8);
+
+  doc.setTextColor(2, 6, 23);
+  doc.setFont(pdfFont, lh.isBoldInstansi ? 'bold' : 'normal');
+  doc.setFontSize(instansiPt);
+  const instansiLines = doc.splitTextToSize(instansi, textMaxWidth);
+  doc.text(instansiLines, textAnchorX, textY, { align: textAlign });
+  textY += instansiLines.length * (instansiPt * 0.39) + 0.8;
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont(pdfFont, lh.isBoldSppg ? 'bold' : 'normal');
+  doc.setFontSize(sppgPt);
+  const sppgLines = doc.splitTextToSize(sppg, textMaxWidth);
+  doc.text(sppgLines, textAnchorX, textY, { align: textAlign });
+  textY += sppgLines.length * (sppgPt * 0.39) + 0.7;
+
+  if (yayasan) {
+    doc.setTextColor(30, 41, 59);
+    doc.setFont(pdfFont, lh.isBoldYayasan ? 'bold' : 'normal');
+    doc.setFontSize(yayasanPt);
+    const yayasanLines = doc.splitTextToSize(yayasan, textMaxWidth);
+    doc.text(yayasanLines, textAnchorX, textY, { align: textAlign });
+    textY += yayasanLines.length * (yayasanPt * 0.38) + 0.7;
+  }
+
+  doc.setTextColor(51, 65, 85);
+  doc.setFont(pdfFont, lh.isItalicAlamat ? 'italic' : 'normal');
+  doc.setFontSize(alamatPt);
+  const addrLines = doc.splitTextToSize(fullAddress, textMaxWidth);
+  doc.text(addrLines, textAnchorX, textY, { align: textAlign });
+  textY += addrLines.length * (alamatPt * 0.38);
+
+  if (contactLine) {
+    textY += 0.6;
+    doc.setFont(pdfFont, 'normal');
+    doc.setFontSize(Math.max(6.2, alamatPt - 0.8));
+    const contactLines = doc.splitTextToSize(contactLine, textMaxWidth);
+    doc.text(contactLines, textAnchorX, textY, { align: textAlign });
+    textY += contactLines.length * ((alamatPt - 0.8) * 0.38);
+  }
+
+  const blockBottomY = isCenterLogo
+    ? textY + 1.5
+    : Math.max(textY + 1.2, topY + logoSizeMm + 1.2);
+
+  if (logoSizeMm > 0 && !isCenterLogo) {
+    const logoX = isRightLogo ? pageWidth - marginRight - logoSizeMm : marginLeft;
+    const logoY = topY + Math.max(0, (blockBottomY - topY - logoSizeMm) / 2 - 0.5);
+    try {
+      doc.addImage(logoDataUrl, getImageFormatFromDataUrl(logoDataUrl), logoX, logoY, logoSizeMm, logoSizeMm);
+    } catch {
+      // ignore invalid image
+    }
+  }
+
+  // Border rule below Kop Resmi
+  const [br, bg, bb] = hexToRgb(lh.borderColor || '#0f172a');
+  doc.setDrawColor(br, bg, bb);
+  const thicknessMm = Math.max(0.4, Math.min(1.2, (lh.borderThickness || 3) * 0.28));
+
+  if (lh.borderStyle === 'dashed') {
+    doc.setLineWidth(thicknessMm);
+    (doc as any).setLineDashPattern?.([2, 1.5], 0);
+    doc.line(marginLeft, blockBottomY, pageWidth - marginRight, blockBottomY);
+    (doc as any).setLineDashPattern?.([], 0);
+  } else if (lh.borderStyle === 'double') {
+    doc.setLineWidth(thicknessMm);
+    doc.line(marginLeft, blockBottomY, pageWidth - marginRight, blockBottomY);
+    doc.setLineWidth(0.3);
+    doc.line(marginLeft, blockBottomY + 1.2, pageWidth - marginRight, blockBottomY + 1.2);
+  } else {
+    doc.setLineWidth(thicknessMm);
+    doc.line(marginLeft, blockBottomY, pageWidth - marginRight, blockBottomY);
+  }
+
+  const extraMargin = compact
+    ? 3.2
+    : Math.max(4, Math.min(8, (lh.kopMarginBottom || 16) * 0.28));
+  return blockBottomY + (lh.borderStyle === 'double' ? 1.2 : 0) + extraMargin;
+};
+
+const waitForIframeAndPrint = (iframe: HTMLIFrameElement, fallbackMs: number = 2200) => {
+  const win = iframe.contentWindow;
+  const doc = win?.document;
+  const triggerPrint = () => {
+    try {
+      win?.focus();
+      win?.print();
+    } catch {
+      window.print();
+    }
+    setTimeout(() => {
+      try {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      } catch {
+        // ignore cleanup error
+      }
+    }, 1500);
+  };
+
+  if (!doc) {
+    setTimeout(triggerPrint, 250);
+    return;
+  }
+
+  const imgs = Array.from(doc.querySelectorAll('img'));
+  if (imgs.length === 0) {
+    setTimeout(triggerPrint, 200);
+    return;
+  }
+
+  let printed = false;
+  const printOnce = () => {
+    if (printed) return;
+    printed = true;
+    setTimeout(triggerPrint, 120);
+  };
+
+  const pending = imgs.map(
+    (img) =>
+      new Promise<void>((resolve) => {
+        if (img.complete) {
+          resolve();
+          return;
+        }
+        img.addEventListener('load', () => resolve(), { once: true });
+        img.addEventListener('error', () => resolve(), { once: true });
+      })
+  );
+
+  Promise.race([
+    Promise.all(pending),
+    new Promise<void>((resolve) => setTimeout(resolve, fallbackMs))
+  ]).then(printOnce);
+};
+
+export interface RekapPicSekolahDocOptions {
+  selectedDate: string;
+  beneficiaryInfo?: {
+    porsiBesar: number;
+    porsiKecil: number;
+    totalPm: number;
+  };
+  templateConfig?: MasterDocumentTemplateConfig;
+  title?: string;
+  subTitle?: string;
+  entityLabel?: string;
+  sasaranUnit?: string;
+  skemaHeader?: string;
+  filePrefix?: string;
+}
+
 /**
- * GENERATE KWITANSI INSENTIF PIC PDF
+ * CETAK LANGSUNG REKAP INSENTIF PIC SEKOLAH / POSYANDU (A4 + KOP RESMI MASTER TEMPLATE)
  */
-export function generateKwitansiPdf(record: InsentifPicRecord) {
+export async function printRekapPicSekolahA4(
+  records: InsentifPicRecord[],
+  options: RekapPicSekolahDocOptions
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(options.templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+
+  const sigList = resolveActiveSignaturesFromTemplate(config);
+  const sigImages = await Promise.all(
+    sigList.map(async (sig) => ({
+      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : '',
+      stampUrl: sig.stampImageUrl ? await loadImageAsPngDataUrl(sig.stampImageUrl) : ''
+    }))
+  );
+
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
+  const totalSasaran = records.reduce((s, r) => s + Number(r.jumlahSasaran || 0), 0);
+  const tglLabel = formatTanggalIndo(options.selectedDate);
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const entityLabel = options.entityLabel || 'Sekolah';
+  const sasaranUnit = options.sasaranUnit || 'Siswa';
+  const skemaHeader = options.skemaHeader || 'Skema Tier Insentif';
+  const printedAt = new Date().toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
+  const rowsHtml =
+    records.length === 0
+      ? `<tr><td colspan="7" class="empty">Belum ada data insentif PIC ${escapeHtml(entityLabel)} untuk tanggal ${escapeHtml(options.selectedDate)}.</td></tr>`
+      : records
+          .map(
+            (rec, idx) => `
+          <tr>
+            <td class="c">${idx + 1}</td>
+            <td>
+              <div class="b">${escapeHtml(rec.namaPic)}</div>
+              <div class="sub">${escapeHtml(rec.telepon || '-')} &bull; NIK: ${escapeHtml(rec.nik || '-')}</div>
+            </td>
+            <td class="b">${escapeHtml(rec.lembaga)}</td>
+            <td class="c b">${Number(rec.jumlahSasaran || 0).toLocaleString('id-ID')} ${escapeHtml(sasaranUnit)}</td>
+            <td>${escapeHtml(rec.tierInfo || '-')}</td>
+            <td class="r b">${escapeHtml(formatRupiah(rec.totalInsentif))}</td>
+            <td class="c">${escapeHtml(rec.statusBayar || 'Draft')}</td>
+          </tr>`
+          )
+          .join('');
+
+  const sigColsHtml = sigList
+    .map((sig, i) => {
+      const imgs = sigImages[i];
+      const dateHeader = i === sigList.length - 1 ? `${escapeHtml(kotaLabel)}, ${escapeHtml(tglLabel)}<br/>` : '&nbsp;<br/>';
+      return `
+        <div class="sig-col">
+          <div class="sig-meta">${dateHeader}<strong>${escapeHtml(sig.keterangan || 'Mengetahui')}</strong><br/><span>${escapeHtml(sig.jabatan)}</span></div>
+          <div class="sig-area">
+            ${imgs?.stampUrl ? `<img src="${escapeHtml(imgs.stampUrl)}" class="sig-stamp" alt="Stempel" />` : ''}
+            ${imgs?.sigUrl ? `<img src="${escapeHtml(imgs.sigUrl)}" class="sig-img" alt="TTD" />` : ''}
+          </div>
+          <div class="sig-name">${escapeHtml(sig.nama)}</div>
+          ${sig.nip ? `<div class="sig-nip">NIP/ID: ${escapeHtml(sig.nip)}</div>` : ''}
+        </div>
+      `;
+    })
+    .join('');
+
+  const footerHtml = config.footer?.showFooter
+    ? `<div class="doc-footer">
+         <div>
+           ${config.footer.isConfidential ? `<span class="conf-badge">${escapeHtml(config.footer.confidentialText || 'DOKUMEN RESMI')}</span>` : ''}
+           <span>${escapeHtml(config.footer.customDocumentNote || '')}</span>
+         </div>
+         ${config.footer.showPrintDate ? `<div>Dicetak: ${escapeHtml(printedAt)}</div>` : ''}
+       </div>`
+    : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Rekap Insentif PIC ${escapeHtml(entityLabel)} - ${escapeHtml(options.selectedDate)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: Arial, Helvetica, sans-serif; font-size: 9.5pt; line-height: 1.35; }
+    .doc-title { text-align: center; margin: 6px 0 10px 0; }
+    .doc-title h2 { margin: 0; font-size: 12pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; text-decoration: underline; }
+    .doc-title p { margin: 3px 0 0 0; font-size: 9pt; color: #334155; }
+    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; margin-bottom: 12px; font-size: 8.5pt; }
+    .meta-lbl { display: block; font-size: 7.5pt; font-weight: 700; color: #64748b; text-transform: uppercase; }
+    .meta-val { font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+    table.rpt { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+    table.rpt th, table.rpt td { border: 1px solid #334155; padding: 5px 6px; vertical-align: middle; }
+    table.rpt thead th { background: #f1f5f9; color: #0f172a; font-weight: 800; text-transform: uppercase; font-size: 7.8pt; text-align: center; }
+    table.rpt .c { text-align: center; }
+    table.rpt .r { text-align: right; font-variant-numeric: tabular-nums; }
+    table.rpt .b { font-weight: 700; }
+    table.rpt .sub { font-size: 7.5pt; color: #475569; margin-top: 1px; }
+    table.rpt .empty { text-align: center; font-style: italic; color: #64748b; padding: 14px; }
+    table.rpt tfoot td { background: #f0fdfa; font-weight: 800; border-top: 2px solid #0f766e; color: #0f172a; }
+    .terbilang-box { margin-top: 8px; padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-size: 8.5pt; font-style: italic; }
+    .sigs { display: grid; grid-template-columns: repeat(${sigList.length}, 1fr); gap: 16px; margin-top: 22px; text-align: center; page-break-inside: avoid; font-size: 8.8pt; }
+    .sig-meta { line-height: 1.35; }
+    .sig-area { position: relative; height: 58px; display: flex; align-items: center; justify-content: center; margin: 4px 0; }
+    .sig-img { max-height: 52px; max-width: 130px; object-fit: contain; position: relative; z-index: 2; }
+    .sig-stamp { max-height: 52px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 24%; z-index: 1; }
+    .sig-name { font-weight: 800; text-decoration: underline; }
+    .sig-nip { font-size: 7.8pt; color: #475569; }
+    .doc-footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: #475569; }
+    .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
+  </style>
+</head>
+<body>
+  ${kopHtml}
+  <div class="doc-title">
+    <h2>${escapeHtml(options.title || 'REKAPITULASI INSENTIF PIC LEMBAGA (SEKOLAH)')}</h2>
+    <p>${escapeHtml(options.subTitle || 'Penyaluran Insentif Koordinator & PIC Sekolah Penerima Manfaat Program Gizi')}</p>
+  </div>
+  <div class="meta-grid">
+    <div><span class="meta-lbl">Tanggal Operasional</span><span class="meta-val">${escapeHtml(tglLabel)}</span></div>
+    <div><span class="meta-lbl">Jumlah ${escapeHtml(entityLabel)}</span><span class="meta-val">${records.length} ${escapeHtml(entityLabel)}</span></div>
+    <div><span class="meta-lbl">Total Sasaran PM</span><span class="meta-val">${totalSasaran.toLocaleString('id-ID')} ${escapeHtml(sasaranUnit)}</span></div>
+    <div><span class="meta-lbl">Total Insentif PIC</span><span class="meta-val">${escapeHtml(formatRupiah(totalInsentif))}</span></div>
+  </div>
+  <table class="rpt">
+    <thead>
+      <tr>
+        <th style="width:28px">No</th>
+        <th>Nama PIC &amp; Kontak</th>
+        <th>Nama Lembaga ${escapeHtml(entityLabel)}</th>
+        <th style="width:76px">Sasaran PM</th>
+        <th style="width:125px">${escapeHtml(skemaHeader)}</th>
+        <th style="width:105px">Total Insentif</th>
+        <th style="width:65px">Status</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="3" class="r">TOTAL KESELURUHAN (${records.length} ${escapeHtml(entityLabel.toUpperCase())})</td>
+        <td class="c">${totalSasaran.toLocaleString('id-ID')} ${escapeHtml(sasaranUnit)}</td>
+        <td></td>
+        <td class="r">${escapeHtml(formatRupiah(totalInsentif))}</td>
+        <td class="c">TERDATA</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div class="terbilang-box">
+    <strong>Terbilang:</strong> "# ${escapeHtml(terbilang(totalInsentif))} Rupiah #"
+  </div>
+  <div class="sigs">${sigColsHtml}</div>
+  ${footerHtml}
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  const frameDoc = iframe.contentWindow?.document;
+  if (!frameDoc) {
+    window.print();
+    return;
+  }
+
+  frameDoc.open();
+  frameDoc.write(html);
+  frameDoc.close();
+  waitForIframeAndPrint(iframe, 2400);
+}
+
+/**
+ * UNDUH PDF REKAP INSENTIF PIC SEKOLAH (A4 + KOP RESMI MASTER TEMPLATE)
+ */
+export async function downloadRekapPicSekolahPdf(
+  records: InsentifPicRecord[],
+  options: RekapPicSekolahDocOptions
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(options.templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const sigList = resolveActiveSignaturesFromTemplate(config);
+  const sigImages = await Promise.all(
+    sigList.map(async (sig) => ({
+      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : ''
+    }))
+  );
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: marginX,
+    marginRight: marginX,
+    topY: 10
+  });
+
+  const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
+  const totalSasaran = records.reduce((s, r) => s + Number(r.jumlahSasaran || 0), 0);
+  const tglLabel = formatTanggalIndo(options.selectedDate);
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const entityLabel = options.entityLabel || 'Sekolah';
+  const sasaranUnit = options.sasaranUnit || 'Siswa';
+  const skemaHeader = options.skemaHeader || 'Skema Tier Insentif';
+  const filePrefix = options.filePrefix || 'Rekap_Insentif_PIC_Sekolah';
+
+  // Document Title
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  const titleText = options.title || 'REKAPITULASI INSENTIF PIC LEMBAGA (SEKOLAH)';
+  doc.text(titleText, pageWidth / 2, y + 1, { align: 'center' });
+  const titleW = doc.getTextWidth(titleText);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.35);
+  doc.line(pageWidth / 2 - titleW / 2, y + 2, pageWidth / 2 + titleW / 2, y + 2);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    options.subTitle || 'Penyaluran Insentif Koordinator & PIC Sekolah Penerima Manfaat Program Gizi',
+    pageWidth / 2,
+    y + 6.5,
+    { align: 'center' }
+  );
+
+  y += 10;
+
+  // Metadata Box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, y, pageWidth - marginX * 2, 12, 1.5, 1.5, 'FD');
+
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.setFont('helvetica', 'bold');
+  doc.text('TANGGAL OPERASIONAL', marginX + 3, y + 4.3);
+  doc.text(`JUMLAH ${entityLabel.toUpperCase()}`, marginX + 54, y + 4.3);
+  doc.text('TOTAL SASARAN PM', marginX + 98, y + 4.3);
+  doc.text('TOTAL INSENTIF PIC', marginX + 142, y + 4.3);
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(tglLabel, marginX + 3, y + 9.2);
+  doc.text(`${records.length} ${entityLabel}`, marginX + 54, y + 9.2);
+  doc.text(`${totalSasaran.toLocaleString('id-ID')} ${sasaranUnit}`, marginX + 98, y + 9.2);
+  doc.text(formatRupiah(totalInsentif), marginX + 142, y + 9.2);
+
+  y += 15;
+
+  const tableRows = records.map((rec, idx) => [
+    String(idx + 1),
+    `${rec.namaPic}\n${rec.telepon || '-'} • NIK: ${rec.nik || '-'}`,
+    rec.lembaga,
+    `${Number(rec.jumlahSasaran || 0).toLocaleString('id-ID')} ${sasaranUnit}`,
+    rec.tierInfo || '-',
+    formatRupiah(rec.totalInsentif),
+    rec.statusBayar || 'Draft'
+  ]);
+
+  autoTable(doc, {
+    startY: y,
+    head: [['No', 'Nama PIC & Kontak', `Nama Lembaga ${entityLabel}`, 'Sasaran PM', skemaHeader, 'Total Insentif', 'Status']],
+    body: tableRows.length > 0 ? tableRows : [['-', `Belum ada data PIC ${entityLabel} pada tanggal ini`, '-', '0', '-', 'Rp 0', '-']],
+    foot: [[
+      '',
+      `TOTAL KESELURUHAN (${records.length} ${entityLabel.toUpperCase()})`,
+      '',
+      `${totalSasaran.toLocaleString('id-ID')} ${sasaranUnit}`,
+      '',
+      formatRupiah(totalInsentif),
+      ''
+    ]],
+    theme: 'grid',
+    headStyles: {
+      fillColor: [15, 118, 110],
+      textColor: 255,
+      fontSize: 7.8,
+      fontStyle: 'bold',
+      halign: 'center'
+    },
+    bodyStyles: {
+      fontSize: 7.8,
+      textColor: [15, 23, 42],
+      valign: 'middle'
+    },
+    footStyles: {
+      fillColor: [240, 253, 250],
+      textColor: [15, 23, 42],
+      fontSize: 8,
+      fontStyle: 'bold'
+    },
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 42 },
+      2: { cellWidth: 42, fontStyle: 'bold' },
+      3: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+      4: { cellWidth: 27 },
+      5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+      6: { cellWidth: 16, halign: 'center' }
+    },
+    margin: { left: marginX, right: marginX, bottom: 18 }
+  });
+
+  const finalY = (doc as any).lastAutoTable?.finalY || y + 30;
+  let afterY = finalY + 5;
+  const pageHeight = doc.internal.pageSize.getHeight();
+
+  if (afterY + 46 > pageHeight - 16) {
+    doc.addPage();
+    afterY = 18;
+  }
+
+  // Terbilang Box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(148, 163, 184);
+  doc.roundedRect(marginX, afterY, pageWidth - marginX * 2, 10, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.2);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`Terbilang: "# ${terbilang(totalInsentif)} Rupiah #"`, marginX + 3, afterY + 6.2);
+
+  // Signatures block synced with Master Template
+  const sigY = afterY + 18;
+  const colW = (pageWidth - marginX * 2) / sigList.length;
+
+  sigList.forEach((sig, i) => {
+    const cx = marginX + colW * i + colW / 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(30, 41, 59);
+
+    if (i === sigList.length - 1) {
+      doc.text(`${kotaLabel}, ${tglLabel}`, cx, sigY - 4, { align: 'center' });
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.text(sig.keterangan || 'Mengetahui', cx, sigY, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.text(sig.jabatan, cx, sigY + 4, { align: 'center' });
+
+    const imgData = sigImages[i]?.sigUrl;
+    if (imgData) {
+      try {
+        doc.addImage(imgData, getImageFormatFromDataUrl(imgData), cx - 14, sigY + 6, 28, 14);
+      } catch {
+        // ignore invalid signature image
+      }
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.text(sig.nama, cx, sigY + 24, { align: 'center' });
+    const nw = doc.getTextWidth(sig.nama);
+    doc.setDrawColor(30, 41, 59);
+    doc.setLineWidth(0.25);
+    doc.line(cx - nw / 2, sigY + 25, cx + nw / 2, sigY + 25);
+
+    if (sig.nip) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`NIP/ID: ${sig.nip}`, cx, sigY + 28.8, { align: 'center' });
+    }
+  });
+
+  // Footer across pages
+  if (config.footer?.showFooter) {
+    const totalPages = doc.getNumberOfPages();
+    const noteText = config.footer.customDocumentNote || '';
+    const confPrefix = config.footer.isConfidential
+      ? `[${config.footer.confidentialText || 'DOKUMEN RESMI'}] `
+      : '';
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      const fy = pageHeight - 9;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.2);
+      doc.line(marginX, fy - 3, pageWidth - marginX, fy - 3);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`${confPrefix}${noteText}`.trim(), marginX, fy);
+      if (config.footer.showPageNumber) {
+        doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, fy, { align: 'right' });
+      }
+    }
+  }
+
+  doc.save(`${filePrefix}_${options.selectedDate || 'terkini'}.pdf`);
+}
+
+/**
+ * PRINT LANGSUNG KWITANSI INSENTIF PIC (A5 LANDSCAPE + KOP RESMI MASTER TEMPLATE)
+ */
+export async function printKwitansiPicA5(
+  record: InsentifPicRecord,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+  const sppgName = config.letterhead.namaSppg || config.profile.namaSppg || 'SPPG Badan Gizi Nasional';
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kwitansi ${escapeHtml(record.nomorKwitansi)}</title>
+  <style>
+    @page { size: A5 landscape; margin: 9mm 11mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: Arial, Helvetica, sans-serif; font-size: 9pt; }
+    .frame { border: 2px solid #0f766e; padding: 10px 14px; border-radius: 6px; }
+    .kw-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .kw-title { font-size: 11pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #0f172a; text-decoration: underline; }
+    .kw-no { font-family: monospace; font-weight: 800; font-size: 8.5pt; padding: 3px 8px; background: #f0fdfa; border: 1px solid #0f766e; border-radius: 4px; color: #0f766e; }
+    table.kw { width: 100%; border-collapse: collapse; font-size: 9pt; }
+    table.kw td { padding: 4px 2px; vertical-align: top; }
+    table.kw td.lbl { width: 145px; font-weight: 700; color: #334155; }
+    table.kw td.col { width: 12px; text-align: center; font-weight: 700; }
+    .terbilang { font-weight: 700; font-style: italic; color: #0f766e; }
+    .bottom { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; }
+    .amt-box { background: #f1f5f9; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 8px 14px; font-size: 13pt; font-weight: 900; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .sig-box { text-align: center; min-width: 190px; font-size: 8.5pt; }
+    .sig-space { height: 42px; }
+    .sig-name { font-weight: 800; border-top: 1px solid #0f172a; padding-top: 3px; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    ${kopHtml}
+    <div class="kw-head">
+      <div class="kw-title">KWITANSI PEMBAYARAN INSENTIF PIC</div>
+      <div class="kw-no">No: ${escapeHtml(record.nomorKwitansi)}</div>
+    </div>
+    <table class="kw">
+      <tr>
+        <td class="lbl">Telah Diterima Dari</td>
+        <td class="col">:</td>
+        <td>Bendahara / Akuntan ${escapeHtml(sppgName)}</td>
+      </tr>
+      <tr>
+        <td class="lbl">Uang Sejumlah</td>
+        <td class="col">:</td>
+        <td class="terbilang">"# ${escapeHtml(terbilang(record.totalInsentif))} Rupiah #"</td>
+      </tr>
+      <tr>
+        <td class="lbl">Untuk Pembayaran</td>
+        <td class="col">:</td>
+        <td>
+          Insentif Koordinator &amp; PIC Distribusi Program Gizi - <strong>${escapeHtml(record.lembaga)}</strong><br/>
+          <span style="font-size:8pt;color:#475569;">Periode: ${escapeHtml(record.periode)} (${Number(record.jumlahSasaran || 0).toLocaleString('id-ID')} Porsi Sasaran)</span>
+        </td>
+      </tr>
+      <tr>
+        <td class="lbl">Nama Penerima</td>
+        <td class="col">:</td>
+        <td><strong>${escapeHtml(record.namaPic)}</strong> (NIK: ${escapeHtml(record.nik || '-')})</td>
+      </tr>
+    </table>
+    <div class="bottom">
+      <div class="amt-box">${escapeHtml(formatRupiah(record.totalInsentif))}</div>
+      <div class="sig-box">
+        <div>${escapeHtml(kotaLabel)}, ${escapeHtml(formatTanggalIndo(record.tanggalKwitansi))}</div>
+        <div>Yang Menerima,</div>
+        <div class="sig-space"></div>
+        <div class="sig-name">( ${escapeHtml(record.namaPic)} )</div>
+        <div style="font-size:7.5pt;color:#475569;">Telp. ${escapeHtml(record.telepon || '-')}</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  const frameDoc = iframe.contentWindow?.document;
+  if (!frameDoc) {
+    window.print();
+    return;
+  }
+
+  frameDoc.open();
+  frameDoc.write(html);
+  frameDoc.close();
+  waitForIframeAndPrint(iframe, 2000);
+}
+
+/**
+ * GENERATE KWITANSI INSENTIF PIC PDF (SINKRON KOP RESMI MASTER TEMPLATE)
+ */
+export async function generateKwitansiPdf(
+  record: InsentifPicRecord,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
     format: 'a5'
   });
 
-  // Border & Header
+  // Outer frame
   doc.setDrawColor(13, 148, 136);
-  doc.setLineWidth(1.5);
-  doc.rect(8, 8, 194, 132);
+  doc.setLineWidth(0.9);
+  doc.rect(7, 7, 196, 134);
 
-  doc.setFillColor(13, 148, 136);
-  doc.rect(8, 8, 194, 18, 'F');
+  // Kop Resmi dari Master Template Dokumen
+  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: 12,
+    marginRight: 12,
+    topY: 10,
+    compact: true
+  });
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(13);
+  // Kwitansi title & number
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(10.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('BADAN GIZI NASIONAL - SPPG', 14, 16);
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('KWITANSI PEMBAYARAN INSENTIF PIC DISTRIBUSI', 14, 22);
+  doc.text('KWITANSI PEMBAYARAN INSENTIF PIC DISTRIBUSI', 12, y + 1);
 
-  doc.setFontSize(9);
-  doc.text(`No: ${record.nomorKwitansi}`, 145, 18);
+  doc.setFillColor(240, 253, 250);
+  doc.setDrawColor(13, 148, 136);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(142, y - 3.5, 56, 7, 1.2, 1.2, 'FD');
+  doc.setFontSize(8);
+  doc.setTextColor(13, 148, 136);
+  doc.text(`No: ${record.nomorKwitansi}`, 144, y + 1);
 
-  // Body content
+  y += 8.5;
+  const lineGap = 8;
+  const sppgName = config.letterhead.namaSppg || config.profile.namaSppg || 'SPPG Badan Gizi Nasional';
+  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
+
   doc.setTextColor(30, 41, 59);
-  doc.setFontSize(9);
-
-  let y = 35;
-  const lineGap = 9;
+  doc.setFontSize(8.8);
 
   doc.setFont('helvetica', 'bold');
-  doc.text('Telah Diterima Dari :', 14, y);
+  doc.text('Telah Diterima Dari :', 12, y);
   doc.setFont('helvetica', 'normal');
-  doc.text('Bendahara / Akuntan SPPG Badan Gizi Nasional', 55, y);
+  doc.text(`Bendahara / Akuntan ${sppgName}`, 52, y);
 
   y += lineGap;
   doc.setFont('helvetica', 'bold');
-  doc.text('Uang Sejumlah      :', 14, y);
+  doc.text('Uang Sejumlah      :', 12, y);
   doc.setFont('helvetica', 'bolditalic');
   doc.setTextColor(13, 148, 136);
-  doc.text(`" ${terbilang(record.totalInsentif)} Rupiah "`, 55, y);
+  const terbilangLines = doc.splitTextToSize(`"# ${terbilang(record.totalInsentif)} Rupiah #"`, 144);
+  doc.text(terbilangLines, 52, y);
   doc.setTextColor(30, 41, 59);
 
-  y += lineGap;
+  y += Math.max(lineGap, terbilangLines.length * 4.5 + 3.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('Untuk Pembayaran   :', 14, y);
+  doc.text('Untuk Pembayaran   :', 12, y);
   doc.setFont('helvetica', 'normal');
-  doc.text(
-    `Insentif Koordinator & PIC Distribusi Program Gizi - ${record.lembaga}`,
-    55,
-    y
-  );
-  doc.text(`Periode: ${record.periode} (${record.jumlahSasaran} Porsi Sasaran)`, 55, y + 5);
+  doc.text(`Insentif Koordinator & PIC Distribusi Program Gizi - ${record.lembaga}`, 52, y);
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Periode: ${record.periode} (${record.jumlahSasaran} Porsi Sasaran)`, 52, y + 4.5);
 
-  y += lineGap + 8;
+  y += lineGap + 4;
+  doc.setFontSize(8.8);
+  doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'bold');
-  doc.text('Nama Penerima      :', 14, y);
+  doc.text('Nama Penerima      :', 12, y);
   doc.setFont('helvetica', 'normal');
-  doc.text(`${record.namaPic} (${record.nik})`, 55, y);
+  doc.text(`${record.namaPic} (${record.nik || '-'})`, 52, y);
 
   // Amount badge
-  y += 14;
+  const footerY = Math.max(y + 10, 104);
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, y, 70, 16, 2, 2, 'FD');
+  doc.roundedRect(12, footerY + 2, 68, 15, 2, 2, 'FD');
 
-  doc.setFontSize(14);
+  doc.setFontSize(13.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text(formatRupiah(record.totalInsentif), 20, y + 11);
+  doc.text(formatRupiah(record.totalInsentif), 17, footerY + 11.5);
 
   // Signatures on right
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Tempat: Probolinggo, ${record.tanggalKwitansi}`, 125, y - 4);
-  doc.text('Yang Menerima,', 125, y + 2);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`${kotaLabel}, ${formatTanggalIndo(record.tanggalKwitansi)}`, 132, footerY - 1);
+  doc.text('Yang Menerima,', 132, footerY + 4);
 
-  doc.line(125, y + 22, 185, y + 22);
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.3);
+  doc.line(132, footerY + 21, 192, footerY + 21);
   doc.setFont('helvetica', 'bold');
-  doc.text(`( ${record.namaPic} )`, 125, y + 27);
+  doc.text(`( ${record.namaPic} )`, 132, footerY + 25.5);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Telp. ${record.telepon}`, 125, y + 31);
+  doc.text(`Telp. ${record.telepon || '-'}`, 132, footerY + 29.5);
 
   doc.save(`Kwitansi_${record.nomorKwitansi.replace(/[\/\\]/g, '_')}_${record.namaPic.replace(/\s+/g, '_')}.pdf`);
 }

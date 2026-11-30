@@ -697,6 +697,30 @@ router.get('/by-date', (req: Request, res: Response): void => {
   });
 });
 
+// 7a. GET PERIODIC PIC INSENTIF SUMMARY (ADOPTED FROM SLIP GAJI PERIODE ALGORITHM)
+router.get('/pic-insentif/periode', (req: Request, res: Response): void => {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const startDate = String(req.query.startDate || todayStr).trim();
+  const endDate = String(req.query.endDate || startDate || todayStr).trim();
+  const rawKategori = String(req.query.kategori || 'sekolah').trim().toLowerCase();
+  const kategori: 'sekolah' | 'posyandu' =
+    rawKategori === 'posyandu' ? 'posyandu' : 'sekolah';
+
+  try {
+    const data = dbStore.getPicInsentifPeriodeSummary(startDate, endDate, kategori);
+    res.json({
+      success: true,
+      data
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      message: 'Gagal memuat akumulasi insentif PIC periode',
+      error: error.message
+    });
+  }
+});
+
 // 7b. POST PLAN (Save / Update Full Daily Beneficiary Planning from "Buat Penerima Manfaat")
 router.post('/plan', (req: Request, res: Response): void => {
   const { tanggal, statusDoc, catatan, lembagaList, userName, userId } = req.body;

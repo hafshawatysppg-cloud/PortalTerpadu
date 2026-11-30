@@ -7,12 +7,14 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
-  Save,
   Search,
+  Settings,
+  Sliders,
   Users,
   CheckCircle2,
   UserCheck,
-  Wallet
+  Wallet,
+  X
 } from 'lucide-react';
 import { MasterDivisi, Petugas } from '../../types';
 import { SlipGajiNumberingConfig } from '../../types/akuntan';
@@ -113,8 +115,11 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     };
   }, []);
 
-  const [startNomorUrut, setStartNomorUrut] = useState<string>(() =>
-    padNomorUrutSurat(initialNumbering.nextNomorUrut, initialNumbering.digitLength)
+  const [startNumberSetting, setStartNumberSetting] = useState<number>(
+    () => Math.max(1, Number(initialNumbering.startNumber ?? initialNumbering.nextNomorUrut) || 67)
+  );
+  const [nextNomorUrutSetting, setNextNomorUrutSetting] = useState<number>(
+    () => Math.max(1, Number(initialNumbering.nextNomorUrut) || 67)
   );
   const [digitLength, setDigitLength] = useState<number>(() => initialNumbering.digitLength || 3);
   const [kodeJenisSurat, setKodeJenisSurat] = useState<string>(
@@ -123,14 +128,39 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   const [kodeInstansi, setKodeInstansi] = useState<string>(
     () => initialNumbering.kodeInstansi || 'SPPG-TMG'
   );
+  const [resetMonthly, setResetMonthly] = useState<boolean>(
+    () => initialNumbering.resetMonthly !== false
+  );
+  const [lastPeriodKey, setLastPeriodKey] = useState<string>(
+    () => initialNumbering.lastPeriodKey || ''
+  );
   const [autoIncrementAfterPrint, setAutoIncrementAfterPrint] = useState<boolean>(
     () => initialNumbering.autoIncrementAfterPrint !== false
   );
-  const [hasPendingNumberingEdit, setHasPendingNumberingEdit] = useState<boolean>(false);
-  const hasPendingEditRef = useRef<boolean>(false);
+
+  const [isNumberingModalOpen, setIsNumberingModalOpen] = useState<boolean>(false);
+  const isModalOpenRef = useRef<boolean>(false);
   useEffect(() => {
-    hasPendingEditRef.current = hasPendingNumberingEdit;
-  }, [hasPendingNumberingEdit]);
+    isModalOpenRef.current = isNumberingModalOpen;
+  }, [isNumberingModalOpen]);
+
+  const [modalNumberConfig, setModalNumberConfig] = useState<{
+    startNumber: number;
+    nextNomorUrut: number;
+    digitLength: number;
+    kodeJenis: string;
+    kodeInstansi: string;
+    resetMonthly: boolean;
+    autoIncrementAfterPrint: boolean;
+  }>({
+    startNumber: 67,
+    nextNomorUrut: 67,
+    digitLength: 3,
+    kodeJenis: 'SLIP.GAJI',
+    kodeInstansi: 'SPPG-TMG',
+    resetMonthly: true,
+    autoIncrementAfterPrint: true
+  });
 
   const [savingNumbering, setSavingNumbering] = useState<boolean>(false);
   const [sessionIssuedSeqMap, setSessionIssuedSeqMap] = useState<Record<string, number>>({});
@@ -143,19 +173,24 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   const [periodeData, setPeriodeData] = useState<SlipGajiPeriodeResponse | null>(null);
   const [selectedPetugasId, setSelectedPetugasId] = useState<string>('');
 
-  // Sinkronisasi pengaturan nomor surat dari AkuntanConfig (Firestore + Snapshot Server)
+  // Sinkronisasi pengaturan nomor surat dari AkuntanConfig (MySQL + Snapshot)
   useEffect(() => {
     const applyConfig = () => {
-      if (hasPendingEditRef.current) return;
+      if (isModalOpenRef.current) return;
       const cfg = {
         ...DEFAULT_SLIP_GAJI_NUMBERING,
         ...(getAkuntanConfigsSnapshot()?.slipGajiNumbering || {})
       };
       const safeDigits = Math.max(2, Math.min(6, Number(cfg.digitLength) || 3));
+      const safeNext = Math.max(1, Number(cfg.nextNomorUrut) || 67);
+      const safeStart = Math.max(1, Number(cfg.startNumber ?? cfg.nextNomorUrut) || 67);
       setDigitLength(safeDigits);
-      setStartNomorUrut(padNomorUrutSurat(cfg.nextNomorUrut, safeDigits));
+      setStartNumberSetting(safeStart);
+      setNextNomorUrutSetting(safeNext);
       setKodeJenisSurat(cfg.kodeJenis || 'SLIP.GAJI');
       setKodeInstansi(cfg.kodeInstansi || 'SPPG-TMG');
+      setResetMonthly(cfg.resetMonthly !== false);
+      setLastPeriodKey(cfg.lastPeriodKey || '');
       setAutoIncrementAfterPrint(cfg.autoIncrementAfterPrint !== false);
     };
 
@@ -171,10 +206,21 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     }
   }, [endDate, isTanggalCetakManual]);
 
-  // Reset status cetak per-sesi saat rentang tanggal berubah
+  const activePeriodKey = useMemo(() => {
+    const clean = String(tanggalCetak || '').trim();
+    if (/^\d{4}-\d{2}/.test(clean)) {
+      return resetMonthly ? clean.slice(0, 7) : clean.slice(0, 4);
+    }
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    return resetMonthly ? `${y}-${m}` : String(y);
+  }, [tanggalCetak, resetMonthly]);
+
+  // Reset status cetak per-sesi saat rentang tanggal atau periode nomor berubah
   useEffect(() => {
     setSessionIssuedSeqMap({});
-  }, [startDate, endDate]);
+  }, [startDate, endDate, activePeriodKey]);
 
   // Tarik Master Divisi secara real-time + fallback server REST
   const [masterDivisiFallback, setMasterDivisiFallback] = useState<MasterDivisi[]>([]);
@@ -313,11 +359,12 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   const selectedItem = filteredItems[selectedIndex] || periodeData?.items[0] || null;
 
   const baseSeqNum = useMemo(() => {
-    const digitsOnly = String(startNomorUrut || '').replace(/\D/g, '');
-    if (!digitsOnly) return 1;
-    const n = parseInt(digitsOnly, 10);
-    return Number.isFinite(n) && n >= 1 ? n : 1;
-  }, [startNomorUrut]);
+    // Jika reset bulanan/tahunan aktif dan periode berubah dari periode terakhir tersimpan, kembali ke Nomor Urut Awal
+    if (lastPeriodKey && lastPeriodKey !== activePeriodKey) {
+      return Math.max(1, Number(startNumberSetting) || 1);
+    }
+    return Math.max(1, Number(nextNomorUrutSetting) || 1);
+  }, [lastPeriodKey, activePeriodKey, startNumberSetting, nextNomorUrutSetting]);
 
   // Tetapkan nomor urut surat otomatis per karyawan sesuai urutan daftar
   // Karyawan yang sudah tercetak pada sesi ini mempertahankan nomor yang terbit agar karyawan berikutnya tidak melompat
@@ -392,48 +439,120 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   }, [filteredItems, assignedSeqMap, baseSeqNum, buildSlipDataWithSeq]);
 
   const persistNumberingConfig = useCallback(
-    async (nextSeq: number, silent: boolean = false) => {
-      const cleanJenis = String(kodeJenisSurat || 'SLIP.GAJI').trim().toUpperCase() || 'SLIP.GAJI';
-      const cleanInstansi = String(kodeInstansi || 'SPPG-TMG').trim().toUpperCase() || 'SPPG-TMG';
-      const safeDigits = Math.max(2, Math.min(6, Number(digitLength) || 3));
-      const safeSeq = Math.max(1, Math.round(Number(nextSeq) || 1));
+    async (
+      nextSeq: number,
+      silent: boolean = false,
+      override?: {
+        startNumber?: number;
+        digitLength?: number;
+        kodeJenis?: string;
+        kodeInstansi?: string;
+        resetMonthly?: boolean;
+        autoIncrementAfterPrint?: boolean;
+      }
+    ) => {
+      const cleanJenis =
+        String(override?.kodeJenis ?? kodeJenisSurat ?? 'SLIP.GAJI').trim().toUpperCase() ||
+        'SLIP.GAJI';
+      const cleanInstansi =
+        String(override?.kodeInstansi ?? kodeInstansi ?? 'SPPG-TMG').trim().toUpperCase() ||
+        'SPPG-TMG';
+      const safeDigits = Math.max(
+        2,
+        Math.min(6, Number(override?.digitLength ?? digitLength) || 3)
+      );
+      const safeNextSeq = Math.max(1, Math.round(Number(nextSeq) || 1));
+      const safeStartSeq = Math.max(
+        1,
+        Math.round(Number(override?.startNumber ?? startNumberSetting) || 1)
+      );
+      const nextResetMonthly =
+        override?.resetMonthly !== undefined ? override.resetMonthly : resetMonthly;
+      const nextAutoInc =
+        override?.autoIncrementAfterPrint !== undefined
+          ? override.autoIncrementAfterPrint
+          : autoIncrementAfterPrint;
+      const periodKeyToSave = /^\d{4}-\d{2}/.test(String(tanggalCetak || '').trim())
+        ? nextResetMonthly
+          ? tanggalCetak.slice(0, 7)
+          : tanggalCetak.slice(0, 4)
+        : activePeriodKey;
 
       const payload: SlipGajiNumberingConfig = {
-        nextNomorUrut: safeSeq,
+        startNumber: safeStartSeq,
+        nextNomorUrut: safeNextSeq,
         digitLength: safeDigits,
         kodeJenis: cleanJenis,
         kodeInstansi: cleanInstansi,
-        autoIncrementAfterPrint,
+        resetMonthly: nextResetMonthly,
+        lastPeriodKey: periodKeyToSave,
+        autoIncrementAfterPrint: nextAutoInc,
         updatedAt: new Date().toISOString()
       };
 
-      setStartNomorUrut(padNomorUrutSurat(safeSeq, safeDigits));
+      setStartNumberSetting(safeStartSeq);
+      setNextNomorUrutSetting(safeNextSeq);
+      setDigitLength(safeDigits);
       setKodeJenisSurat(cleanJenis);
       setKodeInstansi(cleanInstansi);
-      setHasPendingNumberingEdit(false);
+      setResetMonthly(nextResetMonthly);
+      setLastPeriodKey(periodKeyToSave);
+      setAutoIncrementAfterPrint(nextAutoInc);
 
       await updateAkuntanConfigDoc({ slipGajiNumbering: payload });
       if (!silent) {
         const preview = formatNomorSlipGaji(
-          safeSeq,
+          safeNextSeq,
           cleanJenis,
           cleanInstansi,
           tanggalCetak,
           safeDigits
         );
-        onToast?.(`Pengaturan nomor urut surat disimpan. Nomor awal berikutnya: ${preview}`);
+        onToast?.(`Pengaturan penomoran surat Slip Gaji disimpan! Nomor aktif: ${preview}`);
       }
     },
-    [kodeJenisSurat, kodeInstansi, digitLength, autoIncrementAfterPrint, tanggalCetak, onToast]
+    [
+      kodeJenisSurat,
+      kodeInstansi,
+      digitLength,
+      startNumberSetting,
+      resetMonthly,
+      autoIncrementAfterPrint,
+      tanggalCetak,
+      activePeriodKey,
+      onToast
+    ]
   );
 
-  const handleSaveNumberingSettings = async () => {
+  const openNumberingModal = () => {
+    setModalNumberConfig({
+      startNumber: startNumberSetting,
+      nextNomorUrut: baseSeqNum,
+      digitLength,
+      kodeJenis: kodeJenisSurat,
+      kodeInstansi,
+      resetMonthly,
+      autoIncrementAfterPrint
+    });
+    setIsNumberingModalOpen(true);
+  };
+
+  const handleSaveNumberingModal = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setSavingNumbering(true);
     try {
       setSessionIssuedSeqMap({});
-      await persistNumberingConfig(baseSeqNum, false);
+      await persistNumberingConfig(modalNumberConfig.nextNomorUrut, false, {
+        startNumber: modalNumberConfig.startNumber,
+        digitLength: modalNumberConfig.digitLength,
+        kodeJenis: modalNumberConfig.kodeJenis,
+        kodeInstansi: modalNumberConfig.kodeInstansi,
+        resetMonthly: modalNumberConfig.resetMonthly,
+        autoIncrementAfterPrint: modalNumberConfig.autoIncrementAfterPrint
+      });
+      setIsNumberingModalOpen(false);
     } catch (err: any) {
-      onToast?.(err?.message || 'Gagal menyimpan pengaturan nomor urut surat', 'error');
+      onToast?.(err?.message || 'Gagal menyimpan pengaturan penomoran surat', 'error');
     } finally {
       setSavingNumbering(false);
     }
@@ -722,152 +841,47 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
           </div>
         </div>
 
-        {/* Dedicated Pengaturan Nomor Urut Surat Panel */}
-        <div className="bg-white dark:bg-slate-950/60 border border-teal-200/80 dark:border-teal-900/60 rounded-xl p-3.5 sm:p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-teal-600/10 dark:bg-teal-500/20 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
+        {/* Ringkasan Sistem Penomoran Surat (Model BAST Penerima Manfaat) */}
+        <div className="bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                 <Hash className="w-4 h-4" />
               </div>
-              <div>
-                <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                  Pengaturan Nomor Urut Surat
-                </h4>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Tentukan nomor urut awal surat. Nomor karyawan berikutnya & cetak selanjutnya otomatis berurutan.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {hasPendingNumberingEdit && (
-                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-2 py-1 rounded-lg">
-                  Belum disimpan
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                Penomoran Surat Resmi Slip Gaji
+              </h4>
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-900 text-amber-300 font-mono">
+                {formatNomorSlipGaji(
+                  baseSeqNum,
+                  kodeJenisSurat,
+                  kodeInstansi,
+                  tanggalCetak,
+                  digitLength
+                )}
+              </span>
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                {resetMonthly ? 'Reset Bulanan Aktif' : 'Reset Tahunan'}
+              </span>
+              {autoIncrementAfterPrint && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                  Auto +1 Setelah Cetak
                 </span>
               )}
-              <button
-                type="button"
-                onClick={handleSaveNumberingSettings}
-                disabled={savingNumbering}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{savingNumbering ? 'Menyimpan...' : 'Simpan Pengaturan Nomor'}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                No. Urut Awal Surat
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={startNomorUrut}
-                onChange={(e) => {
-                  const cleaned = e.target.value.replace(/[^\d]/g, '');
-                  setStartNomorUrut(cleaned);
-                  setSessionIssuedSeqMap({});
-                  setHasPendingNumberingEdit(true);
-                }}
-                onBlur={() => {
-                  setStartNomorUrut(padNomorUrutSurat(baseSeqNum, digitLength));
-                }}
-                placeholder="067"
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Panjang Digit
-              </label>
-              <select
-                value={digitLength}
-                onChange={(e) => {
-                  const nextDigits = Math.max(2, Math.min(6, Number(e.target.value) || 3));
-                  setDigitLength(nextDigits);
-                  setStartNomorUrut(padNomorUrutSurat(baseSeqNum, nextDigits));
-                  setHasPendingNumberingEdit(true);
-                }}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
-              >
-                <option value={2}>2 Digit (01, 67)</option>
-                <option value={3}>3 Digit (001, 067)</option>
-                <option value={4}>4 Digit (0001, 0067)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Kode Jenis Surat
-              </label>
-              <input
-                type="text"
-                value={kodeJenisSurat}
-                onChange={(e) => {
-                  setKodeJenisSurat(e.target.value.toUpperCase());
-                  setHasPendingNumberingEdit(true);
-                }}
-                placeholder="SLIP.GAJI"
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Kode SPPG / Instansi
-              </label>
-              <input
-                type="text"
-                value={kodeInstansi}
-                onChange={(e) => {
-                  setKodeInstansi(e.target.value.toUpperCase());
-                  setHasPendingNumberingEdit(true);
-                }}
-                placeholder="SPPG-TMG"
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
-            </div>
-
-            <div className="flex items-center h-[34px]">
-              <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={autoIncrementAfterPrint}
-                  onChange={(e) => {
-                    setAutoIncrementAfterPrint(e.target.checked);
-                    setHasPendingNumberingEdit(true);
-                  }}
-                  className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                />
-                <span>Otomatis lanjut urutan setelah cetak / PDF</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Live Sequence Progression Info */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
               <span>
-                Urutan Awal Aktif:{' '}
-                <strong className="font-mono text-teal-700 dark:text-teal-300">
-                  {formatNomorSlipGaji(
-                    baseSeqNum,
-                    kodeJenisSurat,
-                    kodeInstansi,
-                    tanggalCetak,
-                    digitLength
-                  )}
+                No. Awal Reset:{' '}
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  {padNomorUrutSurat(startNumberSetting, digitLength)}
                 </strong>
               </span>
               {autoIncrementAfterPrint && (
                 <>
                   <span>
                     Setelah Cetak Slip Ini:{' '}
-                    <strong className="font-mono text-slate-900 dark:text-slate-100">
+                    <strong className="font-mono text-teal-700 dark:text-teal-300">
                       {nomorBerikutnyaSingle}
                     </strong>
                   </span>
@@ -882,16 +896,28 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
                 </>
               )}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {issuedCountInSession > 0 && (
               <button
                 type="button"
                 onClick={() => setSessionIssuedSeqMap({})}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-teal-700 cursor-pointer self-start md:self-auto"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold cursor-pointer"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Penanda Tercetak ({issuedCountInSession})</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={openNumberingModal}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-2xl border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+              title="Atur penomoran surat otomatis Slip Gaji seperti sistem penomoran BAST Penerima Manfaat"
+            >
+              <Settings className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <span>⚙️ Atur Nomor Urut</span>
+            </button>
           </div>
         </div>
 
@@ -1269,6 +1295,263 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
           </div>
         </div>
       </div>
+      {/* MODAL: PENGATURAN PENOMORAN SURAT SLIP GAJI (MODEL BAST PENERIMA MANFAAT) */}
+      {isNumberingModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 rounded-2xl">
+                  <Sliders className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Pengaturan Penomoran Surat Slip Gaji
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Sesuai Standar Etika Administrasi Persuratan SPPG
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNumberingModalOpen(false)}
+                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Live Preview Box */}
+            <div className="p-4 bg-slate-900 text-white rounded-2xl space-y-2 shadow-xs">
+              <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                📄 Contoh Format Penomoran Surat
+              </div>
+              <div className="text-lg font-black text-amber-300 font-mono tracking-wide break-all">
+                {padNomorUrutSurat(modalNumberConfig.nextNomorUrut || 1, modalNumberConfig.digitLength || 3)}/
+                {(modalNumberConfig.kodeJenis || 'SLIP.GAJI').toUpperCase()}/
+                {(modalNumberConfig.kodeInstansi || 'SPPG-TMG').toUpperCase()}/
+                {romanPreview}/{yearPreview}
+              </div>
+              <div className="text-[11px] text-slate-300 grid grid-cols-5 gap-1 pt-1 border-t border-slate-800 text-center">
+                <div>
+                  <span className="block text-[9px] text-slate-400">1. Urut</span>
+                  <span className="font-bold text-emerald-400 font-mono">
+                    {padNomorUrutSurat(modalNumberConfig.nextNomorUrut || 1, modalNumberConfig.digitLength || 3)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[9px] text-slate-400">2. Jenis</span>
+                  <span className="font-bold text-cyan-400 truncate block">
+                    {(modalNumberConfig.kodeJenis || 'SLIP.GAJI').toUpperCase()}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[9px] text-slate-400">3. Instansi</span>
+                  <span className="font-bold text-purple-400 truncate block">
+                    {(modalNumberConfig.kodeInstansi || 'SPPG-TMG').toUpperCase()}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[9px] text-slate-400">4. Bulan</span>
+                  <span className="font-bold text-amber-400">Romawi ({romanPreview})</span>
+                </div>
+                <div>
+                  <span className="block text-[9px] text-slate-400">5. Tahun</span>
+                  <span className="font-bold text-rose-400">Masehi ({yearPreview})</span>
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveNumberingModal} className="space-y-4 text-xs">
+              {/* Nomor Urut Pertama (Awal) & Format Digit Padding */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Nomor Urut Pertama (Awal)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={modalNumberConfig.startNumber}
+                    onChange={(e) => {
+                      const val = Math.max(1, Number(e.target.value) || 1);
+                      setModalNumberConfig((prev) => ({
+                        ...prev,
+                        startNumber: val,
+                        nextNomorUrut: val
+                      }));
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-bold font-mono text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Acuan nomor awal saat mulai atau reset bulan baru.
+                  </p>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Format Digit Padding
+                  </label>
+                  <select
+                    value={modalNumberConfig.digitLength}
+                    onChange={(e) =>
+                      setModalNumberConfig((prev) => ({
+                        ...prev,
+                        digitLength: Math.max(2, Math.min(6, Number(e.target.value) || 3))
+                      }))
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500 cursor-pointer"
+                  >
+                    <option value={2}>2 Digit (01, 02, ...)</option>
+                    <option value={3}>3 Digit (001, 002, ...)</option>
+                    <option value={4}>4 Digit (0001, 0002, ...)</option>
+                    <option value={5}>5 Digit (00001, 00002, ...)</option>
+                  </select>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Jumlah digit angka urut surat resmi.
+                  </p>
+                </div>
+              </div>
+
+              {/* Nomor Urut Aktif Berikutnya */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300">
+                    Nomor Urut Aktif Berikutnya (Karyawan Pertama di Daftar)
+                  </label>
+                  {modalNumberConfig.nextNomorUrut !== modalNumberConfig.startNumber && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModalNumberConfig((prev) => ({
+                          ...prev,
+                          nextNomorUrut: prev.startNumber
+                        }))
+                      }
+                      className="text-[10px] font-bold text-emerald-600 hover:underline cursor-pointer"
+                    >
+                      Reset ke Awal ({padNomorUrutSurat(modalNumberConfig.startNumber, modalNumberConfig.digitLength)})
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  value={modalNumberConfig.nextNomorUrut}
+                  onChange={(e) =>
+                    setModalNumberConfig((prev) => ({
+                      ...prev,
+                      nextNomorUrut: Math.max(1, Number(e.target.value) || 1)
+                    }))
+                  }
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-bold font-mono text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              {/* Kode Jenis Surat & Kode Instansi */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Kode Jenis Surat
+                  </label>
+                  <input
+                    type="text"
+                    value={modalNumberConfig.kodeJenis}
+                    onChange={(e) =>
+                      setModalNumberConfig((prev) => ({
+                        ...prev,
+                        kodeJenis: e.target.value.toUpperCase()
+                      }))
+                    }
+                    placeholder="SLIP.GAJI"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-bold uppercase font-mono text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Kode Instansi SPPG
+                  </label>
+                  <input
+                    type="text"
+                    value={modalNumberConfig.kodeInstansi}
+                    onChange={(e) =>
+                      setModalNumberConfig((prev) => ({
+                        ...prev,
+                        kodeInstansi: e.target.value.toUpperCase()
+                      }))
+                    }
+                    placeholder="SPPG-TMG"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-bold uppercase font-mono text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Toggle Reset Bulanan */}
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-slate-800 dark:text-slate-200">
+                    Reset Nomor Urut Tiap Bulan
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Jika aktif, nomor urut akan kembali ke nomor awal saat berganti bulan/tahun baru.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={modalNumberConfig.resetMonthly}
+                  onChange={(e) =>
+                    setModalNumberConfig((prev) => ({
+                      ...prev,
+                      resetMonthly: e.target.checked
+                    }))
+                  }
+                  className="w-5 h-5 accent-emerald-600 rounded cursor-pointer shrink-0"
+                />
+              </div>
+
+              {/* Toggle Auto Increment Setelah Cetak / PDF */}
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-slate-800 dark:text-slate-200">
+                    Otomatis Lanjut Urutan Setelah Cetak / PDF
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Surat berikutnya akan bertambah (+1) secara otomatis setiap selesai dicetak atau diunduh.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={modalNumberConfig.autoIncrementAfterPrint}
+                  onChange={(e) =>
+                    setModalNumberConfig((prev) => ({
+                      ...prev,
+                      autoIncrementAfterPrint: e.target.checked
+                    }))
+                  }
+                  className="w-5 h-5 accent-emerald-600 rounded cursor-pointer shrink-0"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsNumberingModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNumbering}
+                  className="px-5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white cursor-pointer shadow-xs transition-all disabled:opacity-50"
+                >
+                  {savingNumbering ? 'Menyimpan...' : 'Simpan Pengaturan Nomor'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

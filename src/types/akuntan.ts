@@ -89,10 +89,13 @@ export interface RekapGajiHarianSavedRecord {
 }
 
 export interface SlipGajiNumberingConfig {
+  startNumber?: number;
   nextNomorUrut: number;
   digitLength: number;
   kodeJenis: string;
   kodeInstansi: string;
+  resetMonthly?: boolean;
+  lastPeriodKey?: string;
   autoIncrementAfterPrint: boolean;
   updatedAt?: string;
 }

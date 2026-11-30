@@ -54,10 +54,6 @@ import {
   buildMasterDivisiJabatanOptions,
   resolveJabatanAndDivisiFromMaster
 } from '../../utils/masterDivisiJabatanHelper';
-import {
-  syncAbsensiAndSlipsToAkuntan,
-  removeDateFromAkuntanGaji
-} from '../../utils/akuntanGajiSyncHelper';
 
 interface PetugasViewProps {
   currentPath?: string;
@@ -1183,20 +1179,6 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       const data = await res.json();
       if (data.success) {
         const savedAbsensi: RekapAbsensiHarian = data.data;
-        const generatedSlips = Array.isArray(data.slips) ? data.slips : [];
-
-        // Sinkronkan langsung ke Gaji Harian di Menu Akuntan
-        try {
-          await syncAbsensiAndSlipsToAkuntan(
-            savedAbsensi.tanggal,
-            generatedSlips,
-            petugasList,
-            masterDivisiList,
-            masterJabatanList
-          );
-        } catch (syncErr) {
-          console.error('Gagal menyinkronkan absensi ke Akuntan:', syncErr);
-        }
 
         setRekapAbsensi(savedAbsensi);
         if (Array.isArray(data.riwayat)) {
@@ -1208,7 +1190,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
 
         showNotif(
           'success',
-          `Absensi tanggal ${savedAbsensi.tanggal} tersimpan! Riwayat Absensi, Gaji Harian (${savedAbsensi.totalMasuk} hadir), dan data gaji di menu Akuntan berhasil diperbarui.`
+          `Absensi tanggal ${savedAbsensi.tanggal} tersimpan! Riwayat Absensi dan Slip Gaji Harian (${savedAbsensi.totalMasuk} hadir) berhasil diperbarui.`
         );
         if (goToRiwayatAfterSync) {
           handleTabSwitch('riwayat');
@@ -1284,7 +1266,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       title: 'Hapus Riwayat Absensi Harian',
       message: `Apakah Anda yakin ingin menghapus riwayat absensi tanggal ${formatHariTanggalIndo(
         row.tanggal
-      )} (${row.tanggal})? Data gaji harian dan sinkronisasi Akuntan pada tanggal ini juga akan dihapus.`,
+      )} (${row.tanggal})? Data absensi dan slip gaji harian pada tanggal ini juga akan dihapus.`,
       confirmText: 'Ya, Hapus Riwayat',
       cancelText: 'Batal',
       danger: true,
@@ -1296,11 +1278,6 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
           );
           const data = await safeParseJson(res);
           if (res.ok && data?.success) {
-            try {
-              await removeDateFromAkuntanGaji(row.tanggal);
-            } catch (syncErr) {
-              console.error('Gagal menghapus tanggal dari Akuntan:', syncErr);
-            }
             if (Array.isArray(data.data)) {
               setRiwayatAbsensiList(data.data);
             } else {

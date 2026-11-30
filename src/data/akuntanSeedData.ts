@@ -267,21 +267,12 @@ export const initialGajiKaryawan: GajiKaryawanRecord[] = [
   }
 ];
 
-// Rumus Penyesuaian Insentif Khusus PIC Posyandu:
-// * < 100 PM = Rp 60.000
-// * 101 - 300 PM = Rp 150.000
-// * 301 - 500 PM = Rp 250.000
-// * 501 - 1.000 PM = Rp 400.000
-// * 1.001 - 1.500 PM = Rp 550.000
-// * > 1.500 PM = Rp 700.000
+// Rumus Insentif PIC Posyandu (Revisi Resmi):
+// Rp 1.000 per porsi sasaran (Balita, Ibu Hamil & Ibu Menyusui)
 export function hitungInsentifPicPosyandu(pm: number): { nominal: number; tierLabel: string } {
-  if (pm <= 0) return { nominal: 0, tierLabel: '0 PM (Rp 0)' };
-  if (pm < 100) return { nominal: 60000, tierLabel: '< 100 PM (Rp 60.000)' };
-  if (pm <= 300) return { nominal: 150000, tierLabel: '101 - 300 PM (Rp 150.000)' };
-  if (pm <= 500) return { nominal: 250000, tierLabel: '301 - 500 PM (Rp 250.000)' };
-  if (pm <= 1000) return { nominal: 400000, tierLabel: '501 - 1.000 PM (Rp 400.000)' };
-  if (pm <= 1500) return { nominal: 550000, tierLabel: '1.001 - 1.500 PM (Rp 550.000)' };
-  return { nominal: 700000, tierLabel: '> 1.500 PM (Rp 700.000)' };
+  const safePm = Math.max(0, Math.round(Number(pm || 0)));
+  if (safePm <= 0) return { nominal: 0, tierLabel: '0 PM (Rp 0)' };
+  return { nominal: safePm * 1000, tierLabel: 'Rp 1.000 / Porsi' };
 }
 
 // Rumus Penyesuaian Insentif PIC Sekolah:
@@ -370,11 +361,11 @@ export const initialInsentifPicPosyandu: InsentifPicRecord[] = [
     lembaga: 'Posyandu Mawar Temenggungan',
     kategori: 'Posyandu / Balita & 3B',
     jumlahSasaran: 85,
-    nominalPerPorsi: Math.round(60000 / 85),
-    insentifPokok: 60000,
+    nominalPerPorsi: 1000,
+    insentifPokok: 85000,
     uangTransport: 0,
-    totalInsentif: 60000,
-    tierInfo: '< 100 PM (Rp 60.000)',
+    totalInsentif: 85000,
+    tierInfo: 'Rp 1.000 / Porsi',
     periode: 'Pekan 1 November 2026',
     tanggalKwitansi: '2026-11-06',
     statusBayar: 'Lunas',
@@ -389,11 +380,11 @@ export const initialInsentifPicPosyandu: InsentifPicRecord[] = [
     lembaga: 'Posyandu Melati Karanganyar',
     kategori: 'Posyandu / Balita & 3B',
     jumlahSasaran: 92,
-    nominalPerPorsi: Math.round(60000 / 92),
-    insentifPokok: 60000,
+    nominalPerPorsi: 1000,
+    insentifPokok: 92000,
     uangTransport: 0,
-    totalInsentif: 60000,
-    tierInfo: '< 100 PM (Rp 60.000)',
+    totalInsentif: 92000,
+    tierInfo: 'Rp 1.000 / Porsi',
     periode: 'Pekan 1 November 2026',
     tanggalKwitansi: '2026-11-06',
     statusBayar: 'Lunas',

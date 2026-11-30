@@ -27,10 +27,32 @@ import {
 } from '../data/akuntanSeedData';
 
 export const DEFAULT_SLIP_GAJI_NUMBERING: SlipGajiNumberingConfig = {
+  startNumber: 67,
   nextNomorUrut: 67,
   digitLength: 3,
   kodeJenis: 'SLIP.GAJI',
   kodeInstansi: 'SPPG-TMG',
+  resetMonthly: true,
+  autoIncrementAfterPrint: true
+};
+
+export const DEFAULT_KWITANSI_PIC_SEKOLAH_NUMBERING: SlipGajiNumberingConfig = {
+  startNumber: 1,
+  nextNomorUrut: 1,
+  digitLength: 3,
+  kodeJenis: 'KWT.PIC',
+  kodeInstansi: 'SPPG-TMG',
+  resetMonthly: true,
+  autoIncrementAfterPrint: true
+};
+
+export const DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING: SlipGajiNumberingConfig = {
+  startNumber: 1,
+  nextNomorUrut: 1,
+  digitLength: 3,
+  kodeJenis: 'KWT.POS',
+  kodeInstansi: 'SPPG-TMG',
+  resetMonthly: true,
   autoIncrementAfterPrint: true
 };
 
@@ -50,6 +72,8 @@ export interface AkuntanConfigState {
   rekapGajiHarianMap: Record<string, RekapGajiHarianSavedRecord>;
   savedPrices: Record<string, number>;
   slipGajiNumbering: SlipGajiNumberingConfig;
+  kwitansiPicSekolahNumbering?: SlipGajiNumberingConfig;
+  kwitansiPicPosyanduNumbering?: SlipGajiNumberingConfig;
 }
 
 const DEFAULT_AKUNTAN_CONFIG: AkuntanConfigState = {
@@ -67,7 +91,9 @@ const DEFAULT_AKUNTAN_CONFIG: AkuntanConfigState = {
   gajiKaryawanLockedMap: {},
   rekapGajiHarianMap: {},
   savedPrices: {},
-  slipGajiNumbering: { ...DEFAULT_SLIP_GAJI_NUMBERING }
+  slipGajiNumbering: { ...DEFAULT_SLIP_GAJI_NUMBERING },
+  kwitansiPicSekolahNumbering: { ...DEFAULT_KWITANSI_PIC_SEKOLAH_NUMBERING },
+  kwitansiPicPosyanduNumbering: { ...DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING }
 };
 
 function mergeAkuntanConfigState(
@@ -82,6 +108,16 @@ function mergeAkuntanConfigState(
       ...DEFAULT_SLIP_GAJI_NUMBERING,
       ...(base.slipGajiNumbering || {}),
       ...(patch.slipGajiNumbering || {})
+    },
+    kwitansiPicSekolahNumbering: {
+      ...DEFAULT_KWITANSI_PIC_SEKOLAH_NUMBERING,
+      ...(base.kwitansiPicSekolahNumbering || {}),
+      ...(patch.kwitansiPicSekolahNumbering || {})
+    },
+    kwitansiPicPosyanduNumbering: {
+      ...DEFAULT_KWITANSI_PIC_POSYANDU_NUMBERING,
+      ...(base.kwitansiPicPosyanduNumbering || {}),
+      ...(patch.kwitansiPicPosyanduNumbering || {})
     }
   };
 }

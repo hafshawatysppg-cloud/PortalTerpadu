@@ -108,6 +108,9 @@ export async function syncAbsensiAndSlipsToAkuntan(
 ): Promise<GajiKaryawanRecord[]> {
   await waitForOperationalHydration();
   const cfg = getAkuntanConfigsSnapshot();
+  if (cfg.gajiKaryawanLockedMap?.[targetDate]) {
+    return cfg.rekapGajiHarianMap?.[targetDate]?.records || [];
+  }
   const existingGaji = getGajiKaryawanSnapshot();
 
   const mappedRecords = mapSlipsToAkuntanGajiKaryawan(
@@ -145,7 +148,10 @@ export async function syncAbsensiAndSlipsToAkuntan(
     [targetDate]: savedEntry
   };
 
-  await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedRecords, existingGaji);
+  const existingForDate = existingGaji.filter(
+    (g) => g.tanggalBayar === targetDate || !g.tanggalBayar
+  );
+  await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedRecords, existingForDate);
   await updateAkuntanConfigDoc({
     gajiKaryawanConfigured: true,
     rekapGajiHarianMap: updatedRekapMap
@@ -157,6 +163,9 @@ export async function syncAbsensiAndSlipsToAkuntan(
 export async function removeDateFromAkuntanGaji(targetDate: string): Promise<void> {
   await waitForOperationalHydration();
   const cfg = getAkuntanConfigsSnapshot();
+  if (cfg.gajiKaryawanLockedMap?.[targetDate]) {
+    return;
+  }
   const existingGaji = getGajiKaryawanSnapshot();
 
   const nextRekapMap = { ...(cfg.rekapGajiHarianMap || {}) };

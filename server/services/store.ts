@@ -4782,6 +4782,277 @@ class EnterpriseDataStore {
     };
   }
 
+  public getPicInsentifPeriodeSummary(
+    startDate: string,
+    endDate: string,
+    kategoriParam: 'sekolah' | 'posyandu' = 'sekolah'
+  ): {
+    startDate: string;
+    endDate: string;
+    kategori: 'sekolah' | 'posyandu';
+    recordedDates: string[];
+    totalLembaga: number;
+    totalHariDistribusiKeseluruhan: number;
+    totalSasaranKeseluruhan: number;
+    totalInsentifKeseluruhan: number;
+    items: Array<{
+      lembagaId: string;
+      nomor: string;
+      namaPic: string;
+      telepon: string;
+      lembaga: string;
+      kategoriLembaga: string;
+      jumlahHari: number;
+      totalSasaran: number;
+      rataRataSasaran: number;
+      skemaTarif: string;
+      totalInsentif: number;
+      tanggalDistribusi: string[];
+      detailHarian: Array<{
+        tanggal: string;
+        jumlahSasaran: number;
+        skemaTarif: string;
+        nominalHarian: number;
+      }>;
+    }>;
+  } {
+    const cleanStart = startDate <= endDate ? startDate : endDate;
+    const cleanEnd = startDate <= endDate ? endDate : startDate;
+    const kategori: 'sekolah' | 'posyandu' =
+      kategoriParam === 'posyandu' ? 'posyandu' : 'sekolah';
+
+    const cleanInstitutionName = (raw: string): string => {
+      let clean = String(raw || '').trim();
+      if (clean.includes(' (Guru)')) clean = clean.replace(' (Guru)', '').trim();
+      return clean;
+    };
+
+    const isPosyanduEntry = (obj: {
+      kategoriLembaga?: string;
+      namaInstansi?: string;
+      groupNama?: string;
+      kategori?: string;
+    }): boolean => {
+      const cat = String(obj.kategoriLembaga || '').toLowerCase();
+      const inst = String(obj.namaInstansi || '').toLowerCase();
+      const grp = String(obj.groupNama || '').toLowerCase();
+      const kat = String(obj.kategori || '');
+      return (
+        cat.includes('posyandu') ||
+        cat.includes('3b') ||
+        cat.includes('balita') ||
+        cat.includes('bumil') ||
+        cat.includes('busui') ||
+        inst.includes('posyandu') ||
+        inst.includes('3b') ||
+        grp.includes('3b') ||
+        grp.includes('balita') ||
+        grp.includes('hamil') ||
+        grp.includes('menyusui') ||
+        kat === 'Balita' ||
+        kat === 'Ibu Hamil' ||
+        kat === 'Ibu Menyusui'
+      );
+    };
+
+    // Skema PIC Sekolah (TIDAK DIUBAH)
+    const hitungSekolah = (pm: number): { nominal: number; tierLabel: string } => {
+      if (pm <= 0) return { nominal: 0, tierLabel: '0 PM (Rp 0)' };
+      if (pm < 100) return { nominal: 20000, tierLabel: '< 100 PM (Rp 20.000)' };
+      if (pm <= 500) return { nominal: 30000, tierLabel: '101 - 500 PM (Rp 30.000)' };
+      if (pm <= 750) return { nominal: 50000, tierLabel: '501 - 750 PM (Rp 50.000)' };
+      if (pm <= 1000) return { nominal: 60000, tierLabel: '751 - 1.000 PM (Rp 60.000)' };
+      if (pm <= 2000) return { nominal: 100000, tierLabel: '1.001 - 2.000 PM (Rp 100.000)' };
+      return { nominal: 200000, tierLabel: '2.001 - 3.000 PM (Rp 200.000)' };
+    };
+
+    // Skema PIC Posyandu (REVISI: Rp 1.000 per porsi)
+    const hitungPosyandu = (pm: number): { nominal: number; tierLabel: string } => {
+      const safePm = Math.max(0, Math.round(Number(pm || 0)));
+      if (safePm <= 0) return { nominal: 0, tierLabel: '0 PM (Rp 0)' };
+      return { nominal: safePm * 1000, tierLabel: 'Rp 1.000 / Porsi' };
+    };
+
+    const validRecords = this.dailyBeneficiaryRecords.filter(
+      (r) =>
+        r.tanggal >= cleanStart &&
+        r.tanggal <= cleanEnd &&
+        r.createdBy !== 'System Copy' &&
+        !(r.createdBy === 'USR-001' && r.createdAt?.endsWith('06:30:00'))
+    );
+
+    const recordedDateSet = new Set<string>();
+    const filteredRecords: DailyBeneficiaryRecord[] = [];
+    for (const r of validRecords) {
+      const isPos = isPosyanduEntry(r);
+      if ((kategori === 'posyandu' && isPos) || (kategori === 'sekolah' && !isPos)) {
+        filteredRecords.push(r);
+        recordedDateSet.add(r.tanggal);
+      }
+    }
+    const recordedDates = Array.from(recordedDateSet).sort();
+
+    // Kumpulkan master lembaga dari beneficiaryLocations + record yang muncul di rentang tanggal
+    interface InstEntry {
+      lembagaId: string;
+      namaInstansi: string;
+      normName: string;
+      namaPic: string;
+      telepon: string;
+      kategoriLembaga: string;
+    }
+
+    const instList: InstEntry[] = [];
+    const byNormName = new Map<string, InstEntry>();
+    const byLocId = new Map<string, InstEntry>();
+
+    for (const loc of this.beneficiaryLocations) {
+      const isPos = isPosyanduEntry(loc);
+      if ((kategori === 'posyandu' && !isPos) || (kategori === 'sekolah' && isPos)) {
+        continue;
+      }
+      const cleanName = cleanInstitutionName(loc.namaInstansi);
+      const norm = cleanName.toLowerCase();
+      if (!norm) continue;
+      if (!byNormName.has(norm)) {
+        const entry: InstEntry = {
+          lembagaId: loc.id,
+          namaInstansi: cleanName,
+          normName: norm,
+          namaPic:
+            (loc.picNama || '').trim() ||
+            `${kategori === 'posyandu' ? 'Kader' : 'PIC'} ${cleanName}`,
+          telepon: (loc.picTelepon || loc.kontak || '').trim() || '-',
+          kategoriLembaga:
+            loc.kategoriLembaga ||
+            (kategori === 'posyandu' ? 'Posyandu / 3B & Balita' : 'Sekolah / Madrasah')
+        };
+        instList.push(entry);
+        byNormName.set(norm, entry);
+        if (loc.id) byLocId.set(loc.id, entry);
+      }
+    }
+
+    for (const r of filteredRecords) {
+      const cleanName = cleanInstitutionName(r.namaInstansi);
+      const norm = cleanName.toLowerCase();
+      const existing = (r.locationId ? byLocId.get(r.locationId) : undefined) || byNormName.get(norm);
+      if (!existing && norm) {
+        const entry: InstEntry = {
+          lembagaId: r.locationId || `LOC-${norm.replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`,
+          namaInstansi: cleanName,
+          normName: norm,
+          namaPic: `${kategori === 'posyandu' ? 'Kader' : 'PIC'} ${cleanName}`,
+          telepon: '-',
+          kategoriLembaga:
+            r.kategoriLembaga ||
+            (kategori === 'posyandu' ? 'Posyandu / 3B & Balita' : 'Sekolah / Madrasah')
+        };
+        instList.push(entry);
+        byNormName.set(norm, entry);
+        if (r.locationId) byLocId.set(r.locationId, entry);
+      }
+    }
+
+    // Kelompokkan record per lembaga & tanggal
+    const dailyPmByInstDate = new Map<string, Map<string, number>>();
+    for (const r of filteredRecords) {
+      const cleanName = cleanInstitutionName(r.namaInstansi);
+      const norm = cleanName.toLowerCase();
+      const entry = (r.locationId ? byLocId.get(r.locationId) : undefined) || byNormName.get(norm);
+      if (!entry) continue;
+      if (r.statusKbm === 'Libur Full') continue;
+      const pm = Math.max(0, Number(r.totalPenerima || 0));
+      if (pm <= 0) continue;
+
+      let dateMap = dailyPmByInstDate.get(entry.normName);
+      if (!dateMap) {
+        dateMap = new Map<string, number>();
+        dailyPmByInstDate.set(entry.normName, dateMap);
+      }
+      dateMap.set(r.tanggal, (dateMap.get(r.tanggal) || 0) + pm);
+    }
+
+    let totalHariDistribusiKeseluruhan = 0;
+    let totalSasaranKeseluruhan = 0;
+    let totalInsentifKeseluruhan = 0;
+
+    const items = instList.map((inst, idx) => {
+      const dateMap = dailyPmByInstDate.get(inst.normName);
+      const tanggalDistribusi: string[] = [];
+      const detailHarian: Array<{
+        tanggal: string;
+        jumlahSasaran: number;
+        skemaTarif: string;
+        nominalHarian: number;
+      }> = [];
+
+      let totalSasaran = 0;
+      let totalInsentif = 0;
+      const tierSet = new Set<string>();
+
+      for (const tgl of recordedDates) {
+        const dailyPm = dateMap?.get(tgl) || 0;
+        if (dailyPm <= 0) continue;
+        const { nominal, tierLabel } =
+          kategori === 'posyandu' ? hitungPosyandu(dailyPm) : hitungSekolah(dailyPm);
+        tanggalDistribusi.push(tgl);
+        totalSasaran += dailyPm;
+        totalInsentif += nominal;
+        tierSet.add(tierLabel);
+        detailHarian.push({
+          tanggal: tgl,
+          jumlahSasaran: dailyPm,
+          skemaTarif: tierLabel,
+          nominalHarian: nominal
+        });
+      }
+
+      const jumlahHari = tanggalDistribusi.length;
+      const rataRataSasaran = jumlahHari > 0 ? Math.round(totalSasaran / jumlahHari) : 0;
+      const skemaTarif =
+        jumlahHari === 0
+          ? kategori === 'posyandu'
+            ? 'Rp 1.000 / Porsi'
+            : '0 PM (Rp 0)'
+          : kategori === 'posyandu'
+          ? 'Rp 1.000 / Porsi'
+          : Array.from(tierSet).join(' • ');
+
+      totalHariDistribusiKeseluruhan += jumlahHari;
+      totalSasaranKeseluruhan += totalSasaran;
+      totalInsentifKeseluruhan += totalInsentif;
+
+      return {
+        lembagaId: inst.lembagaId,
+        nomor: String(idx + 1).padStart(2, '0'),
+        namaPic: inst.namaPic,
+        telepon: inst.telepon,
+        lembaga: inst.namaInstansi,
+        kategoriLembaga: inst.kategoriLembaga,
+        jumlahHari,
+        totalSasaran,
+        rataRataSasaran,
+        skemaTarif,
+        totalInsentif,
+        tanggalDistribusi,
+        detailHarian
+      };
+    });
+
+    return {
+      startDate: cleanStart,
+      endDate: cleanEnd,
+      kategori,
+      recordedDates,
+      totalLembaga: items.length,
+      totalHariDistribusiKeseluruhan,
+      totalSasaranKeseluruhan,
+      totalInsentifKeseluruhan,
+      items
+    };
+  }
+
   // ==========================================
   // REKAP ABSENSI PETUGAS HARIAN
   // ==========================================
