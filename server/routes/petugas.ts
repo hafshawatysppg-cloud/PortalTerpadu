@@ -60,6 +60,24 @@ router.get('/', (req: Request, res: Response) => {
 // ==========================================
 
 /**
+ * GET /api/petugas/absensi/riwayat
+ * Mengambil seluruh riwayat rekap absensi harian yang sudah tersimpan (1 baris per hari).
+ */
+router.get('/absensi/riwayat', (_req: Request, res: Response) => {
+  try {
+    const list = dbStore.getRekapAbsensiList();
+    return res.json({
+      success: true,
+      total: list.length,
+      data: list
+    });
+  } catch (error: any) {
+    console.error('Error fetching riwayat absensi:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengambil riwayat absensi', error: error.message });
+  }
+});
+
+/**
  * GET /api/petugas/absensi
  * Mengambil data rekap absensi pada tanggal tertentu (atau draft otomatis jika belum ada).
  */
@@ -91,21 +109,59 @@ router.post('/absensi', async (req: Request, res: Response) => {
     const autoSync = req.body.autoSync !== false;
     const result = dbStore.saveRekapAbsensi(req.body, autoSync);
 
-    // Sync absensi and generated slips to Firestore in batch
+    // Sync absensi, generated slips, and removed slips to MySQL/disk
     await syncSaveDocNow('rekapAbsensiList', result.absensi.id, result.absensi);
     if (result.generatedSlips.length > 0) {
       await syncSaveBatchNow('slipGajiList', result.generatedSlips);
     }
+    if (result.removedSlips.length > 0) {
+      for (const removed of result.removedSlips) {
+        await syncDeleteDocNow('slipGajiList', removed.id);
+      }
+    }
+    saveSnapshotToDiskNow();
 
     return res.json({
       success: true,
-      message: `Rekap absensi tanggal ${tanggal} berhasil disimpan. ${result.absensi.totalMasuk} petugas masuk otomatis masuk ke rekap slip gaji (${result.absensi.totalTidakMasuk} petugas tidak masuk difilter).`,
+      message: `Rekap absensi tanggal ${tanggal} berhasil disimpan. ${result.absensi.totalMasuk} petugas masuk otomatis masuk ke gaji harian & Akuntan (${result.absensi.totalTidakMasuk} petugas tidak masuk difilter).`,
       data: result.absensi,
-      slips: result.generatedSlips
+      slips: result.generatedSlips,
+      riwayat: dbStore.getRekapAbsensiList()
     });
   } catch (error: any) {
     console.error('Error saving absensi:', error);
     return res.status(500).json({ success: false, message: 'Gagal menyimpan rekap absensi', error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/petugas/absensi/:idOrTanggal
+ * Menghapus rekap absensi harian beserta slip gaji harian terkait pada tanggal tersebut.
+ */
+router.delete('/absensi/:idOrTanggal', async (req: Request, res: Response) => {
+  try {
+    const { deleted, removedSlips } = dbStore.deleteRekapAbsensi(req.params.idOrTanggal);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Data riwayat absensi tidak ditemukan' });
+    }
+
+    await syncDeleteDocNow('rekapAbsensiList', deleted.id);
+    if (removedSlips.length > 0) {
+      for (const slip of removedSlips) {
+        await syncDeleteDocNow('slipGajiList', slip.id);
+      }
+    }
+    saveSnapshotToDiskNow();
+
+    return res.json({
+      success: true,
+      message: `Riwayat absensi tanggal ${deleted.tanggal} berhasil dihapus`,
+      deleted,
+      data: dbStore.getRekapAbsensiList()
+    });
+  } catch (error: any) {
+    console.error('Error deleting absensi:', error);
+    return res.status(500).json({ success: false, message: 'Gagal menghapus riwayat absensi', error: error.message });
   }
 });
 

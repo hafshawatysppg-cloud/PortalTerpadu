@@ -398,6 +398,16 @@ export function initOperationalFirestoreStore(): void {
   void hydrateOperationalStoreFromServer();
 }
 
+export async function waitForOperationalHydration(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (!storeInitialized) {
+    initOperationalFirestoreStore();
+  }
+  if (!state.akuntanConfigsLoaded) {
+    await hydrateOperationalStoreFromServer();
+  }
+}
+
 export const getMasterMenusSnapshot = (): MasterMenuRecord[] => {
   if (!storeInitialized) initOperationalFirestoreStore();
   return state.masterMenus;

@@ -4651,7 +4651,31 @@ class EnterpriseDataStore {
     ]);
     const recordedDates = Array.from(recordedDateSet).sort();
 
-    const sortedPetugas = this.sortPetugasList(this.petugasList);
+    const sortedPetugas = [...this.sortPetugasList(this.petugasList)];
+    const knownPetugasIds = new Set(sortedPetugas.map((p) => p.id));
+    const knownPetugasNames = new Set(
+      sortedPetugas.map((p) => (p.nama || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    for (const abs of absensiByDate.values()) {
+      for (const it of abs.items || []) {
+        const cleanNama = (it.namaPetugas || '').trim().toLowerCase();
+        if (!knownPetugasIds.has(it.petugasId) && (!cleanNama || !knownPetugasNames.has(cleanNama))) {
+          knownPetugasIds.add(it.petugasId);
+          if (cleanNama) knownPetugasNames.add(cleanNama);
+          sortedPetugas.push({
+            id: it.petugasId,
+            nomor: it.nomorPetugas || '-',
+            nama: it.namaPetugas || 'Petugas Tambahan',
+            jabatan: it.jabatan || 'Staf Operasional',
+            alamat: '-',
+            besaranGaji: Number(it.besaranGaji || 120000),
+            status: 'Aktif'
+          });
+        }
+      }
+    }
+
     let totalHadirKeseluruhan = 0;
     let totalGajiKeseluruhan = 0;
 
@@ -4762,6 +4786,48 @@ class EnterpriseDataStore {
   // REKAP ABSENSI PETUGAS HARIAN
   // ==========================================
 
+  public getRekapAbsensiList(): RekapAbsensiHarian[] {
+    return [...this.rekapAbsensiList]
+      .map((abs) => {
+        const items = Array.isArray(abs.items) ? abs.items : [];
+        const totalHadir = items.filter((i) => i.statusAbsensi === 'Hadir').length;
+        const totalSetengahHari = items.filter((i) => i.statusAbsensi === 'Setengah Hari').length;
+        const totalSakit = items.filter((i) => i.statusAbsensi === 'Sakit').length;
+        const totalIzin = items.filter((i) => i.statusAbsensi === 'Izin').length;
+        const totalAlpha = items.filter((i) => i.statusAbsensi === 'Alpha').length;
+        const totalMasuk = totalHadir + totalSetengahHari;
+        const totalTidakMasuk = totalSakit + totalIzin + totalAlpha;
+        return {
+          ...abs,
+          hariTanggalFormatted: abs.hariTanggalFormatted || formatHariTanggalIndo(abs.tanggal),
+          totalPetugas: items.length || abs.totalPetugas || 0,
+          totalHadir: items.length > 0 ? totalHadir : (abs.totalHadir || 0),
+          totalSetengahHari: items.length > 0 ? totalSetengahHari : (abs.totalSetengahHari || 0),
+          totalSakit: items.length > 0 ? totalSakit : (abs.totalSakit || 0),
+          totalIzin: items.length > 0 ? totalIzin : (abs.totalIzin || 0),
+          totalAlpha: items.length > 0 ? totalAlpha : (abs.totalAlpha || 0),
+          totalMasuk: items.length > 0 ? totalMasuk : (abs.totalMasuk || 0),
+          totalTidakMasuk: items.length > 0 ? totalTidakMasuk : (abs.totalTidakMasuk || 0)
+        };
+      })
+      .sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')));
+  }
+
+  public deleteRekapAbsensi(idOrTanggal: string): {
+    deleted?: RekapAbsensiHarian;
+    removedSlips: SlipGajiHarian[];
+  } {
+    const key = String(idOrTanggal || '').trim();
+    const target = this.rekapAbsensiList.find((a) => a.id === key || a.tanggal === key);
+    if (!target) {
+      return { deleted: undefined, removedSlips: [] };
+    }
+    this.rekapAbsensiList = this.rekapAbsensiList.filter((a) => a.id !== target.id);
+    const removedSlips = this.slipGajiList.filter((s) => s.tanggal === target.tanggal);
+    this.slipGajiList = this.slipGajiList.filter((s) => s.tanggal !== target.tanggal);
+    return { deleted: target, removedSlips };
+  }
+
   public getRekapAbsensi(tanggal: string): RekapAbsensiHarian {
     const activeStaff = this.sortPetugasList(this.petugasList).filter(p => p.status === 'Aktif');
     const existing = this.rekapAbsensiList.find(a => a.tanggal === tanggal);
@@ -4866,7 +4932,7 @@ class EnterpriseDataStore {
   public saveRekapAbsensi(
     data: Partial<RekapAbsensiHarian> & { tanggal: string },
     autoSyncSlip: boolean = true
-  ): { absensi: RekapAbsensiHarian; generatedSlips: SlipGajiHarian[] } {
+  ): { absensi: RekapAbsensiHarian; generatedSlips: SlipGajiHarian[]; removedSlips: SlipGajiHarian[] } {
     const tanggal = data.tanggal;
     const cleanDate = tanggal.replace(/-/g, '');
     const id = data.id || `ABS-${cleanDate}`;
@@ -4880,6 +4946,7 @@ class EnterpriseDataStore {
       const autoHours = getDefaultJamKerjaByJabatan(it.jabatan, it.statusAbsensi);
       return {
         ...it,
+        besaranGaji: Math.max(0, Number(it.besaranGaji || 0)),
         kehadiranHari,
         jamMasuk: kehadiranHari > 0 ? (it.jamMasuk && it.jamMasuk !== '-' ? it.jamMasuk : autoHours.jamMasuk) : '-',
         jamKeluar: kehadiranHari > 0 ? (it.jamKeluar && it.jamKeluar !== '-' ? it.jamKeluar : autoHours.jamKeluar) : '-',
@@ -4927,16 +4994,19 @@ class EnterpriseDataStore {
     }
 
     const generatedSlips: SlipGajiHarian[] = [];
+    const removedSlips: SlipGajiHarian[] = [];
     if (autoSyncSlip) {
       // 1. FILTER KARYAWAN: Yang TIDAK MASUK (Sakit, Izin, Alpha) difilter keluar dari slip gaji hari ini
       const attendingPetugasIds = new Set(
         items.filter(i => i.statusAbsensi === 'Hadir' || i.statusAbsensi === 'Setengah Hari').map(i => i.petugasId)
       );
 
-      // Hapus slip gaji tanggal ini bagi petugas yang TIDAK MASUK
+      // Catat & hapus slip gaji tanggal ini bagi petugas yang TIDAK MASUK atau tidak ada di daftar absensi
       this.slipGajiList = this.slipGajiList.filter(s => {
         if (s.tanggal !== tanggal) return true;
-        return attendingPetugasIds.has(s.petugasId);
+        const keep = attendingPetugasIds.has(s.petugasId);
+        if (!keep) removedSlips.push(s);
+        return keep;
       });
 
       // 2. Buat atau update slip untuk karyawan yang MASUK (Hadir 1 hari atau Setengah Hari 0.5 hari)
@@ -4981,7 +5051,7 @@ class EnterpriseDataStore {
       });
     }
 
-    return { absensi: record, generatedSlips };
+    return { absensi: record, generatedSlips, removedSlips };
   }
 
   // --- BAST (BERITA ACARA SERAH TERIMA) STORE METHODS ---

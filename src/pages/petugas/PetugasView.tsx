@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Users,
-  Receipt,
   Plus,
   Search,
   Printer,
@@ -15,33 +14,24 @@ import {
   Building2,
   MapPin,
   Phone,
-  FileText,
   DollarSign,
   UserCheck,
   UserX,
   ChevronLeft,
   ChevronRight,
-  CreditCard,
-  Banknote,
   AlertCircle,
-  AlertTriangle,
   X,
   Save,
-  Sparkles,
-  Layers,
   ArrowUpRight,
   Info,
   Check,
-  Filter,
-  ClipboardList,
   CheckSquare,
   ListOrdered,
-  UserPlus
+  UserPlus,
+  History
 } from 'lucide-react';
 import {
   Petugas,
-  SlipGajiHarian,
-  RekapGajiHarianSummary,
   RekapAbsensiHarian,
   AbsensiPetugasItem,
   StatusAbsensi,
@@ -64,34 +54,14 @@ import {
   buildMasterDivisiJabatanOptions,
   resolveJabatanAndDivisiFromMaster
 } from '../../utils/masterDivisiJabatanHelper';
+import {
+  syncAbsensiAndSlipsToAkuntan,
+  removeDateFromAkuntanGaji
+} from '../../utils/akuntanGajiSyncHelper';
 
 interface PetugasViewProps {
   currentPath?: string;
   onNavigate?: (path: string) => void;
-}
-
-// Helper konversi angka ke Terbilang Bahasa Indonesia
-function angkaKeTerbilangIndo(angka: number): string {
-  const bilangan = [
-    '', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'
-  ];
-  const n = Math.floor(Math.abs(angka));
-  if (n === 0) return 'Nol Rupiah';
-
-  function terbilang(x: number): string {
-    if (x < 12) return bilangan[x];
-    if (x < 20) return terbilang(x - 10) + ' Belas';
-    if (x < 100) return terbilang(Math.floor(x / 10)) + ' Puluh' + (x % 10 !== 0 ? ' ' + terbilang(x % 10) : '');
-    if (x < 200) return 'Seratus' + (x % 100 !== 0 ? ' ' + terbilang(x % 100) : '');
-    if (x < 1000) return terbilang(Math.floor(x / 100)) + ' Ratus' + (x % 100 !== 0 ? ' ' + terbilang(x % 100) : '');
-    if (x < 2000) return 'Seribu' + (x % 1000 !== 0 ? ' ' + terbilang(x % 1000) : '');
-    if (x < 1000000) return terbilang(Math.floor(x / 1000)) + ' Ribu' + (x % 1000 !== 0 ? ' ' + terbilang(x % 1000) : '');
-    if (x < 1000000000) return terbilang(Math.floor(x / 1000000)) + ' Juta' + (x % 1000000 !== 0 ? ' ' + terbilang(x % 1000000) : '');
-    if (x < 1000000000000) return terbilang(Math.floor(x / 1000000000)) + ' Milyar' + (x % 1000000000 !== 0 ? ' ' + terbilang(x % 1000000000) : '');
-    return String(x);
-  }
-
-  return (terbilang(n) + ' Rupiah').replace(/\s+/g, ' ').trim();
 }
 
 // Format Rupiah
@@ -120,41 +90,38 @@ function formatHariTanggalIndo(dateStr: string): string {
   }
 }
 
+function resolveTabFromPath(path: string): 'daftar' | 'absensi' | 'riwayat' {
+  if (path.includes('riwayat') || path.includes('slip-gaji')) return 'riwayat';
+  if (path.includes('absensi')) return 'absensi';
+  return 'daftar';
+}
+
 export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petugas', onNavigate }) => {
-  // Determine active tab from URL or state
-  const isSlipTab = currentPath.includes('slip-gaji');
-  const isAbsensiTab = currentPath.includes('absensi');
-  const [activeTab, setActiveTab] = useState<'daftar' | 'absensi' | 'slip'>(
-    isAbsensiTab ? 'absensi' : isSlipTab ? 'slip' : 'daftar'
+  // Determine active tab from URL or state (check riwayat/slip-gaji before absensi since 'riwayat-absensi' contains 'absensi')
+  const [activeTab, setActiveTab] = useState<'daftar' | 'absensi' | 'riwayat'>(
+    resolveTabFromPath(currentPath)
   );
 
   useEffect(() => {
-    if (currentPath.includes('absensi')) {
-      setActiveTab('absensi');
-    } else if (currentPath.includes('slip-gaji')) {
-      setActiveTab('slip');
-    } else {
-      setActiveTab('daftar');
-    }
+    setActiveTab(resolveTabFromPath(currentPath));
   }, [currentPath]);
 
-  const handleTabSwitch = (tab: 'daftar' | 'absensi' | 'slip') => {
+  const handleTabSwitch = (tab: 'daftar' | 'absensi' | 'riwayat') => {
     setActiveTab(tab);
     if (onNavigate) {
       if (tab === 'absensi') onNavigate('/petugas/absensi');
-      else if (tab === 'slip') onNavigate('/petugas/slip-gaji');
+      else if (tab === 'riwayat') onNavigate('/petugas/riwayat-absensi');
       else onNavigate('/petugas/daftar');
     }
   };
 
   // State Data
   const [petugasList, setPetugasList] = useState<Petugas[]>([]);
-  const [slipList, setSlipList] = useState<SlipGajiHarian[]>([]);
+  const [riwayatAbsensiList, setRiwayatAbsensiList] = useState<RekapAbsensiHarian[]>([]);
   const [masterJabatanList, setMasterJabatanList] = useState<MasterJabatan[]>([]);
   const [masterDivisiList, setMasterDivisiList] = useState<MasterDivisi[]>([]);
   const [customJabatanInput, setCustomJabatanInput] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
-  const [isSyncingMasterDivisi, setIsSyncingMasterDivisi] = useState<boolean>(false);
 
   const fetchDivisiFallback = React.useCallback(async (): Promise<MasterDivisi[]> => {
     try {
@@ -198,12 +165,11 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [filterJabatan, setFilterJabatan] = useState<string>('Semua');
   const [filterStatus, setFilterStatus] = useState<string>('Semua');
 
-  // Filters for Slip Gaji Harian & Absensi
+  // Date & Filters for Rekap Absensi & Riwayat Absensi
   const todayStr = new Date().toISOString().split('T')[0];
   const [selectedTanggal, setSelectedTanggal] = useState<string>(todayStr);
-  const [filterStatusBayar, setFilterStatusBayar] = useState<string>('Semua');
-  const [filterSlipJabatan, setFilterSlipJabatan] = useState<string>('Semua');
-  const [searchSlip, setSearchSlip] = useState<string>('');
+  const [searchRiwayat, setSearchRiwayat] = useState<string>('');
+  const [filterRiwayatBulan, setFilterRiwayatBulan] = useState<string>('Semua');
 
   // State Rekap Absensi
   const [rekapAbsensi, setRekapAbsensi] = useState<RekapAbsensiHarian | null>(null);
@@ -213,7 +179,35 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [isModalPrintAbsensiOpen, setIsModalPrintAbsensiOpen] = useState<boolean>(false);
   const [isSavingAbsensi, setIsSavingAbsensi] = useState<boolean>(false);
 
-  // Modals
+  // Modal Tambah/Edit Karyawan ke Rekap Absensi Harian
+  const [isModalAddAbsensiPetugasOpen, setIsModalAddAbsensiPetugasOpen] = useState<boolean>(false);
+  const [addAbsensiMode, setAddAbsensiMode] = useState<'existing' | 'manual'>('existing');
+  const [addAbsensiSearch, setAddAbsensiSearch] = useState<string>('');
+  const [selectedMissingPetugasIds, setSelectedMissingPetugasIds] = useState<string[]>([]);
+  const [addAbsensiDefaultStatus, setAddAbsensiDefaultStatus] = useState<StatusAbsensi>('Hadir');
+  const [isAddingManualToAbsensi, setIsAddingManualToAbsensi] = useState<boolean>(false);
+  const [manualAbsensiForm, setManualAbsensiForm] = useState<{
+    nama: string;
+    jabatan: string;
+    besaranGaji: number;
+    statusAbsensi: StatusAbsensi;
+    jamMasuk: string;
+    jamKeluar: string;
+    keterangan: string;
+    simpanKeMaster: boolean;
+  }>({
+    nama: '',
+    jabatan: '',
+    besaranGaji: 120000,
+    statusAbsensi: 'Hadir',
+    jamMasuk: '07:00',
+    jamKeluar: '15:00',
+    keterangan: '',
+    simpanKeMaster: true
+  });
+  const [editingAbsensiRow, setEditingAbsensiRow] = useState<AbsensiPetugasItem | null>(null);
+
+  // Modals Daftar Petugas
   const [isModalPetugasOpen, setIsModalPetugasOpen] = useState<boolean>(false);
   const [editingPetugas, setEditingPetugas] = useState<Partial<Petugas> | null>(null);
   const [isPetugasEditMode, setIsPetugasEditMode] = useState<boolean>(false);
@@ -231,15 +225,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [isSavingBatch, setIsSavingBatch] = useState<boolean>(false);
   const [batchError, setBatchError] = useState<string | null>(null);
 
-  const [isModalSlipOpen, setIsModalSlipOpen] = useState<boolean>(false);
-  const [editingSlip, setEditingSlip] = useState<Partial<SlipGajiHarian> | null>(null);
-
-  const [isModalPrintSlipOpen, setIsModalPrintSlipOpen] = useState<boolean>(false);
-  const [selectedPrintSlip, setSelectedPrintSlip] = useState<SlipGajiHarian | null>(null);
-
-  const [isModalPrintRekapOpen, setIsModalPrintRekapOpen] = useState<boolean>(false);
   const [isModalPrintDaftarOpen, setIsModalPrintDaftarOpen] = useState<boolean>(false);
-
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Confirmation Modal State (replaces native window.confirm for iframe compatibility)
@@ -273,23 +259,35 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     }
   };
 
-  // Fetch Petugas & Slip Gaji & Absensi
+  const fetchRiwayatAbsensi = async () => {
+    try {
+      const res = await fetch('/api/petugas/absensi/riwayat');
+      const data = await safeParseJson(res);
+      if (data?.success && Array.isArray(data.data)) {
+        setRiwayatAbsensiList(data.data);
+      }
+    } catch (err) {
+      console.error('Failed to load riwayat absensi:', err);
+    }
+  };
+
+  // Fetch Petugas, Absensi, Riwayat & Master Divisi/Jabatan
   const fetchData = async (options?: { silent?: boolean }) => {
     if (!options?.silent) {
       setLoading(true);
     }
     try {
-      const [resPetugasRaw, resSlipRaw, resAbsensiRaw, resJabatanRaw, resDivisiRaw] = await Promise.all([
+      const [resPetugasRaw, resRiwayatRaw, resAbsensiRaw, resJabatanRaw, resDivisiRaw] = await Promise.all([
         fetch('/api/petugas'),
-        fetch('/api/petugas/slip-gaji'),
+        fetch('/api/petugas/absensi/riwayat'),
         fetch(`/api/petugas/absensi?tanggal=${selectedTanggal}`),
         fetch('/api/v1/master/jabatan').catch(() => null),
         fetch('/api/v1/master/divisi').catch(() => null)
       ]);
 
-      const [resPetugas, resSlip, resAbsensi, resJabatan, resDivisi] = await Promise.all([
+      const [resPetugas, resRiwayat, resAbsensi, resJabatan, resDivisi] = await Promise.all([
         safeParseJson(resPetugasRaw),
-        safeParseJson(resSlipRaw),
+        safeParseJson(resRiwayatRaw),
         safeParseJson(resAbsensiRaw),
         resJabatanRaw ? safeParseJson(resJabatanRaw) : Promise.resolve(null),
         resDivisiRaw ? safeParseJson(resDivisiRaw) : Promise.resolve(null)
@@ -298,8 +296,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       if (resPetugas?.success) {
         setPetugasList(sortPetugasByNomor(resPetugas.data || []));
       }
-      if (resSlip?.success) {
-        setSlipList(resSlip.data || []);
+      if (resRiwayat?.success && Array.isArray(resRiwayat.data)) {
+        setRiwayatAbsensiList(resRiwayat.data);
       }
       if (resAbsensi?.success && resAbsensi.data) {
         setRekapAbsensi(resAbsensi.data);
@@ -311,7 +309,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
         setMasterDivisiList(resDivisi.data);
       }
     } catch (err) {
-      console.error('Failed to load petugas/slip data:', err);
+      console.error('Failed to load petugas/absensi data:', err);
     } finally {
       if (!options?.silent) {
         setLoading(false);
@@ -407,41 +405,6 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       };
     });
   }, [petugasList, masterDivisiList, masterJabatanList]);
-
-  const syncedSlipList = useMemo(() => {
-    const petById = new Map<string, Petugas>(syncedPetugasList.map(p => [p.id, p]));
-    const petByNama = new Map<string, Petugas>(
-      syncedPetugasList
-        .filter(p => Boolean(p.nama))
-        .map(p => [p.nama.trim().toLowerCase(), p])
-    );
-    return slipList.map(s => {
-      const linkedPet =
-        (s.petugasId ? petById.get(s.petugasId) : undefined) ||
-        (s.namaPetugas ? petByNama.get(s.namaPetugas.trim().toLowerCase()) : undefined);
-      const resolved = resolveJabatanAndDivisiFromMaster({
-        rawJabatan: s.jabatan,
-        rawDivisi: s.divisi,
-        rawKodeDivisi: s.kodeDivisi,
-        petugasJabatan: linkedPet?.jabatan,
-        petugasDivisi: linkedPet?.divisi,
-        petugasKodeDivisi: linkedPet?.kodeDivisi,
-        divisiList: masterDivisiList,
-        jabatanList: masterJabatanList
-      });
-      return {
-        ...s,
-        jabatan: resolved.jabatan,
-        divisi: resolved.divisi,
-        kodeDivisi: resolved.kodeDivisi,
-        namaBendahara:
-          s.namaBendahara && s.namaBendahara !== 'Hj. Siti Aminah, S.E.'
-            ? s.namaBendahara
-            : masterBendaharaName,
-        namaKepalaSppg: s.namaKepalaSppg || masterKepalaSppgName
-      };
-    });
-  }, [slipList, syncedPetugasList, masterDivisiList, masterJabatanList, masterBendaharaName, masterKepalaSppgName]);
 
   const compareNomorPetugas = (aNomor?: string, bNomor?: string): number => {
     const aStr = String(aNomor || '').trim();
@@ -965,7 +928,249 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     showNotif('success', 'Jam kerja seluruh petugas berhasil disesuaikan otomatis sesuai divisi masing-masing');
   };
 
-  const handleSaveAndSyncAbsensi = async (goToSlipAfterSync = false) => {
+  const recomputeRekapAbsensiSummary = (items: AbsensiPetugasItem[]): Partial<RekapAbsensiHarian> => {
+    const totalHadir = items.filter(i => i.statusAbsensi === 'Hadir').length;
+    const totalSetengahHari = items.filter(i => i.statusAbsensi === 'Setengah Hari').length;
+    const totalSakit = items.filter(i => i.statusAbsensi === 'Sakit').length;
+    const totalIzin = items.filter(i => i.statusAbsensi === 'Izin').length;
+    const totalAlpha = items.filter(i => i.statusAbsensi === 'Alpha').length;
+    return {
+      items,
+      totalPetugas: items.length,
+      totalHadir,
+      totalSetengahHari,
+      totalSakit,
+      totalIzin,
+      totalAlpha,
+      totalMasuk: totalHadir + totalSetengahHari,
+      totalTidakMasuk: totalSakit + totalIzin + totalAlpha
+    };
+  };
+
+  // Karyawan dari Master Daftar Petugas yang belum masuk ke daftar absensi tanggal terpilih
+  const missingPetugasForAbsensi = useMemo(() => {
+    const existingIds = new Set((rekapAbsensi?.items || []).map(i => i.petugasId));
+    const existingNames = new Set(
+      (rekapAbsensi?.items || []).map(i => i.namaPetugas.trim().toLowerCase())
+    );
+    return syncedPetugasList.filter(p => {
+      const notInAbsensi = !existingIds.has(p.id) && !existingNames.has(p.nama.trim().toLowerCase());
+      if (!notInAbsensi) return false;
+      if (!addAbsensiSearch.trim()) return true;
+      const q = addAbsensiSearch.toLowerCase();
+      return (
+        p.nama.toLowerCase().includes(q) ||
+        (p.nomor || '').toLowerCase().includes(q) ||
+        (p.jabatan || '').toLowerCase().includes(q)
+      );
+    });
+  }, [syncedPetugasList, rekapAbsensi, addAbsensiSearch]);
+
+  const handleOpenAddAbsensiPetugasModal = () => {
+    const defaultJab = availableJabatanList[0] || 'Staf Operasional';
+    const sched = getDefaultJamKerjaByJabatan(defaultJab, 'Hadir');
+    setAddAbsensiMode(missingPetugasForAbsensi.length > 0 ? 'existing' : 'manual');
+    setAddAbsensiSearch('');
+    setSelectedMissingPetugasIds([]);
+    setAddAbsensiDefaultStatus('Hadir');
+    setManualAbsensiForm({
+      nama: '',
+      jabatan: defaultJab,
+      besaranGaji: 120000,
+      statusAbsensi: 'Hadir',
+      jamMasuk: sched.jamMasuk,
+      jamKeluar: sched.jamKeluar,
+      keterangan: '-',
+      simpanKeMaster: true
+    });
+    setIsModalAddAbsensiPetugasOpen(true);
+  };
+
+  const handleAddSelectedPetugasToAbsensi = (petugasToAdd: Petugas[]) => {
+    if (!rekapAbsensi || petugasToAdd.length === 0) return;
+    const status = addAbsensiDefaultStatus;
+    const newAbsensiItems: AbsensiPetugasItem[] = petugasToAdd.map(p => {
+      const sched = getDefaultJamKerjaByJabatan(p.jabatan, status);
+      return {
+        petugasId: p.id,
+        nomorPetugas: p.nomor || '-',
+        namaPetugas: p.nama,
+        jabatan: p.jabatan,
+        besaranGaji: p.besaranGaji || 0,
+        statusAbsensi: status,
+        kehadiranHari: status === 'Hadir' ? 1 : status === 'Setengah Hari' ? 0.5 : 0,
+        jamMasuk: sched.jamMasuk,
+        jamKeluar: sched.jamKeluar,
+        keterangan: status === 'Hadir' ? '-' : 'Ditambahkan melalui Edit Absensi'
+      };
+    });
+
+    const existingIds = new Set(rekapAbsensi.items.map(i => i.petugasId));
+    const mergedItems = [
+      ...rekapAbsensi.items,
+      ...newAbsensiItems.filter(it => !existingIds.has(it.petugasId))
+    ];
+    setRekapAbsensi({
+      ...rekapAbsensi,
+      ...recomputeRekapAbsensiSummary(mergedItems)
+    });
+    setSelectedMissingPetugasIds([]);
+    setIsModalAddAbsensiPetugasOpen(false);
+    showNotif(
+      'success',
+      `${newAbsensiItems.length} karyawan ditambahkan ke absensi tanggal ${rekapAbsensi.tanggal}. Klik "Simpan Absensi" untuk memperbarui Riwayat, Gaji Harian, & Akuntan.`
+    );
+  };
+
+  const handleSaveManualPetugasToAbsensi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rekapAbsensi || isAddingManualToAbsensi) return;
+
+    const cleanNama = manualAbsensiForm.nama.trim();
+    const cleanJabatan = manualAbsensiForm.jabatan.trim() || availableJabatanList[0] || 'Staf Operasional';
+    const gajiNum = Math.max(0, Number(manualAbsensiForm.besaranGaji) || 0);
+
+    if (!cleanNama) {
+      showNotif('error', 'Nama karyawan wajib diisi.');
+      return;
+    }
+
+    setIsAddingManualToAbsensi(true);
+    try {
+      const resolvedJabDiv = resolveJabatanAndDivisiFromMaster({
+        rawJabatan: cleanJabatan,
+        divisiList: masterDivisiList,
+        jabatanList: masterJabatanList
+      });
+
+      let targetPetugasId = `PTG_ADHOC_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      let targetNomor = computeNextNomorPetugas(petugasList);
+      let finalJabatan = resolvedJabDiv.jabatan || cleanJabatan;
+
+      if (manualAbsensiForm.simpanKeMaster) {
+        const res = await fetch('/api/petugas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            _mode: 'create',
+            nomor: targetNomor,
+            nama: cleanNama,
+            jabatan: finalJabatan,
+            divisi: resolvedJabDiv.divisi,
+            kodeDivisi: resolvedJabDiv.kodeDivisi,
+            alamat: '-',
+            besaranGaji: gajiNum,
+            telepon: '',
+            status: 'Aktif',
+            tanggalMulai: rekapAbsensi.tanggal,
+            nomorRekening: '-',
+            namaBank: 'Tunai',
+            keterangan: 'Ditambahkan dari Edit Rekap Absensi Harian'
+          })
+        });
+        const data = await safeParseJson(res);
+        if (res.ok && data?.success && data.data) {
+          targetPetugasId = data.data.id;
+          targetNomor = data.data.nomor || targetNomor;
+          if (Array.isArray(data.allData)) {
+            setPetugasList(sortPetugasByNomor(data.allData));
+          }
+        }
+      }
+
+      const status = manualAbsensiForm.statusAbsensi;
+      const isMasuk = status === 'Hadir' || status === 'Setengah Hari';
+      const newItem: AbsensiPetugasItem = {
+        petugasId: targetPetugasId,
+        nomorPetugas: targetNomor,
+        namaPetugas: cleanNama,
+        jabatan: finalJabatan,
+        besaranGaji: gajiNum,
+        statusAbsensi: status,
+        kehadiranHari: status === 'Hadir' ? 1 : status === 'Setengah Hari' ? 0.5 : 0,
+        jamMasuk: isMasuk ? manualAbsensiForm.jamMasuk || '07:00' : '-',
+        jamKeluar: isMasuk ? manualAbsensiForm.jamKeluar || '15:00' : '-',
+        keterangan: manualAbsensiForm.keterangan.trim() || '-'
+      };
+
+      const mergedItems = [...rekapAbsensi.items, newItem];
+      setRekapAbsensi({
+        ...rekapAbsensi,
+        ...recomputeRekapAbsensiSummary(mergedItems)
+      });
+      setIsModalAddAbsensiPetugasOpen(false);
+      showNotif(
+        'success',
+        `Karyawan "${cleanNama}" berhasil ditambahkan ke absensi. Klik "Simpan Absensi" untuk memperbarui Gaji Harian & Akuntan.`
+      );
+    } catch (err: any) {
+      showNotif('error', err?.message || 'Gagal menambahkan karyawan ke absensi');
+    } finally {
+      setIsAddingManualToAbsensi(false);
+    }
+  };
+
+  const handleSaveEditAbsensiRow = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rekapAbsensi || !editingAbsensiRow) return;
+    const isMasuk =
+      editingAbsensiRow.statusAbsensi === 'Hadir' ||
+      editingAbsensiRow.statusAbsensi === 'Setengah Hari';
+    const nextItems = rekapAbsensi.items.map(item =>
+      item.petugasId === editingAbsensiRow.petugasId
+        ? {
+            ...editingAbsensiRow,
+            namaPetugas: editingAbsensiRow.namaPetugas.trim() || item.namaPetugas,
+            jabatan: editingAbsensiRow.jabatan.trim() || item.jabatan,
+            besaranGaji: Math.max(0, Number(editingAbsensiRow.besaranGaji) || 0),
+            kehadiranHari:
+              editingAbsensiRow.statusAbsensi === 'Hadir'
+                ? 1
+                : editingAbsensiRow.statusAbsensi === 'Setengah Hari'
+                ? 0.5
+                : 0,
+            jamMasuk: isMasuk ? editingAbsensiRow.jamMasuk || '07:00' : '-',
+            jamKeluar: isMasuk ? editingAbsensiRow.jamKeluar || '15:00' : '-'
+          }
+        : item
+    );
+    setRekapAbsensi({
+      ...rekapAbsensi,
+      ...recomputeRekapAbsensiSummary(nextItems)
+    });
+    setEditingAbsensiRow(null);
+    showNotif(
+      'success',
+      'Baris absensi diperbarui. Klik "Simpan Absensi" untuk menyinkronkan ke Gaji Harian & Akuntan.'
+    );
+  };
+
+  const handleRemoveAbsensiRow = (item: AbsensiPetugasItem) => {
+    if (!rekapAbsensi) return;
+    setConfirmModal({
+      isOpen: true,
+      title: 'Keluarkan Karyawan dari Absensi Hari Ini',
+      message: `Hapus "${item.namaPetugas}" dari daftar absensi tanggal ${formatHariTanggalIndo(
+        rekapAbsensi.tanggal
+      )}?`,
+      confirmText: 'Ya, Keluarkan',
+      cancelText: 'Batal',
+      danger: true,
+      onConfirm: () => {
+        const nextItems = rekapAbsensi.items.filter(i => i.petugasId !== item.petugasId);
+        setRekapAbsensi({
+          ...rekapAbsensi,
+          ...recomputeRekapAbsensiSummary(nextItems)
+        });
+        showNotif(
+          'success',
+          `${item.namaPetugas} dikeluarkan dari daftar absensi. Klik "Simpan Absensi" untuk memperbarui gaji.`
+        );
+      }
+    });
+  };
+
+  const handleSaveAndSyncAbsensi = async (goToRiwayatAfterSync = false) => {
     if (!rekapAbsensi) return;
     setIsSavingAbsensi(true);
 
@@ -977,14 +1182,36 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       });
       const data = await res.json();
       if (data.success) {
+        const savedAbsensi: RekapAbsensiHarian = data.data;
+        const generatedSlips = Array.isArray(data.slips) ? data.slips : [];
+
+        // Sinkronkan langsung ke Gaji Harian di Menu Akuntan
+        try {
+          await syncAbsensiAndSlipsToAkuntan(
+            savedAbsensi.tanggal,
+            generatedSlips,
+            petugasList,
+            masterDivisiList,
+            masterJabatanList
+          );
+        } catch (syncErr) {
+          console.error('Gagal menyinkronkan absensi ke Akuntan:', syncErr);
+        }
+
+        setRekapAbsensi(savedAbsensi);
+        if (Array.isArray(data.riwayat)) {
+          setRiwayatAbsensiList(data.riwayat);
+        } else {
+          await fetchRiwayatAbsensi();
+        }
+        await fetchData({ silent: true });
+
         showNotif(
           'success',
-          `Rekap absensi berhasil disimpan! ${data.data.totalMasuk} petugas masuk otomatis masuk ke rekap slip gaji (${data.data.totalTidakMasuk} tidak masuk difilter).`
+          `Absensi tanggal ${savedAbsensi.tanggal} tersimpan! Riwayat Absensi, Gaji Harian (${savedAbsensi.totalMasuk} hadir), dan data gaji di menu Akuntan berhasil diperbarui.`
         );
-        setRekapAbsensi(data.data);
-        await fetchData();
-        if (goToSlipAfterSync) {
-          handleTabSwitch('slip');
+        if (goToRiwayatAfterSync) {
+          handleTabSwitch('riwayat');
         }
       } else {
         showNotif('error', data.message || 'Gagal menyimpan absensi');
@@ -997,91 +1224,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   };
 
   // ==========================================
-  // SLIP GAJI HARIAN LOGIC
+  // RIWAYAT ABSENSI LOGIC (1 BARIS PER HARI)
   // ==========================================
-
-  const availableSlipJabatanFilterList = useMemo(() => {
-    const map = new Map<string, string>();
-    const add = (val?: string) => {
-      const clean = String(val || '').trim();
-      if (!clean) return;
-      const key = clean.toLowerCase();
-      if (!map.has(key)) map.set(key, clean);
-    };
-    availableJabatanList.forEach(add);
-    syncedSlipList.forEach(s => add(s.jabatan));
-    return Array.from(map.values());
-  }, [availableJabatanList, syncedSlipList]);
-
-  const handleSyncMasterDivisiJabatan = async () => {
-    if (isSyncingMasterDivisi) return;
-    setIsSyncingMasterDivisi(true);
-    try {
-      const res = await fetch('/api/petugas/sync-master-divisi', { method: 'POST' });
-      const data = await safeParseJson(res);
-      if (res.ok && data?.success) {
-        if (Array.isArray(data.petugas)) {
-          setPetugasList(sortPetugasByNomor(data.petugas));
-        }
-        if (Array.isArray(data.slips)) {
-          setSlipList(data.slips);
-        }
-        showNotif('success', data.message || 'Jenis jabatan berhasil disinkronkan dengan Master Divisi');
-        void fetchData({ silent: true });
-      } else {
-        showNotif('error', data?.message || 'Gagal menyinkronkan jenis jabatan dengan Master Divisi');
-      }
-    } catch (err: any) {
-      showNotif('error', err?.message || 'Gagal menyinkronkan jenis jabatan dengan Master Divisi');
-    } finally {
-      setIsSyncingMasterDivisi(false);
-    }
-  };
-
-  // Filter Slip Gaji for Selected Date
-  const dailySlips = useMemo(() => {
-    return syncedSlipList.filter(s => {
-      const matchTanggal = selectedTanggal ? s.tanggal === selectedTanggal : true;
-      const matchStatus = filterStatusBayar === 'Semua' || s.statusPembayaran === filterStatusBayar;
-      const matchJabatan =
-        filterSlipJabatan === 'Semua' ||
-        s.jabatan.toLowerCase() === filterSlipJabatan.toLowerCase();
-      const matchSearch =
-        s.namaPetugas.toLowerCase().includes(searchSlip.toLowerCase()) ||
-        s.nomorPetugas.toLowerCase().includes(searchSlip.toLowerCase()) ||
-        s.nomorSlip.toLowerCase().includes(searchSlip.toLowerCase()) ||
-        s.jabatan.toLowerCase().includes(searchSlip.toLowerCase()) ||
-        (s.divisi || '').toLowerCase().includes(searchSlip.toLowerCase()) ||
-        (s.kodeDivisi || '').toLowerCase().includes(searchSlip.toLowerCase());
-      return matchTanggal && matchStatus && matchJabatan && matchSearch;
-    });
-  }, [syncedSlipList, selectedTanggal, filterStatusBayar, filterSlipJabatan, searchSlip]);
-
-  // Daily Summary Metrics
-  const dailySummary: RekapGajiHarianSummary = useMemo(() => {
-    const slipsForDate = syncedSlipList.filter(s => s.tanggal === selectedTanggal);
-    const totalPetugasHadir = slipsForDate.length;
-    const totalGajiDibayarkan = slipsForDate.reduce((sum, s) => sum + s.totalGajiBersih, 0);
-    const lunasSlips = slipsForDate.filter(s => s.statusPembayaran === 'Lunas');
-    const belumLunasSlips = slipsForDate.filter(s => s.statusPembayaran !== 'Lunas');
-
-    const totalLunas = lunasSlips.length;
-    const totalBelumLunas = belumLunasSlips.length;
-    const totalGajiLunas = lunasSlips.reduce((sum, s) => sum + s.totalGajiBersih, 0);
-    const totalGajiBelumLunas = belumLunasSlips.reduce((sum, s) => sum + s.totalGajiBersih, 0);
-    const rataRataGajiHarian = totalPetugasHadir > 0 ? Math.round(totalGajiDibayarkan / totalPetugasHadir) : 0;
-
-    return {
-      tanggal: selectedTanggal,
-      totalPetugasHadir,
-      totalGajiDibayarkan,
-      totalLunas,
-      totalBelumLunas,
-      totalGajiLunas,
-      totalGajiBelumLunas,
-      rataRataGajiHarian
-    };
-  }, [syncedSlipList, selectedTanggal]);
 
   // Date Navigation (Prev Day / Next Day)
   const handleDateShift = (deltaDays: number) => {
@@ -1090,265 +1234,89 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     setSelectedTanggal(current.toISOString().split('T')[0]);
   };
 
-  // Mass Generate Slips for Selected Date
-  const handleBatchGenerate = async () => {
-    const activeStaff = petugasList.filter(p => p.status === 'Aktif');
-    if (activeStaff.length === 0) {
-      showNotif('error', 'Tidak ada petugas aktif yang terdaftar.');
-      return;
-    }
-
-    setConfirmModal({
-      isOpen: true,
-      title: 'Generate Massal Slip Gaji Harian',
-      message: `Generate massal slip gaji harian untuk ${activeStaff.length} petugas aktif pada tanggal ${formatHariTanggalIndo(
-        selectedTanggal
-      )}?`,
-      confirmText: 'Ya, Generate Massal',
-      cancelText: 'Batal',
-      danger: false,
-      onConfirm: async () => {
-        try {
-          const res = await fetch('/api/petugas/slip-gaji/batch-generate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tanggal: selectedTanggal })
-          });
-          const data = await res.json();
-          if (data.success) {
-            showNotif('success', data.message || 'Slip gaji harian massal berhasil digenerate.');
-            fetchData();
-          } else {
-            showNotif('error', data.message || 'Gagal generate slip');
-          }
-        } catch (err: any) {
-          showNotif('error', err.message || 'Gagal generate massal');
-        }
+  const availableRiwayatMonths = useMemo(() => {
+    const months = new Set<string>();
+    riwayatAbsensiList.forEach(item => {
+      if (item.tanggal && item.tanggal.length >= 7) {
+        months.add(item.tanggal.slice(0, 7));
       }
     });
+    return Array.from(months).sort((a, b) => b.localeCompare(a));
+  }, [riwayatAbsensiList]);
+
+  const filteredRiwayatList = useMemo(() => {
+    return riwayatAbsensiList.filter(item => {
+      const matchMonth =
+        filterRiwayatBulan === 'Semua' || (item.tanggal || '').startsWith(filterRiwayatBulan);
+      const q = searchRiwayat.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        (item.tanggal || '').toLowerCase().includes(q) ||
+        formatHariTanggalIndo(item.tanggal).toLowerCase().includes(q);
+      return matchMonth && matchSearch;
+    });
+  }, [riwayatAbsensiList, filterRiwayatBulan, searchRiwayat]);
+
+  const riwayatStats = useMemo(() => {
+    const totalHari = filteredRiwayatList.length;
+    const totalHadirSemua = filteredRiwayatList.reduce(
+      (sum, r) => sum + (r.totalMasuk ?? (r.totalHadir || 0) + (r.totalSetengahHari || 0)),
+      0
+    );
+    const totalIzin = filteredRiwayatList.reduce((sum, r) => sum + (r.totalIzin || 0), 0);
+    const totalSakit = filteredRiwayatList.reduce((sum, r) => sum + (r.totalSakit || 0), 0);
+    const totalAlpha = filteredRiwayatList.reduce((sum, r) => sum + (r.totalAlpha || 0), 0);
+    const rataHadir = totalHari > 0 ? Math.round(totalHadirSemua / totalHari) : 0;
+    return { totalHari, rataHadir, totalIzin, totalSakit, totalAlpha };
+  }, [filteredRiwayatList]);
+
+  const handleEditRiwayatAbsensi = (row: RekapAbsensiHarian) => {
+    setSelectedTanggal(row.tanggal);
+    setRekapAbsensi(row);
+    void fetchAbsensi(row.tanggal);
+    handleTabSwitch('absensi');
+    showNotif('success', `Membuka Rekap Absensi tanggal ${formatHariTanggalIndo(row.tanggal)} untuk diedit.`);
   };
 
-  // Toggle Payment Status
-  const handleTogglePaymentStatus = async (slip: SlipGajiHarian) => {
-    const nextStatus = slip.statusPembayaran === 'Lunas' ? 'Belum Dibayar' : 'Lunas';
-    try {
-      const res = await fetch(`/api/petugas/slip-gaji/${slip.id}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ statusPembayaran: nextStatus })
-      });
-      const data = await res.json();
-      if (data.success) {
-        showNotif('success', `Status slip ${slip.namaPetugas} diubah menjadi ${nextStatus}`);
-        fetchData();
-      } else {
-        showNotif('error', data.message || 'Gagal mengubah status');
-      }
-    } catch (err: any) {
-      showNotif('error', err.message || 'Gagal update status');
-    }
-  };
-
-  // Delete Slip
-  const handleDeleteSlip = (slip: SlipGajiHarian) => {
+  const handleDeleteRiwayatAbsensi = (row: RekapAbsensiHarian) => {
     setConfirmModal({
       isOpen: true,
-      title: 'Hapus Slip Gaji Harian',
-      message: `Apakah Anda yakin ingin menghapus slip gaji harian ${slip.nomorSlip} untuk ${slip.namaPetugas} (${formatHariTanggalIndo(slip.tanggal)})?`,
-      confirmText: 'Ya, Hapus Slip Gaji',
+      title: 'Hapus Riwayat Absensi Harian',
+      message: `Apakah Anda yakin ingin menghapus riwayat absensi tanggal ${formatHariTanggalIndo(
+        row.tanggal
+      )} (${row.tanggal})? Data gaji harian dan sinkronisasi Akuntan pada tanggal ini juga akan dihapus.`,
+      confirmText: 'Ya, Hapus Riwayat',
       cancelText: 'Batal',
       danger: true,
       onConfirm: async () => {
         try {
-          const res = await fetch(`/api/petugas/slip-gaji/${slip.id}`, { method: 'DELETE' });
-          const data = await res.json();
-          if (data.success) {
-            showNotif('success', 'Slip gaji berhasil dihapus');
-            setIsModalSlipOpen(false);
-            setEditingSlip(null);
-            fetchData();
+          const res = await fetch(
+            `/api/petugas/absensi/${encodeURIComponent(row.id || row.tanggal)}`,
+            { method: 'DELETE' }
+          );
+          const data = await safeParseJson(res);
+          if (res.ok && data?.success) {
+            try {
+              await removeDateFromAkuntanGaji(row.tanggal);
+            } catch (syncErr) {
+              console.error('Gagal menghapus tanggal dari Akuntan:', syncErr);
+            }
+            if (Array.isArray(data.data)) {
+              setRiwayatAbsensiList(data.data);
+            } else {
+              setRiwayatAbsensiList(prev => prev.filter(r => r.id !== row.id && r.tanggal !== row.tanggal));
+            }
+            showNotif('success', `Riwayat absensi tanggal ${row.tanggal} berhasil dihapus.`);
+            void fetchAbsensi(selectedTanggal);
+            void fetchData({ silent: true });
           } else {
-            showNotif('error', data.message || 'Gagal menghapus slip');
+            showNotif('error', data?.message || 'Gagal menghapus riwayat absensi');
           }
         } catch (err: any) {
-          showNotif('error', err.message || 'Gagal menghapus');
+          showNotif('error', err?.message || 'Gagal menghapus riwayat absensi');
         }
       }
     });
-  };
-
-  // Open Modal Slip for Add/Edit
-  const handleOpenSlipModal = (slip?: SlipGajiHarian, prefillPetugas?: Petugas) => {
-    if (slip) {
-      const resolved = resolveJabatanAndDivisiFromMaster({
-        rawJabatan: slip.jabatan,
-        rawDivisi: slip.divisi,
-        rawKodeDivisi: slip.kodeDivisi,
-        divisiList: masterDivisiList,
-        jabatanList: masterJabatanList
-      });
-      setEditingSlip({
-        ...slip,
-        jabatan: resolved.jabatan,
-        divisi: resolved.divisi,
-        kodeDivisi: resolved.kodeDivisi,
-        namaBendahara:
-          slip.namaBendahara && slip.namaBendahara !== 'Hj. Siti Aminah, S.E.'
-            ? slip.namaBendahara
-            : masterBendaharaName,
-        namaKepalaSppg: slip.namaKepalaSppg || masterKepalaSppgName
-      });
-    } else {
-      const targetPetugas = prefillPetugas || syncedPetugasList.find(p => p.status === 'Aktif') || syncedPetugasList[0];
-      const tarif = targetPetugas ? targetPetugas.besaranGaji : 120000;
-      const totalKotor = tarif;
-      const totalBersih = totalKotor;
-      const resolved = resolveJabatanAndDivisiFromMaster({
-        rawJabatan: targetPetugas?.jabatan,
-        rawDivisi: targetPetugas?.divisi,
-        rawKodeDivisi: targetPetugas?.kodeDivisi,
-        divisiList: masterDivisiList,
-        jabatanList: masterJabatanList
-      });
-
-      setEditingSlip({
-        tanggal: selectedTanggal,
-        hariTanggalFormatted: formatHariTanggalIndo(selectedTanggal),
-        petugasId: targetPetugas?.id || '',
-        nomorPetugas: targetPetugas?.nomor || '01',
-        namaPetugas: targetPetugas?.nama || '',
-        jabatan: resolved.jabatan,
-        divisi: resolved.divisi,
-        kodeDivisi: resolved.kodeDivisi,
-        alamat: targetPetugas?.alamat || '',
-        kehadiranHari: 1,
-        tarifGajiPerHari: tarif,
-        gajiPokokHarian: tarif,
-        uangMakanHarian: 0,
-        uangTransportHarian: 0,
-        uangLemburHarian: 0,
-        bonusHarian: 0,
-        totalPenghasilanKotor: totalKotor,
-        potonganHarian: 0,
-        keteranganPotongan: '-',
-        totalGajiBersih: totalBersih,
-        terbilang: angkaKeTerbilangIndo(totalBersih),
-        metodePembayaran: targetPetugas?.namaBank === 'Tunai' ? 'Tunai' : 'Transfer Bank',
-        statusPembayaran: 'Lunas',
-        tanggalBayar: selectedTanggal,
-        jamBayar: '15:00 WIB',
-        catatanTugas: `Operasional harian SPPG divisi ${resolved.divisi || resolved.jabatan || 'Dapur'}`,
-        namaPenerima: targetPetugas?.nama || '',
-        namaBendahara: masterBendaharaName,
-        namaKepalaSppg: masterKepalaSppgName
-      });
-    }
-    setIsModalSlipOpen(true);
-  };
-
-  // When changing petugas in slip modal, auto recalculate
-  const handleSlipPetugasChange = (petugasId: string) => {
-    const selected = syncedPetugasList.find(p => p.id === petugasId);
-    if (!selected || !editingSlip) return;
-
-    const kehadiran = Number(editingSlip.kehadiranHari !== undefined ? editingSlip.kehadiranHari : 1);
-    const tarif = selected.besaranGaji || 120000;
-    const gajiPokok = Math.round(kehadiran * tarif);
-    const totalKotor = gajiPokok;
-    const totalBersih = totalKotor;
-    const resolved = resolveJabatanAndDivisiFromMaster({
-      rawJabatan: selected.jabatan,
-      rawDivisi: selected.divisi,
-      rawKodeDivisi: selected.kodeDivisi,
-      divisiList: masterDivisiList,
-      jabatanList: masterJabatanList
-    });
-
-    setEditingSlip({
-      ...editingSlip,
-      petugasId: selected.id,
-      nomorPetugas: selected.nomor,
-      namaPetugas: selected.nama,
-      jabatan: resolved.jabatan,
-      divisi: resolved.divisi,
-      kodeDivisi: resolved.kodeDivisi,
-      alamat: selected.alamat,
-      tarifGajiPerHari: tarif,
-      gajiPokokHarian: gajiPokok,
-      uangMakanHarian: 0,
-      uangTransportHarian: 0,
-      uangLemburHarian: 0,
-      bonusHarian: 0,
-      potonganHarian: 0,
-      keteranganPotongan: '-',
-      totalPenghasilanKotor: totalKotor,
-      totalGajiBersih: totalBersih,
-      terbilang: angkaKeTerbilangIndo(totalBersih),
-      namaPenerima: selected.nama,
-      metodePembayaran: selected.namaBank === 'Tunai' ? 'Tunai' : 'Transfer Bank',
-      catatanTugas: `Operasional harian SPPG divisi ${resolved.divisi || resolved.jabatan}`
-    });
-  };
-
-  // Recalculate slip amounts
-  const handleRecalculateSlipAmounts = (updates: Partial<SlipGajiHarian>) => {
-    if (!editingSlip) return;
-    const current = { ...editingSlip, ...updates };
-
-    const kehadiran = Number(current.kehadiranHari !== undefined ? current.kehadiranHari : 1);
-    const tarif = Number(current.tarifGajiPerHari || 0);
-    const gajiPokok = Math.round(kehadiran * tarif);
-    const totalKotor = gajiPokok;
-    const totalBersih = totalKotor;
-    const terbilang = angkaKeTerbilangIndo(totalBersih);
-
-    setEditingSlip({
-      ...current,
-      gajiPokokHarian: gajiPokok,
-      uangMakanHarian: 0,
-      uangTransportHarian: 0,
-      uangLemburHarian: 0,
-      bonusHarian: 0,
-      potonganHarian: 0,
-      keteranganPotongan: '-',
-      totalPenghasilanKotor: totalKotor,
-      totalGajiBersih: totalBersih,
-      terbilang
-    });
-  };
-
-  // Save Slip Gaji
-  const handleSaveSlip = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingSlip || !editingSlip.petugasId) {
-      showNotif('error', 'Petugas wajib dipilih');
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/petugas/slip-gaji', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingSlip)
-      });
-      const data = await res.json();
-      if (data.success) {
-        showNotif('success', 'Slip gaji harian berhasil disimpan');
-        setIsModalSlipOpen(false);
-        setEditingSlip(null);
-        fetchData();
-      } else {
-        showNotif('error', data.message || 'Gagal menyimpan slip');
-      }
-    } catch (err: any) {
-      showNotif('error', err.message || 'Terjadi kesalahan sistem');
-    }
-  };
-
-  // Open Voucher Slip Print
-  const handlePrintSlip = (slip: SlipGajiHarian) => {
-    setSelectedPrintSlip(slip);
-    setIsModalPrintSlipOpen(true);
   };
 
   return (
@@ -1397,27 +1365,27 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => handleTabSwitch('daftar')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm ${
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm cursor-pointer ${
                 activeTab === 'daftar'
                   ? 'bg-white text-indigo-900 shadow-lg scale-105 font-bold'
                   : 'bg-indigo-900/60 text-indigo-200 hover:bg-indigo-900 border border-indigo-500/30'
               }`}
             >
               <Users className="w-4 h-4" />
-              Sub Menu: Daftar Petugas
+              Daftar Petugas
             </button>
             <button
               onClick={() => handleTabSwitch('absensi')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm ${
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm cursor-pointer ${
                 activeTab === 'absensi'
                   ? 'bg-white text-indigo-900 shadow-lg scale-105 font-bold'
                   : 'bg-indigo-900/60 text-indigo-200 hover:bg-indigo-900 border border-indigo-500/30'
               }`}
             >
               <UserCheck className="w-4 h-4" />
-              Sub Menu: Rekap Absensi Harian
+              Rekap Absensi Harian
               {rekapAbsensi && (
-                <span className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                <span className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
                   rekapAbsensi.statusRekap === 'Selesai'
                     ? 'bg-emerald-500 text-white'
                     : 'bg-amber-400 text-slate-900'
@@ -1427,18 +1395,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               )}
             </button>
             <button
-              onClick={() => handleTabSwitch('slip')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm ${
-                activeTab === 'slip'
+              onClick={() => handleTabSwitch('riwayat')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm cursor-pointer ${
+                activeTab === 'riwayat'
                   ? 'bg-white text-indigo-900 shadow-lg scale-105 font-bold'
                   : 'bg-indigo-900/60 text-indigo-200 hover:bg-indigo-900 border border-indigo-500/30'
               }`}
             >
-              <Receipt className="w-4 h-4" />
-              Sub Menu: Slip Gaji Harian
-              {dailySlips.length > 0 && (
-                <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-500 text-white">
-                  {dailySlips.length} Slip
+              <History className="w-4 h-4" />
+              Riwayat Absensi
+              {riwayatAbsensiList.length > 0 && (
+                <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-500 text-white tabular-nums">
+                  {riwayatAbsensiList.length} Hari
                 </span>
               )}
             </button>
@@ -1715,13 +1683,13 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                           <div className="flex items-center justify-center gap-1.5">
                             <button
                               onClick={() => {
-                                handleTabSwitch('slip');
-                                handleOpenSlipModal(undefined, petugas);
+                                setSearchAbsensi(petugas.nama);
+                                handleTabSwitch('absensi');
                               }}
-                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors"
-                              title="Buat Slip Gaji Hari Ini"
+                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors cursor-pointer"
+                              title="Cek / Edit Absensi Hari Ini"
                             >
-                              <Receipt className="w-4 h-4" />
+                              <UserCheck className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => handleOpenPetugasModal(petugas)}
@@ -1804,6 +1772,16 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               {/* Action Buttons for Absensi */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
+                  type="button"
+                  onClick={handleOpenAddAbsensiPetugasModal}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 text-xs font-extrabold transition-all shadow-xs cursor-pointer"
+                  title="Edit atau tambahkan karyawan yang belum terdata absen pada tanggal ini"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Edit / Tambah Karyawan
+                </button>
+
+                <button
                   onClick={() => handleMarkAllAbsensi('Hadir')}
                   className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold transition-all shadow-xs cursor-pointer"
                   title="Set seluruh petugas menjadi Hadir"
@@ -1832,14 +1810,14 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 <button
                   onClick={() => handleSaveAndSyncAbsensi(true)}
                   disabled={isSavingAbsensi}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-extrabold shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-extrabold shadow-md shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-60"
                 >
                   {isSavingAbsensi ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <CheckSquare className="w-3.5 h-3.5" />
                   )}
-                  ⚡ Selesaikan Absensi & Masuk ke Slip Gaji
+                  Simpan & Update Gaji + Akuntan
                 </button>
               </div>
             </div>
@@ -1856,16 +1834,16 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
                 }`}>
-                  {rekapAbsensi?.statusRekap === 'Selesai' ? '✓ Rekap Selesai Disinkronkan' : '• Draf Rekapitulasi Absensi'}
+                  {rekapAbsensi?.statusRekap === 'Selesai' ? '✓ Rekap Tersimpan & Tersinkron ke Akuntan' : '• Draf Rekapitulasi Absensi'}
                 </span>
               </div>
               <div className="text-[11px] text-slate-500">
-                Data absensi menjadi filter dasar penerbitan slip upah harian kerja SPPG
+                Menyimpan absensi otomatis memperbarui Riwayat Absensi, Gaji Harian, &amp; Menu Akuntan
               </div>
             </div>
           </div>
 
-          {/* Educational Notice Banner on Automatic Filtering */}
+          {/* Educational Notice Banner on Automatic Filtering & Akuntan Sync */}
           <div className="bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-emerald-50/80 dark:from-indigo-950/40 dark:via-sky-950/30 dark:to-emerald-950/30 p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -1873,11 +1851,11 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
               <div>
                 <h4 className="font-extrabold text-indigo-950 dark:text-indigo-200 text-sm flex items-center gap-2">
-                  <span>Alur Otomatisasi: Filter Petugas Tidak Masuk → Masuk Otomatis ke Slip Gaji</span>
+                  <span>Sinkronisasi Otomatis: Absensi Harian → Riwayat Absensi, Gaji Harian &amp; Menu Akuntan</span>
                   <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">Otomatis Aktif</span>
                 </h4>
                 <p className="text-slate-600 dark:text-slate-300 text-xs mt-0.5 leading-relaxed">
-                  Petugas dengan status <strong>Sakit</strong>, <strong>Izin</strong>, atau <strong>Alpha</strong> otomatis difilter keluar (tidak diterbitkan slip gaji hari ini). Hanya petugas yang berstatus <strong>Hadir (1 Hari)</strong> atau <strong>Setengah Hari (0.5 Hari)</strong> yang akan masuk dan dibuatkan slip gaji.
+                  Gunakan tombol <strong>Edit / Tambah Karyawan</strong> apabila ada relawan/karyawan yang belum terdata absen. Saat disimpan, hanya petugas berstatus <strong>Hadir (1 Hari)</strong> atau <strong>Setengah Hari (0.5 Hari)</strong> yang dihitung ke Gaji Harian &amp; Gaji Karyawan di menu Akuntan.
                 </p>
               </div>
             </div>
@@ -1885,17 +1863,17 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               <button
                 onClick={() => handleSaveAndSyncAbsensi(false)}
                 disabled={isSavingAbsensi}
-                className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-50 text-xs cursor-pointer shadow-xs"
+                className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-50 text-xs cursor-pointer shadow-xs disabled:opacity-60"
               >
-                {isSavingAbsensi ? 'Menyimpan...' : 'Simpan Draf Saja'}
+                {isSavingAbsensi ? 'Menyimpan...' : 'Simpan Absensi'}
               </button>
               <button
                 onClick={() => handleSaveAndSyncAbsensi(true)}
                 disabled={isSavingAbsensi}
-                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer shadow-xs flex items-center gap-1.5"
+                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-60"
               >
                 <ArrowUpRight className="w-3.5 h-3.5" />
-                Selesai & Buka Slip Gaji
+                Simpan &amp; Buka Riwayat Absensi
               </button>
             </div>
           </div>
@@ -2078,22 +2056,23 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     <th className="py-3.5 px-4 text-center w-80">Status Kehadiran Hari Ini</th>
                     <th className="py-3.5 px-4 text-center w-36">Jam Kerja</th>
                     <th className="py-3.5 px-4">Keterangan / Alasan</th>
-                    <th className="py-3.5 px-4 text-center w-48 font-extrabold text-indigo-700 dark:text-indigo-400">
-                      Otomatisasi Slip Gaji
+                    <th className="py-3.5 px-4 text-center w-44 font-extrabold text-indigo-700 dark:text-indigo-400">
+                      Otomatisasi Gaji Harian
                     </th>
+                    <th className="py-3.5 px-4 text-center w-24">Edit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
                   {loadingAbsensi ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
                         <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
                         Memuat data absensi harian...
                       </td>
                     </tr>
                   ) : filteredAbsensiItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
                         <UserCheck className="w-8 h-8 mx-auto mb-2 opacity-40" />
                         Tidak ada data petugas yang cocok dengan filter.
                       </td>
@@ -2112,19 +2091,19 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                               : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
                           }`}
                         >
-                          <td className="py-3.5 px-4 text-center font-mono text-slate-400">
+                          <td className="py-3.5 px-4 text-center font-mono tabular-nums text-slate-400">
                             {idx + 1}
                           </td>
 
                           {/* Petugas */}
                           <td className="py-3.5 px-4">
                             <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-extrabold text-[11px]">
+                              <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-extrabold text-[11px] tabular-nums">
                                 {item.nomorPetugas}
                               </span>
                               <span>{item.namaPetugas}</span>
                             </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">
+                            <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                               Tarif Pokok: {formatRupiah(item.besaranGaji)}/hari
                             </div>
                           </td>
@@ -2173,7 +2152,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                                     ? 'bg-blue-600 text-white shadow-xs'
                                     : 'text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30'
                                 }`}
-                                title="Sakit (Difilter dari Slip Gaji)"
+                                title="Sakit (Difilter dari Gaji Harian)"
                               >
                                 Sakit
                               </button>
@@ -2186,7 +2165,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                                     ? 'bg-purple-600 text-white shadow-xs'
                                     : 'text-slate-600 dark:text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/30'
                                 }`}
-                                title="Izin (Difilter dari Slip Gaji)"
+                                title="Izin (Difilter dari Gaji Harian)"
                               >
                                 Izin
                               </button>
@@ -2199,7 +2178,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                                     ? 'bg-rose-600 text-white shadow-xs'
                                     : 'text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30'
                                 }`}
-                                title="Alpha Tanpa Keterangan (Difilter dari Slip Gaji)"
+                                title="Alpha Tanpa Keterangan (Difilter dari Gaji Harian)"
                               >
                                 Alpha
                               </button>
@@ -2207,7 +2186,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                           </td>
 
                           {/* Jam Kerja */}
-                          <td className="py-3.5 px-4 text-center font-mono">
+                          <td className="py-3.5 px-4 text-center font-mono tabular-nums">
                             {isMasuk ? (
                               <div className="flex items-center justify-center gap-1 text-[11px] text-slate-700 dark:text-slate-300">
                                 <input
@@ -2248,7 +2227,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                             />
                           </td>
 
-                          {/* Otomatisasi Slip Gaji Badge */}
+                          {/* Otomatisasi Gaji Harian Badge */}
                           <td className="py-3.5 px-4 text-center">
                             {isMasuk ? (
                               <div className="inline-flex flex-col items-center">
@@ -2258,9 +2237,9 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                                     : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
                                 }`}>
                                   <Check className="w-3 h-3" />
-                                  Masuk Slip ({item.kehadiranHari} Hari)
+                                  Masuk Gaji ({item.kehadiranHari} Hari)
                                 </span>
-                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5">
+                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
                                   {formatRupiah(upahHariIni)}
                                 </span>
                               </div>
@@ -2268,13 +2247,35 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                               <div className="inline-flex flex-col items-center">
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
                                   <UserX className="w-3 h-3" />
-                                  Difilter (Tanpa Slip)
+                                  Difilter (Tanpa Gaji)
                                 </span>
-                                <span className="text-[10px] text-rose-500 font-semibold mt-0.5">
+                                <span className="text-[10px] text-rose-500 font-semibold mt-0.5 tabular-nums">
                                   Rp 0 (Tidak Dibayar)
                                 </span>
                               </div>
                             )}
+                          </td>
+
+                          {/* Edit / Keluarkan Baris */}
+                          <td className="py-3.5 px-4 text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingAbsensiRow({ ...item })}
+                                className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
+                                title="Edit nama, jabatan, tarif gaji, atau status karyawan ini"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveAbsensiRow(item)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                                title="Keluarkan dari daftar absensi tanggal ini"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2284,21 +2285,29 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </table>
             </div>
 
-            {/* Footer Summary & Selesai Button */}
+            {/* Footer Summary & Simpan Button */}
             <div className="p-4 bg-slate-50 dark:bg-slate-800/30 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
-              <div>
+              <div className="tabular-nums">
                 Petugas Masuk: <strong className="text-emerald-600 dark:text-emerald-400">{rekapAbsensi?.totalMasuk || 0}</strong> •{' '}
-                Petugas Tidak Masuk Difilter: <strong className="text-rose-600 dark:text-rose-400">{rekapAbsensi?.totalTidakMasuk || 0}</strong> dari total{' '}
+                Tidak Masuk Difilter: <strong className="text-rose-600 dark:text-rose-400">{rekapAbsensi?.totalTidakMasuk || 0}</strong> dari total{' '}
                 <strong>{rekapAbsensi?.totalPetugas || petugasList.length}</strong> orang
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenAddAbsensiPetugasModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 text-xs font-bold transition-all cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Edit / Tambah Karyawan
+                </button>
                 <button
                   onClick={() => handleSaveAndSyncAbsensi(true)}
                   disabled={isSavingAbsensi}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer disabled:opacity-60"
                 >
                   <CheckSquare className="w-3.5 h-3.5" />
-                  Selesaikan & Masuk Otomatis ke Slip Gaji
+                  Simpan Absensi &amp; Update Gaji + Akuntan
                 </button>
               </div>
             </div>
@@ -2306,170 +2315,36 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
         </div>
       )}
 
-      {/* TAB 3: SLIP GAJI HARIAN */}
-      {activeTab === 'slip' && (
+      {/* TAB 3: RIWAYAT ABSENSI (1 BARIS PER HARI HASIL SIMPAN REKAP ABSENSI HARIAN) */}
+      {activeTab === 'riwayat' && (
         <div className="space-y-6">
-          {/* Daily Date Navigation & Controls */}
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider mr-2">Pilih Tanggal Gaji Harian:</span>
-                <button
-                  onClick={() => handleDateShift(-1)}
-                  className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                  title="Hari Sebelumnya"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <div className="relative">
-                  <input
-                    type="date"
-                    value={selectedTanggal}
-                    onChange={e => setSelectedTanggal(e.target.value)}
-                    className="pl-3 pr-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <button
-                  onClick={() => handleDateShift(1)}
-                  className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                  title="Hari Berikutnya"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setSelectedTanggal(todayStr)}
-                  className={`px-3 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                    selectedTanggal === todayStr
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
-                  }`}
-                >
-                  Hari Ini
-                </button>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSyncMasterDivisiJabatan}
-                  disabled={isSyncingMasterDivisi}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
-                  title="Sinkronkan seluruh jenis jabatan pada Daftar Petugas & Slip Gaji Harian sesuai data Master Divisi"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingMasterDivisi ? 'animate-spin' : ''}`} />
-                  {isSyncingMasterDivisi ? 'Menyinkronkan...' : 'Sinkron Jabatan Master Divisi'}
-                </button>
-
-                <button
-                  onClick={handleBatchGenerate}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-bold shadow-xs hover:from-amber-600 hover:to-orange-700 transition-all cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  ⚡ Generate Massal Slip Hari Ini
-                </button>
-
-                <button
-                  onClick={() => handleOpenSlipModal()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Buat Slip Gaji Harian
-                </button>
-
-                <button
-                  onClick={() => setIsModalPrintRekapOpen(true)}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Cetak Rekap Gaji Harian
-                </button>
-              </div>
-            </div>
-
-            {/* Display formatted date label */}
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-indigo-500" />
-                <span className="font-extrabold uppercase text-indigo-700 dark:text-indigo-400">
-                  {formatHariTanggalIndo(selectedTanggal)}
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-400">
-                Sistem Gaji Dibayarkan Per Hari Kerja (Daily Wage System)
-              </div>
-            </div>
-          </div>
-
-          {/* Attendance Synchronization Status Banner in Slip Tab */}
-          {rekapAbsensi && (
-            <div className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs ${
-              rekapAbsensi.totalTidakMasuk > 0
-                ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-950 dark:text-amber-200'
-                : 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-950 dark:text-emerald-200'
-            }`}>
-              <div className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  rekapAbsensi.totalTidakMasuk > 0 ? 'bg-amber-200/70 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200' : 'bg-emerald-200/70 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-                }`}>
-                  <UserCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="font-bold flex items-center gap-2">
-                    <span>Sinkronisasi Rekap Absensi Tanggal: {formatHariTanggalIndo(selectedTanggal)}</span>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      rekapAbsensi.statusRekap === 'Selesai'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-amber-500 text-white'
-                    }`}>
-                      {rekapAbsensi.statusRekap === 'Selesai' ? '✓ Telah Disinkronkan Otomatis' : 'Draf Rekap'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] opacity-80 mt-0.5">
-                    <strong>{rekapAbsensi.totalMasuk} Petugas Masuk Kerja</strong> diterbitkan slip •{' '}
-                    <strong className="text-rose-600 dark:text-rose-400 font-extrabold">{rekapAbsensi.totalTidakMasuk} Petugas Tidak Masuk</strong> otomatis difilter keluar dari slip gaji.
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => handleTabSwitch('absensi')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-50 transition-all text-xs shrink-0 shadow-xs cursor-pointer"
-              >
-                <ClipboardList className="w-3.5 h-3.5 text-indigo-600" />
-                Buka & Sesuaikan Rekap Absensi
-              </button>
-            </div>
-          )}
-
-          {/* Daily KPI Summary Cards for Selected Date */}
+          {/* KPI Summary Cards Riwayat Absensi */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-                <Banknote className="w-6 h-6" />
+                <Calendar className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Gaji Hari Ini</p>
-                <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                  {formatRupiah(dailySummary.totalGajiDibayarkan)}
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Hari Tercatat</p>
+                <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                  {riwayatStats.totalHari} <span className="text-xs font-normal text-slate-400">Hari</span>
                 </h3>
                 <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium mt-0.5">
-                  {dailySummary.totalPetugasHadir} Petugas Terdata
+                  Tersimpan dari Rekap Absensi
                 </p>
               </div>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="w-6 h-6" />
+                <UserCheck className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Sudah Lunas Dibayar</p>
-                <h3 className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
-                  {formatRupiah(dailySummary.totalGajiLunas)}
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Rata-rata Hadir / Hari</p>
+                <h3 className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {riwayatStats.rataHadir} <span className="text-xs font-normal text-slate-400">Relawan</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {dailySummary.totalLunas} Slip Lunas
-                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Masuk perhitungan gaji harian</p>
               </div>
             </div>
 
@@ -2478,249 +2353,225 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 <Clock className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Belum Lunas / Tertunda</p>
-                <h3 className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">
-                  {formatRupiah(dailySummary.totalGajiBelumLunas)}
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Akumulasi Izin &amp; Sakit</p>
+                <h3 className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                  {riwayatStats.totalIzin + riwayatStats.totalSakit}{' '}
+                  <span className="text-xs font-normal text-slate-400">Kali</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {dailySummary.totalBelumLunas} Slip Pending
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  {riwayatStats.totalIzin} Izin • {riwayatStats.totalSakit} Sakit
                 </p>
               </div>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-950/60 flex items-center justify-center text-purple-600 dark:text-purple-400">
-                <DollarSign className="w-6 h-6" />
+              <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/60 flex items-center justify-center text-rose-600 dark:text-rose-400">
+                <UserX className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Rata-rata Gaji Bersih</p>
-                <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                  {formatRupiah(dailySummary.rataRataGajiHarian)}
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Akumulasi Alpha</p>
+                <h3 className="text-2xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                  {riwayatStats.totalAlpha} <span className="text-xs font-normal text-slate-400">Kali</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">per petugas / hari</p>
+                <p className="text-xs text-slate-500 mt-0.5">Tanpa keterangan</p>
               </div>
             </div>
           </div>
 
-          {/* Table Container Slip Gaji Harian */}
+          {/* Table Container Riwayat Absensi */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-            {/* Filter Row */}
+            {/* Header & Filter Toolbar */}
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <History className="w-5 h-5 text-indigo-600" />
+                  Riwayat Absensi Harian SPPG
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Ringkasan hasil simpan Rekap Absensi Harian (1 baris per tanggal). Edit untuk menambah karyawan yang belum terdata absen.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTabSwitch('absensi')}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Input / Edit Rekap Absensi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fetchRiwayatAbsensi()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Muat Ulang
+                </button>
+              </div>
+            </div>
+
             <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-3">
               <div className="relative flex-1 w-full">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Cari no slip, nama petugas, nomor, atau jabatan..."
-                  value={searchSlip}
-                  onChange={e => setSearchSlip(e.target.value)}
+                  placeholder="Cari tanggal atau nama hari (mis. Senin, 2026-11)..."
+                  value={searchRiwayat}
+                  onChange={e => setSearchRiwayat(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <div className="flex items-center gap-2 w-full md:w-auto">
                 <select
-                  value={filterSlipJabatan}
-                  onChange={e => setFilterSlipJabatan(e.target.value)}
+                  value={filterRiwayatBulan}
+                  onChange={e => setFilterRiwayatBulan(e.target.value)}
                   className="text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-700 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                 >
-                  <option value="Semua">Semua Jenis Jabatan (Master Divisi)</option>
-                  {availableSlipJabatanFilterList.map(j => {
-                    const matchedOpt = masterDivisiOptions.find(
-                      opt => opt.jabatan.toLowerCase() === j.toLowerCase()
-                    );
-                    return (
-                      <option key={j} value={j}>
-                        {matchedOpt?.kodeDivisi ? `${matchedOpt.kodeDivisi} — ${j}` : j}
-                      </option>
-                    );
-                  })}
+                  <option value="Semua">Semua Bulan</option>
+                  {availableRiwayatMonths.map(m => (
+                    <option key={m} value={m}>
+                      Bulan {m}
+                    </option>
+                  ))}
                 </select>
-
-                <select
-                  value={filterStatusBayar}
-                  onChange={e => setFilterStatusBayar(e.target.value)}
-                  className="text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-700 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="Semua">Semua Status Bayar</option>
-                  <option value="Lunas">Lunas</option>
-                  <option value="Belum Dibayar">Belum Dibayar</option>
-                  <option value="Tertunda">Tertunda</option>
-                </select>
-
-                <button
-                  onClick={() => fetchData()}
-                  className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  title="Refresh Data"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
               </div>
             </div>
 
-            {/* Table */}
+            {/* Table 1 Baris Per Hari */}
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-100/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-3.5 px-4 text-center w-12">No</th>
-                    <th className="py-3.5 px-4">No Slip Gaji</th>
-                    <th className="py-3.5 px-4">Petugas</th>
-                    <th className="py-3.5 px-4">Jenis Jabatan & Divisi</th>
-                    <th className="py-3.5 px-4 text-right">Tarif Harian</th>
-                    <th className="py-3.5 px-4 text-right font-extrabold text-indigo-700 dark:text-indigo-400">Total Diterima</th>
-                    <th className="py-3.5 px-4 text-center">Metode</th>
-                    <th className="py-3.5 px-4 text-center">Status</th>
-                    <th className="py-3.5 px-4 text-center w-36">Aksi</th>
+                    <th className="py-3.5 px-4 text-center w-14">No</th>
+                    <th className="py-3.5 px-4">Tanggal Rekap Absensi</th>
+                    <th className="py-3.5 px-4 text-center">Jumlah Relawan Hadir</th>
+                    <th className="py-3.5 px-4 text-center">Izin</th>
+                    <th className="py-3.5 px-4 text-center">Sakit</th>
+                    <th className="py-3.5 px-4 text-center">Alpha</th>
+                    <th className="py-3.5 px-4 text-center w-44">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
                   {loading ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
                         <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
-                        Memuat data slip gaji...
+                        Memuat riwayat absensi harian...
                       </td>
                     </tr>
-                  ) : dailySlips.length === 0 ? (
+                  ) : filteredRiwayatList.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
-                        <Receipt className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                        Belum ada slip gaji harian untuk tanggal {formatHariTanggalIndo(selectedTanggal)}.
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                        <History className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                        Belum ada data riwayat absensi tersimpan. Silakan simpan absensi pada menu Rekap Absensi Harian.
                         <div className="mt-3">
                           <button
-                            onClick={handleBatchGenerate}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700"
+                            type="button"
+                            onClick={() => handleTabSwitch('absensi')}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700 cursor-pointer"
                           >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            Generate Otomatis Sekarang
+                            <UserCheck className="w-3.5 h-3.5" />
+                            Buka Rekap Absensi Harian
                           </button>
                         </div>
                       </td>
                     </tr>
                   ) : (
-                    dailySlips.map((slip, idx) => (
-                      <tr
-                        key={slip.id}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
-                      >
-                        <td className="py-3 px-4 text-center text-slate-400 font-mono">
-                          {idx + 1}
-                        </td>
+                    filteredRiwayatList.map((row, idx) => {
+                      const jumlahHadir =
+                        row.totalMasuk ?? (row.totalHadir || 0) + (row.totalSetengahHari || 0);
+                      return (
+                        <tr
+                          key={row.id || row.tanggal}
+                          className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
+                        >
+                          <td className="py-3.5 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
+                            {idx + 1}
+                          </td>
 
-                        {/* No Slip */}
-                        <td className="py-3 px-4 font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {slip.nomorSlip}
-                        </td>
-
-                        {/* Petugas */}
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 dark:text-white">
-                            <span className="inline-block w-6 text-indigo-600 font-extrabold mr-1">
-                              #{slip.nomorPetugas}
-                            </span>
-                            {slip.namaPetugas}
-                          </div>
-                          <div className="text-[11px] text-slate-400 line-clamp-1">
-                            {slip.alamat}
-                          </div>
-                        </td>
-
-                        {/* Jabatan */}
-                        <td className="py-3 px-4">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
-                            {slip.jabatan}
-                          </span>
-                          {(slip.kodeDivisi || (slip.divisi && slip.divisi !== slip.jabatan)) && (
-                            <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold mt-0.5">
-                              {slip.kodeDivisi ? `[${slip.kodeDivisi}] ` : ''}
-                              {slip.divisi && slip.divisi !== slip.jabatan ? slip.divisi : ''}
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-slate-900 dark:text-white text-sm">
+                              {formatHariTanggalIndo(row.tanggal)}
                             </div>
-                          )}
-                        </td>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                                {row.tanggal}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                                Tersinkron ke Gaji &amp; Akuntan
+                              </span>
+                            </div>
+                          </td>
 
-                        {/* Tarif Harian */}
-                        <td className="py-3 px-4 text-right font-medium text-slate-700 dark:text-slate-300">
-                          {formatRupiah(slip.gajiPokokHarian)}
-                          <div className="text-[10px] text-slate-400">{slip.kehadiranHari} hari kerja</div>
-                        </td>
-
-                        {/* Total Diterima */}
-                        <td className="py-3 px-4 text-right font-extrabold text-indigo-600 dark:text-indigo-400 text-sm">
-                          {formatRupiah(slip.totalGajiBersih)}
-                        </td>
-
-                        {/* Metode Bayar */}
-                        <td className="py-3 px-4 text-center">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                            {slip.metodePembayaran === 'Tunai' ? (
-                              <Banknote className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <CreditCard className="w-3.5 h-3.5 text-blue-600" />
+                          <td className="py-3.5 px-4 text-center">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold tabular-nums bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                              <UserCheck className="w-3.5 h-3.5" />
+                              {jumlahHadir} Relawan
+                            </span>
+                            {(row.totalSetengahHari || 0) > 0 && (
+                              <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5 tabular-nums">
+                                ({row.totalHadir} Penuh • {row.totalSetengahHari} 1/2 Hari)
+                              </div>
                             )}
-                            {slip.metodePembayaran}
-                          </span>
-                        </td>
+                          </td>
 
-                        {/* Status Bayar */}
-                        <td className="py-3 px-4 text-center">
-                          <button
-                            onClick={() => handleTogglePaymentStatus(slip)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-all ${
-                              slip.statusPembayaran === 'Lunas'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
-                            }`}
-                            title="Klik untuk ubah status Lunas / Belum"
-                          >
-                            {slip.statusPembayaran === 'Lunas' ? (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            ) : (
-                              <Clock className="w-3 h-3 text-amber-600" />
-                            )}
-                            {slip.statusPembayaran}
-                          </button>
-                        </td>
+                          <td className="py-3.5 px-4 text-center">
+                            <span className="inline-flex items-center justify-center min-w-[2.25rem] px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800">
+                              {row.totalIzin || 0}
+                            </span>
+                          </td>
 
-                        {/* Aksi */}
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-1">
-                            <button
-                              onClick={() => handlePrintSlip(slip)}
-                              className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
-                              title="Cetak Voucher Slip Gaji"
-                            >
-                              <Printer className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleOpenSlipModal(slip)}
-                              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                              title="Edit Slip Gaji"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteSlip(slip)}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-                              title="Hapus Slip Gaji"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                          <td className="py-3.5 px-4 text-center">
+                            <span className="inline-flex items-center justify-center min-w-[2.25rem] px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800">
+                              {row.totalSakit || 0}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-center">
+                            <span className="inline-flex items-center justify-center min-w-[2.25rem] px-2.5 py-1 rounded-lg text-xs font-extrabold tabular-nums bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
+                              {row.totalAlpha || 0}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-center">
+                            <div className="flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleEditRiwayatAbsensi(row)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold text-xs transition-colors cursor-pointer"
+                                title="Edit rekap absensi atau tambah karyawan pada tanggal ini"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRiwayatAbsensi(row)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:hover:bg-rose-900/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-xs transition-colors cursor-pointer"
+                                title="Hapus riwayat absensi tanggal ini"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Hapus
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
 
-            {/* Table Footer */}
             <div className="p-4 bg-slate-50 dark:bg-slate-800/30 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-              <div>
-                Total Slip Gaji Hari Ini: <span className="font-bold text-slate-800 dark:text-slate-200">{dailySlips.length} slip</span> | Total Pengeluaran: <span className="font-extrabold text-indigo-600 dark:text-indigo-400">{formatRupiah(dailySummary.totalGajiDibayarkan)}</span>
+              <div className="tabular-nums">
+                Menampilkan <span className="font-bold text-slate-800 dark:text-slate-200">{filteredRiwayatList.length}</span> hari riwayat absensi
               </div>
               <div className="text-[11px] text-slate-400">
-                Pencatatan Gaji Harian Terverifikasi Bendahara SPPG
+                Terhubung otomatis dengan Gaji Harian &amp; Rincian Gaji di Menu Akuntan
               </div>
             </div>
           </div>
@@ -3043,605 +2894,498 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       )}
 
       {/* ========================================================= */}
-      {/* MODAL 2: BUAT / EDIT SLIP GAJI HARIAN */}
+      {/* MODAL 2: EDIT / TAMBAH KARYAWAN KE REKAP ABSENSI HARIAN   */}
       {/* ========================================================= */}
-      {isModalSlipOpen && editingSlip && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-6">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
+      {isModalAddAbsensiPetugasOpen && rekapAbsensi && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-bold">
-                  <Receipt className="w-5 h-5" />
+                <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold">
+                  <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                    {editingSlip.id ? 'Edit Slip Gaji Harian' : 'Buat Slip Gaji Harian Baru'}
+                    Edit / Tambah Karyawan ke Absensi ({rekapAbsensi.tanggal})
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Sistem pembayaran gaji per hari (Daily Wage Voucher)
+                    Tambahkan karyawan yang belum terdata absen agar otomatis memperbarui Gaji Harian &amp; Akuntan.
                   </p>
                 </div>
               </div>
               <button
-                onClick={() => setIsModalSlipOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                type="button"
+                onClick={() => setIsModalAddAbsensiPetugasOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSlip} className="p-5 space-y-4">
-              {/* Petugas & Tanggal */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Pilih Petugas *
-                  </label>
+            {/* Mode Switcher */}
+            <div className="px-5 pt-4 flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAddAbsensiMode('existing')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  addAbsensiMode === 'existing'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Pilih dari Daftar Petugas ({missingPetugasForAbsensi.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddAbsensiMode('manual')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  addAbsensiMode === 'manual'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Tambah Karyawan Baru / Manual
+              </button>
+            </div>
+
+            {addAbsensiMode === 'existing' ? (
+              <div className="p-5 flex flex-col flex-1 min-h-0 space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Cari nama, nomor, atau jabatan..."
+                      value={addAbsensiSearch}
+                      onChange={e => setAddAbsensiSearch(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
+                  </div>
                   <select
-                    required
-                    value={editingSlip.petugasId || ''}
-                    onChange={e => handleSlipPetugasChange(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
+                    value={addAbsensiDefaultStatus}
+                    onChange={e => setAddAbsensiDefaultStatus(e.target.value as StatusAbsensi)}
+                    className="px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
                   >
-                    <option value="">-- Pilih Petugas --</option>
-                    {syncedPetugasList.map(p => (
-                      <option key={p.id} value={p.id}>
-                        #{p.nomor} - {p.nama} ({p.jabatan})
-                      </option>
-                    ))}
+                    <option value="Hadir">Status: Hadir (1 Hari)</option>
+                    <option value="Setengah Hari">Status: 1/2 Hari</option>
+                    <option value="Izin">Status: Izin</option>
+                    <option value="Sakit">Status: Sakit</option>
+                    <option value="Alpha">Status: Alpha</option>
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Jenis Jabatan (Sesuai Master Divisi) *
-                  </label>
-                  <select
-                    value={editingSlip.jabatan || ''}
-                    onChange={e => {
-                      const val = e.target.value;
-                      const resolved = resolveJabatanAndDivisiFromMaster({
-                        rawJabatan: val,
-                        divisiList: masterDivisiList,
-                        jabatanList: masterJabatanList
-                      });
-                      setEditingSlip({
-                        ...editingSlip,
-                        jabatan: resolved.jabatan,
-                        divisi: resolved.divisi,
-                        kodeDivisi: resolved.kodeDivisi,
-                        catatanTugas: `Operasional harian SPPG divisi ${resolved.divisi || resolved.jabatan}`
-                      });
-                    }}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
-                  >
-                    {availableJabatanList.map(j => {
-                      const matchedOpt = masterDivisiOptions.find(
-                        opt => opt.jabatan.toLowerCase() === j.toLowerCase()
-                      );
+                <div className="flex-1 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+                  {missingPetugasForAbsensi.length === 0 ? (
+                    <div className="py-10 px-4 text-center text-xs text-slate-500 space-y-2">
+                      <p>Semua karyawan di Master Daftar Petugas sudah tercantum pada absensi tanggal ini.</p>
+                      <button
+                        type="button"
+                        onClick={() => setAddAbsensiMode('manual')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        Input Karyawan Baru / Manual
+                      </button>
+                    </div>
+                  ) : (
+                    missingPetugasForAbsensi.map(p => {
+                      const checked = selectedMissingPetugasIds.includes(p.id);
                       return (
-                        <option key={j} value={j}>
-                          {matchedOpt?.kodeDivisi ? `[${matchedOpt.kodeDivisi}] ${j}` : j}
-                        </option>
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 gap-3"
+                        >
+                          <label className="flex items-center gap-3 flex-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={e => {
+                                if (e.target.checked) {
+                                  setSelectedMissingPetugasIds(prev => [...prev, p.id]);
+                                } else {
+                                  setSelectedMissingPetugasIds(prev => prev.filter(id => id !== p.id));
+                                }
+                              }}
+                              className="w-4 h-4 rounded text-indigo-600"
+                            />
+                            <div>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                #{p.nomor} {p.nama}{' '}
+                                <span className="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                  {p.status}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 tabular-nums">
+                                {p.jabatan} • {formatRupiah(p.besaranGaji)}/hari
+                              </div>
+                            </div>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleAddSelectedPetugasToAbsensi([p])}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                          >
+                            + Tambahkan
+                          </button>
+                        </div>
                       );
-                    })}
-                    {editingSlip.jabatan &&
-                      !availableJabatanList.some(
-                        j => j.toLowerCase() === String(editingSlip.jabatan).toLowerCase()
-                      ) && (
-                        <option value={editingSlip.jabatan}>{editingSlip.jabatan}</option>
-                      )}
-                  </select>
-                </div>
-              </div>
-
-              {/* Tanggal */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Tanggal Kerja & Penggajian *
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={editingSlip.tanggal || selectedTanggal}
-                  onChange={e => {
-                    const t = e.target.value;
-                    handleRecalculateSlipAmounts({
-                      tanggal: t,
-                      hariTanggalFormatted: formatHariTanggalIndo(t)
-                    });
-                  }}
-                  className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              {/* Info Card Petugas Terpilih */}
-              {editingSlip.namaPetugas && (
-                <div className="p-3 bg-indigo-50/60 dark:bg-indigo-950/40 rounded-xl border border-indigo-100 dark:border-indigo-900/60 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="font-bold text-indigo-900 dark:text-indigo-200">
-                      #{editingSlip.nomorPetugas} {editingSlip.namaPetugas}
-                    </span>
-                    <span className="text-slate-500 mx-2">|</span>
-                    <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                      {editingSlip.jabatan}
-                      {editingSlip.kodeDivisi ? ` (${editingSlip.kodeDivisi})` : ''}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[11px] text-slate-400">Tarif Master: </span>
-                    <span className="font-extrabold text-indigo-700 dark:text-indigo-300">
-                      {formatRupiah(editingSlip.tarifGajiPerHari || 0)}/hari
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Rincian Komponen Gaji Harian */}
-              <div className="bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-                  Rincian Komponen Upah Harian
+                    })
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Kehadiran Hari */}
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Kehadiran (Hari)
-                    </label>
-                    <select
-                      value={editingSlip.kehadiranHari !== undefined ? editingSlip.kehadiranHari : 1}
-                      onChange={e => handleRecalculateSlipAmounts({ kehadiranHari: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                <div className="pt-2 flex items-center justify-between gap-2 shrink-0">
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    Terpilih: <strong>{selectedMissingPetugasIds.length}</strong> karyawan
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsModalAddAbsensiPetugasOpen(false)}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      <option value={1}>1 Hari Penuh (100%)</option>
-                      <option value={0.5}>0.5 Hari (Setengah Hari)</option>
-                    </select>
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedMissingPetugasIds.length === 0}
+                      onClick={() =>
+                        handleAddSelectedPetugasToAbsensi(
+                          missingPetugasForAbsensi.filter(p => selectedMissingPetugasIds.includes(p.id))
+                        )
+                      }
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      Tambahkan Terpilih ({selectedMissingPetugasIds.length})
+                    </button>
                   </div>
-
-                  {/* Tarif Pokok Harian */}
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveManualPetugasToAbsensi} className="p-5 space-y-4 overflow-y-auto flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Tarif Pokok (Rp/Hari)
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nama Karyawan *
                     </label>
                     <input
-                      type="number"
-                      step={1000}
-                      value={editingSlip.tarifGajiPerHari || 0}
-                      onChange={e => handleRecalculateSlipAmounts({ tarifGajiPerHari: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      type="text"
+                      required
+                      placeholder="Masukkan nama lengkap karyawan..."
+                      value={manualAbsensiForm.nama}
+                      onChange={e => setManualAbsensiForm({ ...manualAbsensiForm, nama: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
                     />
                   </div>
 
-                  {/* Subtotal Gaji Pokok */}
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Subtotal Pokok Harian
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Jabatan / Divisi *
                     </label>
-                    <div className="px-2.5 py-1.5 text-xs font-extrabold bg-slate-100 dark:bg-slate-800 rounded-lg text-slate-800 dark:text-slate-200">
-                      {formatRupiah(editingSlip.gajiPokokHarian || 0)}
-                    </div>
+                    <select
+                      value={manualAbsensiForm.jabatan}
+                      onChange={e => {
+                        const jab = e.target.value;
+                        const sched = getDefaultJamKerjaByJabatan(jab, manualAbsensiForm.statusAbsensi);
+                        setManualAbsensiForm({
+                          ...manualAbsensiForm,
+                          jabatan: jab,
+                          jamMasuk: sched.jamMasuk,
+                          jamKeluar: sched.jamKeluar
+                        });
+                      }}
+                      className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    >
+                      {availableJabatanList.map(j => (
+                        <option key={j} value={j}>{j}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
-              </div>
 
-              {/* Total Bersih Display & Terbilang */}
-              <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800">
-                <div className="flex items-center justify-between">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
-                      TOTAL GAJI BERSIH DITERIMA HARI INI
-                    </p>
-                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 italic mt-0.5">
-                      Terbilang: "{editingSlip.terbilang || angkaKeTerbilangIndo(editingSlip.totalGajiBersih || 0)}"
-                    </p>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Besaran Gaji Harian (Rp) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={5000}
+                      required
+                      value={manualAbsensiForm.besaranGaji}
+                      onChange={e =>
+                        setManualAbsensiForm({
+                          ...manualAbsensiForm,
+                          besaranGaji: Number(e.target.value) || 0
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs font-bold tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
                   </div>
-                  <div className="text-right">
-                    <span className="text-2xl font-black text-emerald-700 dark:text-emerald-300">
-                      {formatRupiah(editingSlip.totalGajiBersih || 0)}
-                    </span>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Status Kehadiran *
+                    </label>
+                    <select
+                      value={manualAbsensiForm.statusAbsensi}
+                      onChange={e => {
+                        const st = e.target.value as StatusAbsensi;
+                        const sched = getDefaultJamKerjaByJabatan(manualAbsensiForm.jabatan, st);
+                        setManualAbsensiForm({
+                          ...manualAbsensiForm,
+                          statusAbsensi: st,
+                          jamMasuk: sched.jamMasuk,
+                          jamKeluar: sched.jamKeluar
+                        });
+                      }}
+                      className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    >
+                      <option value="Hadir">Hadir (1 Hari Penuh)</option>
+                      <option value="Setengah Hari">Setengah Hari (0.5 Hari)</option>
+                      <option value="Izin">Izin</option>
+                      <option value="Sakit">Sakit</option>
+                      <option value="Alpha">Alpha</option>
+                    </select>
                   </div>
                 </div>
-              </div>
 
-              {/* Metode Pembayaran & Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Metode Pembayaran *
-                  </label>
-                  <select
-                    value={editingSlip.metodePembayaran || 'Tunai'}
-                    onChange={e => setEditingSlip({ ...editingSlip, metodePembayaran: e.target.value as any })}
-                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
-                  >
-                    <option value="Tunai">Tunai (Cash)</option>
-                    <option value="Transfer Bank">Transfer Bank</option>
-                    <option value="QRIS/E-Wallet">QRIS / E-Wallet</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Jam Masuk
+                    </label>
+                    <input
+                      type="text"
+                      value={manualAbsensiForm.jamMasuk}
+                      onChange={e => setManualAbsensiForm({ ...manualAbsensiForm, jamMasuk: e.target.value })}
+                      className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Jam Keluar
+                    </label>
+                    <input
+                      type="text"
+                      value={manualAbsensiForm.jamKeluar}
+                      onChange={e => setManualAbsensiForm({ ...manualAbsensiForm, jamKeluar: e.target.value })}
+                      className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Keterangan
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Opsional..."
+                      value={manualAbsensiForm.keterangan}
+                      onChange={e => setManualAbsensiForm({ ...manualAbsensiForm, keterangan: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Status Pembayaran *
-                  </label>
-                  <select
-                    value={editingSlip.statusPembayaran || 'Lunas'}
-                    onChange={e => setEditingSlip({ ...editingSlip, statusPembayaran: e.target.value as any })}
-                    className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
-                  >
-                    <option value="Lunas">Lunas (Sudah Dibayarkan)</option>
-                    <option value="Belum Dibayar">Belum Dibayar</option>
-                    <option value="Tertunda">Tertunda</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Catatan Tugas */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Catatan Penugasan Hari Ini
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualAbsensiForm.simpanKeMaster}
+                    onChange={e => setManualAbsensiForm({ ...manualAbsensiForm, simpanKeMaster: e.target.checked })}
+                    className="w-4 h-4 rounded text-emerald-600"
+                  />
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    Sekaligus simpan karyawan ini ke Master Daftar Petugas
+                  </span>
                 </label>
-                <input
-                  type="text"
-                  placeholder="Contoh: Masak menu katsu & pemorsian 2800 ompreng"
-                  value={editingSlip.catatanTugas || ''}
-                  onChange={e => setEditingSlip({ ...editingSlip, catatanTugas: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
-                />
-              </div>
 
-              {/* Tanda Tangan */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Nama Penerima (Petugas)
-                  </label>
-                  <input
-                    type="text"
-                    value={editingSlip.namaPenerima || ''}
-                    onChange={e => setEditingSlip({ ...editingSlip, namaPenerima: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Bendahara / Pembayar SPPG
-                  </label>
-                  <input
-                    type="text"
-                    value={editingSlip.namaBendahara || masterBendaharaName}
-                    onChange={e => setEditingSlip({ ...editingSlip, namaBendahara: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Modal Buttons */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                {editingSlip.id ? (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => handleDeleteSlip(editingSlip as SlipGajiHarian)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center gap-1.5 transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Hapus Slip</span>
-                  </button>
-                ) : <div />}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalSlipOpen(false)}
+                    onClick={() => setIsModalAddAbsensiPetugasOpen(false)}
                     className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 flex items-center gap-1.5 cursor-pointer"
+                    disabled={isAddingManualToAbsensi}
+                    className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <Save className="w-4 h-4" />
-                    Simpan Slip Gaji
+                    {isAddingManualToAbsensi ? 'Menambahkan...' : 'Tambahkan ke Absensi'}
                   </button>
                 </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL 3: EDIT DETAIL BARIS KARYAWAN DI REKAP ABSENSI      */}
+      {/* ========================================================= */}
+      {editingAbsensiRow && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold">
+                  <Edit2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                    Edit Data Absensi Karyawan
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Ubah tarif gaji harian, jabatan, status kehadiran, atau keterangan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAbsensiRow(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditAbsensiRow} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nama Karyawan *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingAbsensiRow.namaPetugas}
+                  onChange={e => setEditingAbsensiRow({ ...editingAbsensiRow, namaPetugas: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Jabatan / Divisi
+                  </label>
+                  <select
+                    value={editingAbsensiRow.jabatan}
+                    onChange={e => setEditingAbsensiRow({ ...editingAbsensiRow, jabatan: e.target.value })}
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  >
+                    {availableJabatanList.map(j => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                    {editingAbsensiRow.jabatan &&
+                      !availableJabatanList.some(
+                        j => j.toLowerCase() === editingAbsensiRow.jabatan.toLowerCase()
+                      ) && <option value={editingAbsensiRow.jabatan}>{editingAbsensiRow.jabatan}</option>}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Besaran Gaji Harian (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={5000}
+                    value={editingAbsensiRow.besaranGaji}
+                    onChange={e =>
+                      setEditingAbsensiRow({
+                        ...editingAbsensiRow,
+                        besaranGaji: Number(e.target.value) || 0
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-bold tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Status Kehadiran
+                  </label>
+                  <select
+                    value={editingAbsensiRow.statusAbsensi}
+                    onChange={e => {
+                      const st = e.target.value as StatusAbsensi;
+                      const sched = getDefaultJamKerjaByJabatan(editingAbsensiRow.jabatan, st);
+                      setEditingAbsensiRow({
+                        ...editingAbsensiRow,
+                        statusAbsensi: st,
+                        jamMasuk: sched.jamMasuk,
+                        jamKeluar: sched.jamKeluar
+                      });
+                    }}
+                    className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  >
+                    <option value="Hadir">Hadir</option>
+                    <option value="Setengah Hari">Setengah Hari</option>
+                    <option value="Izin">Izin</option>
+                    <option value="Sakit">Sakit</option>
+                    <option value="Alpha">Alpha</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Jam Masuk
+                  </label>
+                  <input
+                    type="text"
+                    value={editingAbsensiRow.jamMasuk}
+                    onChange={e => setEditingAbsensiRow({ ...editingAbsensiRow, jamMasuk: e.target.value })}
+                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Jam Keluar
+                  </label>
+                  <input
+                    type="text"
+                    value={editingAbsensiRow.jamKeluar}
+                    onChange={e => setEditingAbsensiRow({ ...editingAbsensiRow, jamKeluar: e.target.value })}
+                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Keterangan
+                </label>
+                <input
+                  type="text"
+                  value={editingAbsensiRow.keterangan || ''}
+                  onChange={e => setEditingAbsensiRow({ ...editingAbsensiRow, keterangan: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAbsensiRow(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  Terapkan Perubahan
+                </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* MODAL 3: CETAK SLIP GAJI HARIAN RESMI (VOUCHER PRINT PREVIEW) */}
-      {/* ========================================================= */}
-      {isModalPrintSlipOpen && selectedPrintSlip && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200">
-            {/* Action Bar (Not printed) */}
-            <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
-              <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
-                <Printer className="w-4 h-4 text-indigo-600" />
-                Pratinjau Voucher Slip Gaji Harian
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Cetak Dokumen
-                </button>
-                <button
-                  onClick={() => setIsModalPrintSlipOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Print Document Area */}
-            <div className="p-8 space-y-6 font-sans">
-              {/* Kop Surat Resmi */}
-              <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-                <div className="text-[11px] font-black tracking-widest uppercase text-slate-600">
-                  BADAN GIZI NASIONAL (BGN) REPUBLIK INDONESIA
-                </div>
-                <div className="text-base font-black tracking-tight uppercase text-slate-950">
-                  SATUAN PELAYANAN PANGAN GIZI (SPPG) KREJENGAN TEMENGGUNGAN
-                </div>
-                <div className="text-[10px] text-slate-600">
-                  Kecamatan Krejengan, Kabupaten Probolinggo, Jawa Timur • Layanan Makan Bergizi Gratis (MBG)
-                </div>
-              </div>
-
-              {/* Title & Slip Number */}
-              <div className="text-center">
-                <h2 className="text-base font-black uppercase tracking-wider text-slate-900 underline underline-offset-4">
-                  SLIP GAJI HARIAN PETUGAS
-                </h2>
-                <div className="flex items-center justify-center gap-4 text-xs font-mono mt-1 text-slate-600">
-                  <span>No: <strong>{selectedPrintSlip.nomorSlip}</strong></span>
-                  <span>•</span>
-                  <span>Tanggal Kerja: <strong>{formatHariTanggalIndo(selectedPrintSlip.tanggal)}</strong></span>
-                </div>
-              </div>
-
-              {/* Identitas Petugas */}
-              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span className="text-slate-500">Nomer Petugas:</span>
-                  <div className="font-bold text-slate-900 font-mono">#{selectedPrintSlip.nomorPetugas}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Nama Petugas:</span>
-                  <div className="font-bold text-slate-900">{selectedPrintSlip.namaPetugas}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Jenis Jabatan / Divisi:</span>
-                  <div className="font-semibold text-slate-900">{selectedPrintSlip.jabatan}</div>
-                  {(selectedPrintSlip.kodeDivisi || selectedPrintSlip.divisi) && (
-                    <div className="text-[10px] text-slate-500">
-                      {selectedPrintSlip.kodeDivisi ? `[${selectedPrintSlip.kodeDivisi}] ` : ''}
-                      {selectedPrintSlip.divisi || ''}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <span className="text-slate-500">Alamat:</span>
-                  <div className="text-slate-700 text-[11px]">{selectedPrintSlip.alamat || '-'}</div>
-                </div>
-              </div>
-
-              {/* Tabel Rincian Upah Harian */}
-              <div>
-                <table className="w-full text-xs border border-slate-200">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                      <th className="py-2 px-3 text-left">Komponen Upah Harian</th>
-                      <th className="py-2 px-3 text-center w-28">Keterangan</th>
-                      <th className="py-2 px-3 text-right w-36">Jumlah (Rp)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    <tr>
-                      <td className="py-2 px-3 font-medium">Gaji Pokok Harian</td>
-                      <td className="py-2 px-3 text-center text-slate-500">{selectedPrintSlip.kehadiranHari} hari kerja</td>
-                      <td className="py-2 px-3 text-right font-semibold">{formatRupiah(selectedPrintSlip.gajiPokokHarian)}</td>
-                    </tr>
-                    {(selectedPrintSlip.uangMakanHarian || 0) > 0 && (
-                      <tr>
-                        <td className="py-2 px-3">Uang Makan Harian</td>
-                        <td className="py-2 px-3 text-center text-slate-500">Operasional dapur</td>
-                        <td className="py-2 px-3 text-right font-semibold">{formatRupiah(selectedPrintSlip.uangMakanHarian)}</td>
-                      </tr>
-                    )}
-                    {(selectedPrintSlip.uangTransportHarian || 0) > 0 && (
-                      <tr>
-                        <td className="py-2 px-3">Uang Transport Harian</td>
-                        <td className="py-2 px-3 text-center text-slate-500">Mobilitas tugas</td>
-                        <td className="py-2 px-3 text-right font-semibold">{formatRupiah(selectedPrintSlip.uangTransportHarian)}</td>
-                      </tr>
-                    )}
-                    {(selectedPrintSlip.uangLemburHarian || 0) > 0 && (
-                      <tr>
-                        <td className="py-2 px-3">Uang Lembur Harian</td>
-                        <td className="py-2 px-3 text-center text-slate-500">Persiapan subuh / shift</td>
-                        <td className="py-2 px-3 text-right font-semibold">{formatRupiah(selectedPrintSlip.uangLemburHarian)}</td>
-                      </tr>
-                    )}
-                    {(selectedPrintSlip.bonusHarian || 0) > 0 && (
-                      <tr>
-                        <td className="py-2 px-3">Bonus / Insentif Harian</td>
-                        <td className="py-2 px-3 text-center text-slate-500">Target porsi tercapai</td>
-                        <td className="py-2 px-3 text-right font-semibold">{formatRupiah(selectedPrintSlip.bonusHarian)}</td>
-                      </tr>
-                    )}
-                    <tr className="bg-emerald-50 border-t-2 border-emerald-600 font-black text-sm text-emerald-900">
-                      <td colSpan={2} className="py-3 px-3 uppercase tracking-wider">
-                        TOTAL DITERIMA (TAKE HOME PAY)
-                      </td>
-                      <td className="py-3 px-3 text-right text-emerald-800">
-                        {formatRupiah(selectedPrintSlip.totalGajiBersih)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Terbilang */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-                <span className="font-bold text-slate-600">Terbilang: </span>
-                <span className="italic font-bold text-slate-900">
-                  {selectedPrintSlip.terbilang || angkaKeTerbilangIndo(selectedPrintSlip.totalGajiBersih)}
-                </span>
-              </div>
-
-              {/* Metode & Catatan */}
-              <div className="text-[11px] text-slate-600 flex justify-between items-center px-1">
-                <div>Metode Pembayaran: <strong>{selectedPrintSlip.metodePembayaran}</strong></div>
-                <div>Status: <span className="font-black text-emerald-700 uppercase">{selectedPrintSlip.statusPembayaran}</span></div>
-              </div>
-
-              {/* Tanda Tangan */}
-              <div className="pt-6 grid grid-cols-2 text-center text-xs gap-8">
-                <div className="space-y-12">
-                  <p className="text-slate-600">Penerima Upah,</p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline underline-offset-2">{selectedPrintSlip.namaPenerima}</p>
-                    <p className="text-[10px] text-slate-500">Petugas SPPG</p>
-                  </div>
-                </div>
-
-                <div className="space-y-12">
-                  <p className="text-slate-600">
-                    Krejengan, {formatHariTanggalIndo(selectedPrintSlip.tanggal)}<br />
-                    Bendahara Pengeluaran SPPG,
-                  </p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline underline-offset-2">{selectedPrintSlip.namaBendahara}</p>
-                    <p className="text-[10px] text-slate-500">NIP/ID. BGN-KEU-2026</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* MODAL 4: CETAK REKAPITULASI GAJI HARIAN SELURUH PETUGAS */}
-      {/* ========================================================= */}
-      {isModalPrintRekapOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200">
-            {/* Top Toolbar */}
-            <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
-              <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
-                <Printer className="w-4 h-4 text-indigo-600" />
-                Pratinjau Lembar Rekapitulasi Gaji Harian
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Cetak Lembar Rekap
-                </button>
-                <button
-                  onClick={() => setIsModalPrintRekapOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Document Body */}
-            <div className="p-8 space-y-6">
-              {/* Header Kop */}
-              <div className="border-b-2 border-slate-900 pb-3 text-center space-y-1">
-                <div className="text-xs font-black tracking-widest uppercase text-slate-600">
-                  BADAN GIZI NASIONAL (BGN) • SATUAN PELAYANAN PANGAN GIZI (SPPG)
-                </div>
-                <div className="text-lg font-black tracking-tight uppercase text-slate-950">
-                  REKAPITULASI PEMBAYARAN UPAH HARIAN PETUGAS
-                </div>
-                <div className="text-xs text-slate-600 font-bold">
-                  HARI & TANGGAL: {formatHariTanggalIndo(selectedTanggal).toUpperCase()}
-                </div>
-              </div>
-
-              {/* Table */}
-              <table className="w-full text-xs border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
-                    <th className="py-2 px-2 text-center border-r border-slate-300 w-10">No</th>
-                    <th className="py-2 px-3 text-left border-r border-slate-300">Nama Petugas</th>
-                    <th className="py-2 px-3 text-left border-r border-slate-300">Jabatan</th>
-                    <th className="py-2 px-2 text-center border-r border-slate-300 w-16">Hari</th>
-                    <th className="py-2 px-3 text-right border-r border-slate-300">Besaran Gaji Harian</th>
-                    <th className="py-2 px-3 text-right border-r border-slate-300">Total Diterima</th>
-                    <th className="py-2 px-2 text-center border-r border-slate-300 w-20">Metode</th>
-                    <th className="py-2 px-4 text-center w-28">Tanda Tangan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {dailySlips.map((slip, i) => (
-                    <tr key={slip.id}>
-                      <td className="py-2.5 px-2 text-center border-r border-slate-200 font-bold">{i + 1}</td>
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-slate-900">{slip.namaPetugas}</td>
-                      <td className="py-2.5 px-3 border-r border-slate-200">{slip.jabatan}</td>
-                      <td className="py-2.5 px-2 text-center border-r border-slate-200">{slip.kehadiranHari}</td>
-                      <td className="py-2.5 px-3 text-right border-r border-slate-200 font-mono">{formatRupiah(slip.gajiPokokHarian)}</td>
-                      <td className="py-2.5 px-3 text-right border-r border-slate-200 font-mono font-bold text-slate-900">
-                        {formatRupiah(slip.totalGajiBersih)}
-                      </td>
-                      <td className="py-2.5 px-2 text-center border-r border-slate-200 text-[10px]">{slip.metodePembayaran}</td>
-                      <td className="py-2.5 px-4 text-center border-slate-200 text-slate-400 font-mono text-[10px]">
-                        {i + 1}. ....................
-                      </td>
-                    </tr>
-                  ))}
-                  <tr className="bg-slate-100 font-black border-t-2 border-slate-900">
-                    <td colSpan={5} className="py-2.5 px-4 text-right uppercase border-r border-slate-300">
-                      TOTAL DIBAYARKAN HARI INI:
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-emerald-800 border-r border-slate-300">
-                      {formatRupiah(dailySummary.totalGajiDibayarkan)}
-                    </td>
-                    <td colSpan={2} className="py-2.5 px-2 text-center text-[10px]">
-                      {dailySlips.length} Petugas
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-
-              {/* Signatures */}
-              <div className="pt-8 grid grid-cols-2 text-center text-xs gap-8">
-                <div className="space-y-12">
-                  <p className="text-slate-600">Mengetahui,<br />Kepala SPPG Probolinggo,</p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline">{masterKepalaSppgName}</p>
-                    <p className="text-[10px] text-slate-500">Penanggung Jawab Operasional</p>
-                  </div>
-                </div>
-
-                <div className="space-y-12">
-                  <p className="text-slate-600">
-                    Krejengan, {formatHariTanggalIndo(selectedTanggal)}<br />
-                    Pengawas Keuangan / Bendahara SPPG,
-                  </p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline">{masterBendaharaName}</p>
-                    <p className="text-[10px] text-slate-500">Pengelola Keuangan Harian</p>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       )}

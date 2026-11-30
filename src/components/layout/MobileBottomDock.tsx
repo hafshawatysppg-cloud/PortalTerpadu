@@ -124,7 +124,7 @@ const ALL_MORE_MODULES: MoreModuleItem[] = [
     path: '/petugas/daftar',
     matchPrefixes: ['/petugas', '/sdm', '/jadwal'],
     icon: UserCheck,
-    description: 'Petugas, Absensi & Slip Gaji Harian',
+    description: 'Petugas, Absensi & Riwayat Absensi',
   },
   {
     label: 'Tugas Divisi',
