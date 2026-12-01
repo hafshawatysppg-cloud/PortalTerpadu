@@ -349,6 +349,11 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
       if (res.ok && json?.success && json.data) {
         setReceipt(json.data);
         setSubmitError(null);
+        window.dispatchEvent(
+          new CustomEvent('sppg-absensi-wajah-updated', {
+            detail: { tanggal: json.data.tanggal },
+          })
+        );
       } else {
         setSubmitError(json?.message || `Absensi ditolak (HTTP ${res.status}).`);
       }

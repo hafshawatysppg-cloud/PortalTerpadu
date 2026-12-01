@@ -5798,7 +5798,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             type="button"
                             onClick={async () => {
                               try {
-                                await printBeritaAcaraFasilitasA4(fas, docTemplateConfig);
+                                await printBeritaAcaraFasilitasA4(fas, docTemplateConfig, effectiveDivisiList);
                               } catch (err: any) {
                                 triggerToast(err?.message || 'Gagal mencetak BAST Fasilitas', 'error');
                               }
@@ -5812,7 +5812,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             type="button"
                             onClick={async () => {
                               try {
-                                await generateBeritaAcaraFasilitasPdf(fas, docTemplateConfig);
+                                await generateBeritaAcaraFasilitasPdf(fas, docTemplateConfig, effectiveDivisiList);
                               } catch (err: any) {
                                 triggerToast(err?.message || 'Gagal mengunduh PDF BAST Fasilitas', 'error');
                               }
@@ -6764,7 +6764,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               <div className="pt-2 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => printBeritaAcaraFasilitasA4(selectedBeritaAcara, docTemplateConfig)}
+                  onClick={() => printBeritaAcaraFasilitasA4(selectedBeritaAcara, docTemplateConfig, effectiveDivisiList)}
                   className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Printer className="w-4 h-4" />
@@ -6772,7 +6772,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 </button>
                 <button
                   type="button"
-                  onClick={() => generateBeritaAcaraFasilitasPdf(selectedBeritaAcara, docTemplateConfig)}
+                  onClick={() => generateBeritaAcaraFasilitasPdf(selectedBeritaAcara, docTemplateConfig, effectiveDivisiList)}
                   className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Download className="w-4 h-4" />

@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { dbStore } from '../services/store';
 import { Petugas, SlipGajiHarian } from '../../src/types';
-import { mysqlDaftarPetugas } from '../db';
+import { mysqlAbsensiPetugas, mysqlDaftarPetugas } from '../db';
 import { requireAuth } from '../middleware/auth';
 import {
   handleVerifyPetugasCode,
@@ -102,9 +102,21 @@ router.get('/absensi/riwayat', (_req: Request, res: Response) => {
  * GET /api/petugas/absensi
  * Mengambil data rekap absensi pada tanggal tertentu (atau draft otomatis jika belum ada).
  */
-router.get('/absensi', (req: Request, res: Response) => {
+router.get('/absensi', async (req: Request, res: Response) => {
   try {
-    const tanggal = (req.query.tanggal as string) || new Date().toISOString().split('T')[0];
+    const wibToday = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const tanggal = (typeof req.query.tanggal === 'string' && req.query.tanggal.trim()) || wibToday;
+
+    const mysqlScans = await mysqlAbsensiPetugas.list({ tanggal }).catch(() => null);
+    if (Array.isArray(mysqlScans) && mysqlScans.length > 0) {
+      dbStore.mergeAbsensiWajahRecords(mysqlScans);
+    }
+
     const data = dbStore.getRekapAbsensi(tanggal);
     return res.json({
       success: true,

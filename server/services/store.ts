@@ -4513,6 +4513,21 @@ class EnterpriseDataStore {
     return this.absensiPetugasRecords.length < prev;
   }
 
+  public mergeAbsensiWajahRecords(records: AbsensiWajahRecord[]): void {
+    if (!Array.isArray(records) || records.length === 0) return;
+    const byId = new Map(this.absensiPetugasRecords.map(r => [r.id, r]));
+    for (const rec of records) {
+      if (rec && rec.id && !byId.has(rec.id)) {
+        byId.set(rec.id, rec);
+      }
+    }
+    this.absensiPetugasRecords = Array.from(byId.values()).sort((a, b) => {
+      const tCmp = String(b.tanggal).localeCompare(String(a.tanggal));
+      if (tCmp !== 0) return tCmp;
+      return String(b.jamAbsen).localeCompare(String(a.jamAbsen));
+    });
+  }
+
   public getSlipGajiList(filters?: { tanggal?: string; petugasId?: string; status?: string }): SlipGajiHarian[] {
     const petugasById = new Map(this.petugasList.map(p => [p.id, p]));
     const petugasByNama = new Map(
@@ -5327,85 +5342,198 @@ class EnterpriseDataStore {
     return { deleted: target, removedSlips };
   }
 
-  public getRekapAbsensi(tanggal: string): RekapAbsensiHarian {
-    const activeStaff = this.sortPetugasList(this.petugasList).filter(p => p.status === 'Aktif');
-    const existing = this.rekapAbsensiList.find(a => a.tanggal === tanggal);
-    if (existing) {
-      if (existing.statusRekap === 'Draft') {
-        const petugasById = new Map(this.petugasList.map(p => [p.id, p]));
-        const syncedExistingItems = existing.items.map(it => {
-          const p = petugasById.get(it.petugasId);
-          const resolvedJabatan = p ? p.jabatan : it.jabatan;
-          const autoHours = getDefaultJamKerjaByJabatan(resolvedJabatan, it.statusAbsensi);
-          const isPresent = it.statusAbsensi === 'Hadir' || it.statusAbsensi === 'Setengah Hari';
-          const shouldAutoFill = isPresent && isLegacyDefaultJamKerja(it.jamMasuk, it.jamKeluar);
+  private buildItemsFromFaceScans(tanggal: string): AbsensiPetugasItem[] {
+    const scans = this.absensiPetugasRecords.filter(r => r.tanggal === tanggal);
+    if (scans.length === 0) return [];
 
-          return {
-            ...it,
-            ...(p ? { nomorPetugas: p.nomor, namaPetugas: p.nama, jabatan: p.jabatan, besaranGaji: p.besaranGaji } : {}),
-            jamMasuk: isPresent ? (shouldAutoFill ? autoHours.jamMasuk : it.jamMasuk) : '-',
-            jamKeluar: isPresent ? (shouldAutoFill ? autoHours.jamKeluar : it.jamKeluar) : '-'
-          };
-        });
-        const existingIds = new Set(syncedExistingItems.map(i => i.petugasId));
-        const missingItems: AbsensiPetugasItem[] = activeStaff
-          .filter(p => !existingIds.has(p.id))
-          .map(p => {
-            const autoHours = getDefaultJamKerjaByJabatan(p.jabatan, 'Hadir');
-            return {
-              petugasId: p.id,
-              nomorPetugas: p.nomor,
-              namaPetugas: p.nama,
-              jabatan: p.jabatan,
-              besaranGaji: p.besaranGaji,
-              statusAbsensi: 'Hadir',
-              kehadiranHari: 1,
-              jamMasuk: autoHours.jamMasuk,
-              jamKeluar: autoHours.jamKeluar,
-              keterangan: '-'
-            };
-          });
-        const mergedItems = [...syncedExistingItems, ...missingItems].sort((a, b) =>
-          this.comparePetugasNomor(a.nomorPetugas, b.nomorPetugas)
-        );
-        const totalHadir = mergedItems.filter(i => i.statusAbsensi === 'Hadir').length;
-        const totalSetengahHari = mergedItems.filter(i => i.statusAbsensi === 'Setengah Hari').length;
-        const totalSakit = mergedItems.filter(i => i.statusAbsensi === 'Sakit').length;
-        const totalIzin = mergedItems.filter(i => i.statusAbsensi === 'Izin').length;
-        const totalAlpha = mergedItems.filter(i => i.statusAbsensi === 'Alpha').length;
-        return {
-          ...existing,
-          items: mergedItems,
-          totalPetugas: mergedItems.length,
-          totalHadir,
-          totalSetengahHari,
-          totalSakit,
-          totalIzin,
-          totalAlpha,
-          totalMasuk: totalHadir + totalSetengahHari,
-          totalTidakMasuk: totalSakit + totalIzin + totalAlpha
-        };
+    const petugasByCode = new Map<string, Petugas>();
+    const petugasByNama = new Map<string, Petugas>();
+    for (const p of this.petugasList) {
+      if (p.idPetugas) petugasByCode.set(p.idPetugas.trim().toUpperCase(), p);
+      if (p.nama) petugasByNama.set(p.nama.trim().toLowerCase(), p);
+    }
+
+    const grouped = new Map<
+      string,
+      {
+        petugas?: Petugas;
+        idPetugas: string;
+        namaPetugas: string;
+        jabatan: string;
+        masukTimes: string[];
+        pulangTimes: string[];
       }
+    >();
+
+    for (const rec of scans) {
+      const codeKey = String(rec.idPetugas || '').trim().toUpperCase();
+      const nameKey = String(rec.namaPetugas || '').trim().toLowerCase();
+      const matchedPetugas =
+        (codeKey ? petugasByCode.get(codeKey) : undefined) ||
+        (nameKey ? petugasByNama.get(nameKey) : undefined);
+
+      const groupKey = matchedPetugas
+        ? `PTG:${matchedPetugas.id}`
+        : codeKey
+        ? `CODE:${codeKey}`
+        : `NAME:${nameKey}`;
+
+      let entry = grouped.get(groupKey);
+      if (!entry) {
+        entry = {
+          petugas: matchedPetugas,
+          idPetugas: codeKey || matchedPetugas?.idPetugas || '',
+          namaPetugas: matchedPetugas?.nama || rec.namaPetugas,
+          jabatan: matchedPetugas?.jabatan || rec.jabatan || 'Staf Operasional',
+          masukTimes: [],
+          pulangTimes: []
+        };
+        grouped.set(groupKey, entry);
+      }
+
+      const hhmm = String(rec.jamAbsen || '').slice(0, 5);
+      if (rec.jenisAbsen === 'PULANG') {
+        if (hhmm) entry.pulangTimes.push(hhmm);
+      } else {
+        if (hhmm) entry.masukTimes.push(hhmm);
+      }
+    }
+
+    const items: AbsensiPetugasItem[] = [];
+    for (const entry of grouped.values()) {
+      entry.masukTimes.sort();
+      entry.pulangTimes.sort();
+      const p = entry.petugas;
+      const autoHours = getDefaultJamKerjaByJabatan(entry.jabatan, 'Hadir');
+      const jamMasuk = entry.masukTimes[0] || autoHours.jamMasuk;
+      const jamKeluar =
+        entry.pulangTimes.length > 0
+          ? entry.pulangTimes[entry.pulangTimes.length - 1]
+          : autoHours.jamKeluar;
+
+      const ketParts: string[] = [];
+      if (entry.masukTimes[0]) ketParts.push(`Masuk ${entry.masukTimes[0]} WIB`);
+      if (entry.pulangTimes.length > 0) {
+        ketParts.push(`Pulang ${entry.pulangTimes[entry.pulangTimes.length - 1]} WIB`);
+      }
+
+      items.push({
+        petugasId: p?.id || `SCAN_${entry.idPetugas || Date.now()}`,
+        nomorPetugas: p?.nomor || '-',
+        namaPetugas: entry.namaPetugas,
+        jabatan: entry.jabatan,
+        besaranGaji: p?.besaranGaji ?? 0,
+        statusAbsensi: 'Hadir',
+        kehadiranHari: 1,
+        jamMasuk,
+        jamKeluar,
+        keterangan:
+          ketParts.length > 0
+            ? `Scan Wajah & GPS (${ketParts.join(', ')})`
+            : 'Scan Wajah & GPS'
+      });
+    }
+
+    return items.sort((a, b) => this.comparePetugasNomor(a.nomorPetugas, b.nomorPetugas));
+  }
+
+  public syncFaceScanToRekapAbsensi(record: AbsensiWajahRecord): RekapAbsensiHarian | null {
+    const existingIdx = this.rekapAbsensiList.findIndex(a => a.tanggal === record.tanggal);
+    if (existingIdx === -1) return null;
+
+    const existing = this.rekapAbsensiList[existingIdx];
+    if (existing.statusRekap !== 'Selesai') {
+      return null;
+    }
+
+    const codeUpper = String(record.idPetugas || '').trim().toUpperCase();
+    const nameLower = String(record.namaPetugas || '').trim().toLowerCase();
+    const matchedPetugas =
+      this.petugasList.find(p => (p.idPetugas || '').trim().toUpperCase() === codeUpper) ||
+      this.petugasList.find(p => p.nama.trim().toLowerCase() === nameLower);
+
+    const jamShort = String(record.jamAbsen || '').slice(0, 5);
+    const jabatan = matchedPetugas?.jabatan || record.jabatan || 'Staf Operasional';
+    const autoHours = getDefaultJamKerjaByJabatan(jabatan, 'Hadir');
+
+    const itemIdx = existing.items.findIndex(
+      it =>
+        (matchedPetugas && it.petugasId === matchedPetugas.id) ||
+        it.namaPetugas.trim().toLowerCase() === nameLower
+    );
+
+    const nextItems = [...existing.items];
+    if (itemIdx !== -1) {
+      const prev = nextItems[itemIdx];
+      const nextMasuk =
+        record.jenisAbsen === 'MASUK' && jamShort
+          ? jamShort
+          : prev.jamMasuk && prev.jamMasuk !== '-'
+          ? prev.jamMasuk
+          : autoHours.jamMasuk;
+      const nextKeluar =
+        record.jenisAbsen === 'PULANG' && jamShort
+          ? jamShort
+          : prev.jamKeluar && prev.jamKeluar !== '-'
+          ? prev.jamKeluar
+          : autoHours.jamKeluar;
+      nextItems[itemIdx] = {
+        ...prev,
+        statusAbsensi: 'Hadir',
+        kehadiranHari: 1,
+        jamMasuk: nextMasuk,
+        jamKeluar: nextKeluar,
+        keterangan: `Scan Wajah & GPS (${record.jenisAbsen} ${jamShort} WIB)`
+      };
+    } else {
+      nextItems.push({
+        petugasId: matchedPetugas?.id || `SCAN_${codeUpper || Date.now()}`,
+        nomorPetugas: matchedPetugas?.nomor || '-',
+        namaPetugas: matchedPetugas?.nama || record.namaPetugas,
+        jabatan,
+        besaranGaji: matchedPetugas?.besaranGaji ?? 0,
+        statusAbsensi: 'Hadir',
+        kehadiranHari: 1,
+        jamMasuk: record.jenisAbsen === 'MASUK' && jamShort ? jamShort : autoHours.jamMasuk,
+        jamKeluar: record.jenisAbsen === 'PULANG' && jamShort ? jamShort : autoHours.jamKeluar,
+        keterangan: `Scan Wajah & GPS (${record.jenisAbsen} ${jamShort} WIB)`
+      });
+    }
+
+    const sortedItems = nextItems.sort((a, b) =>
+      this.comparePetugasNomor(a.nomorPetugas, b.nomorPetugas)
+    );
+    const totalHadir = sortedItems.filter(i => i.statusAbsensi === 'Hadir').length;
+    const totalSetengahHari = sortedItems.filter(i => i.statusAbsensi === 'Setengah Hari').length;
+    const totalSakit = sortedItems.filter(i => i.statusAbsensi === 'Sakit').length;
+    const totalIzin = sortedItems.filter(i => i.statusAbsensi === 'Izin').length;
+    const totalAlpha = sortedItems.filter(i => i.statusAbsensi === 'Alpha').length;
+
+    const updated: RekapAbsensiHarian = {
+      ...existing,
+      items: sortedItems,
+      totalPetugas: sortedItems.length,
+      totalHadir,
+      totalSetengahHari,
+      totalSakit,
+      totalIzin,
+      totalAlpha,
+      totalMasuk: totalHadir + totalSetengahHari,
+      totalTidakMasuk: totalSakit + totalIzin + totalAlpha,
+      updatedAt: new Date().toISOString()
+    };
+    this.rekapAbsensiList[existingIdx] = updated;
+    return updated;
+  }
+
+  public getRekapAbsensi(tanggal: string): RekapAbsensiHarian {
+    const existing = this.rekapAbsensiList.find(a => a.tanggal === tanggal);
+    if (existing && existing.statusRekap === 'Selesai') {
       return existing;
     }
 
-    // Default auto-generated absensi for active staff (jam kerja otomatis sesuai divisi)
-    const items: AbsensiPetugasItem[] = activeStaff.map(p => {
-      const autoHours = getDefaultJamKerjaByJabatan(p.jabatan, 'Hadir');
-      return {
-        petugasId: p.id,
-        nomorPetugas: p.nomor,
-        namaPetugas: p.nama,
-        jabatan: p.jabatan,
-        besaranGaji: p.besaranGaji,
-        statusAbsensi: 'Hadir',
-        kehadiranHari: 1,
-        jamMasuk: autoHours.jamMasuk,
-        jamKeluar: autoHours.jamKeluar,
-        keterangan: '-'
-      };
-    });
-
+    // Sebelum petugas melakukan absen via Scan Wajah & GPS (atau diisi manual), rekap absensi harian kosong ([])
+    const items = this.buildItemsFromFaceScans(tanggal);
     const cleanDate = tanggal.replace(/-/g, '');
     const draftRekap: RekapAbsensiHarian = {
       id: `ABS-${cleanDate}`,
@@ -5421,7 +5549,10 @@ class EnterpriseDataStore {
       totalTidakMasuk: 0,
       statusRekap: 'Draft',
       items,
-      catatan: 'Rekap absensi staf operasional SPPG',
+      catatan:
+        items.length > 0
+          ? 'Rekap absensi otomatis dari Scan Wajah & GPS'
+          : 'Belum ada petugas yang melakukan absen scan wajah pada tanggal ini',
       disinkronkanKeSlipGaji: false
     };
 

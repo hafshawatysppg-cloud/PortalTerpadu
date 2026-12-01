@@ -110,6 +110,9 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
 
   const handleTabSwitch = (tab: 'daftar' | 'absensi' | 'absensi-gps' | 'riwayat') => {
     setActiveTab(tab);
+    if (tab === 'absensi') {
+      void fetchAbsensi(selectedTanggal);
+    }
     if (onNavigate) {
       if (tab === 'absensi-gps') onNavigate('/petugas/absensi-gps');
       else if (tab === 'absensi') onNavigate('/petugas/absensi');
@@ -168,8 +171,13 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [filterJabatan, setFilterJabatan] = useState<string>('Semua');
   const [filterStatus, setFilterStatus] = useState<string>('Semua');
 
-  // Date & Filters for Rekap Absensi & Riwayat Absensi
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Date & Filters for Rekap Absensi & Riwayat Absensi (WIB / Asia/Jakarta)
+  const todayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
   const [selectedTanggal, setSelectedTanggal] = useState<string>(todayStr);
   const [searchRiwayat, setSearchRiwayat] = useState<string>('');
   const [filterRiwayatBulan, setFilterRiwayatBulan] = useState<string>('Semua');
@@ -327,6 +335,19 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
 
   useEffect(() => {
     fetchAbsensi(selectedTanggal);
+  }, [selectedTanggal]);
+
+  useEffect(() => {
+    const onFaceScanUpdated = (ev: Event) => {
+      const targetDate = (ev as CustomEvent<{ tanggal?: string }>).detail?.tanggal;
+      if (!targetDate || targetDate === selectedTanggal) {
+        void fetchAbsensi(selectedTanggal);
+      }
+    };
+    window.addEventListener('sppg-absensi-wajah-updated', onFaceScanUpdated);
+    return () => {
+      window.removeEventListener('sppg-absensi-wajah-updated', onFaceScanUpdated);
+    };
   }, [selectedTanggal]);
 
   // Notification helper
@@ -932,18 +953,73 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   };
 
   const handleMarkAllAbsensi = (status: StatusAbsensi) => {
-    if (!rekapAbsensi) return;
-    const newItems = rekapAbsensi.items.map(item => {
+    const baseRekap: RekapAbsensiHarian = rekapAbsensi || {
+      id: `ABS-${selectedTanggal.replace(/-/g, '')}`,
+      tanggal: selectedTanggal,
+      hariTanggalFormatted: formatHariTanggalIndo(selectedTanggal),
+      totalPetugas: 0,
+      totalHadir: 0,
+      totalSetengahHari: 0,
+      totalSakit: 0,
+      totalIzin: 0,
+      totalAlpha: 0,
+      totalMasuk: 0,
+      totalTidakMasuk: 0,
+      statusRekap: 'Draft',
+      items: [],
+      catatan: 'Rekap absensi staf operasional SPPG',
+      disinkronkanKeSlipGaji: false
+    };
+
+    const activeStaff = sortPetugasByNomor(
+      syncedPetugasList.filter(p => p.status === 'Aktif')
+    );
+
+    const updatedExistingItems: AbsensiPetugasItem[] = (baseRekap.items || []).map(item => {
       const sched = getDefaultJamKerjaByJabatan(item.jabatan, status);
+      const isFromFaceScan =
+        status === 'Hadir' && String(item.keterangan || '').includes('Scan Wajah');
       return {
         ...item,
         statusAbsensi: status,
         kehadiranHari: status === 'Hadir' ? 1 : status === 'Setengah Hari' ? 0.5 : 0,
-        jamMasuk: sched.jamMasuk,
-        jamKeluar: sched.jamKeluar,
-        keterangan: status === 'Hadir' ? '-' : item.keterangan
+        jamMasuk: isFromFaceScan && item.jamMasuk && item.jamMasuk !== '-' ? item.jamMasuk : sched.jamMasuk,
+        jamKeluar: isFromFaceScan && item.jamKeluar && item.jamKeluar !== '-' ? item.jamKeluar : sched.jamKeluar,
+        keterangan: isFromFaceScan ? item.keterangan : status === 'Hadir' ? '-' : item.keterangan
       };
     });
+
+    const existingIds = new Set(updatedExistingItems.map(i => i.petugasId));
+    const existingNames = new Set(
+      updatedExistingItems.map(i => i.namaPetugas.trim().toLowerCase())
+    );
+
+    const addedActiveItems: AbsensiPetugasItem[] = activeStaff
+      .filter(p => !existingIds.has(p.id) && !existingNames.has(p.nama.trim().toLowerCase()))
+      .map(p => {
+        const sched = getDefaultJamKerjaByJabatan(p.jabatan, status);
+        return {
+          petugasId: p.id,
+          nomorPetugas: p.nomor || '-',
+          namaPetugas: p.nama,
+          jabatan: p.jabatan,
+          besaranGaji: p.besaranGaji || 0,
+          statusAbsensi: status,
+          kehadiranHari: status === 'Hadir' ? 1 : status === 'Setengah Hari' ? 0.5 : 0,
+          jamMasuk: sched.jamMasuk,
+          jamKeluar: sched.jamKeluar,
+          keterangan: '-'
+        };
+      });
+
+    const newItems = [...updatedExistingItems, ...addedActiveItems].sort((a, b) =>
+      compareNomorPetugas(a.nomorPetugas, b.nomorPetugas)
+    );
+
+    if (newItems.length === 0) {
+      showNotif('error', 'Belum ada petugas aktif di Daftar Petugas.');
+      return;
+    }
 
     const totalHadir = newItems.filter(i => i.statusAbsensi === 'Hadir').length;
     const totalSetengahHari = newItems.filter(i => i.statusAbsensi === 'Setengah Hari').length;
@@ -952,7 +1028,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     const totalAlpha = newItems.filter(i => i.statusAbsensi === 'Alpha').length;
 
     setRekapAbsensi({
-      ...rekapAbsensi,
+      ...baseRekap,
       items: newItems,
       totalPetugas: newItems.length,
       totalHadir,
@@ -963,6 +1039,11 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       totalMasuk: totalHadir + totalSetengahHari,
       totalTidakMasuk: totalSakit + totalIzin + totalAlpha
     });
+
+    showNotif(
+      'success',
+      `Seluruh ${newItems.length} petugas aktif otomatis terisi & ditandai ${status}. Klik "Simpan Absensi" untuk menyimpan ke Riwayat & Akuntan.`
+    );
   };
 
   const handleApplyDivisiJamKerjaAll = () => {
@@ -1928,7 +2009,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">Otomatis Aktif</span>
                 </h4>
                 <p className="text-slate-600 dark:text-slate-300 text-xs mt-0.5 leading-relaxed">
-                  Gunakan tombol <strong>Edit / Tambah Karyawan</strong> apabila ada relawan/karyawan yang belum terdata absen. Saat disimpan, hanya petugas berstatus <strong>Hadir (1 Hari)</strong> atau <strong>Setengah Hari (0.5 Hari)</strong> yang dihitung ke Gaji Harian &amp; Gaji Karyawan di menu Akuntan.
+                  Sebelum petugas melakukan absen via <strong>Scan Wajah &amp; GPS</strong>, daftar absensi hari ini kosong. Gunakan <strong>Edit / Tambah Karyawan</strong> untuk input manual per petugas atau klik <strong>Tandai Semua Hadir</strong> agar seluruh petugas aktif otomatis terisi. Saat disimpan, hanya petugas berstatus <strong>Hadir (1 Hari)</strong> atau <strong>Setengah Hari (0.5 Hari)</strong> yang dihitung ke Gaji Harian &amp; Menu Akuntan.
                 </p>
               </div>
             </div>
@@ -1982,11 +2063,13 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 <Users className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Petugas</p>
-                <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                  {rekapAbsensi?.totalPetugas || petugasList.length} <span className="text-xs font-normal text-slate-400">Orang</span>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Terdata di Absensi</p>
+                <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                  {rekapAbsensi?.totalPetugas ?? 0} <span className="text-xs font-normal text-slate-400">Orang</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">Staf operasional SPPG</p>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  Dari {syncedPetugasList.filter(p => p.status === 'Aktif').length} petugas aktif
+                </p>
               </div>
             </div>
 
@@ -2145,9 +2228,43 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     </tr>
                   ) : filteredAbsensiItems.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-400">
-                        <UserCheck className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                        Tidak ada data petugas yang cocok dengan filter.
+                      <td colSpan={8} className="py-12 px-4 text-center text-slate-500 dark:text-slate-400">
+                        {(rekapAbsensi?.items?.length || 0) === 0 ? (
+                          <div className="max-w-lg mx-auto space-y-3">
+                            <UserCheck className="w-9 h-9 mx-auto text-slate-300 dark:text-slate-600" />
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                                Belum ada absensi pada tanggal {formatHariTanggalIndo(selectedTanggal)}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                Daftar akan terisi otomatis saat petugas melakukan absen melalui <strong>Scan Wajah &amp; GPS</strong>, atau isi secara manual menggunakan tombol di bawah ini.
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={handleOpenAddAbsensiPetugasModal}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 text-xs font-bold transition-all cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                Edit / Tambah Karyawan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleMarkAllAbsensi('Hadir')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                                Tandai Semua Hadir ({syncedPetugasList.filter(p => p.status === 'Aktif').length})
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <UserCheck className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                            Tidak ada data petugas yang cocok dengan filter.
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -2361,9 +2478,9 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
             {/* Footer Summary & Simpan Button */}
             <div className="p-4 bg-slate-50 dark:bg-slate-800/30 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
               <div className="tabular-nums">
-                Petugas Masuk: <strong className="text-emerald-600 dark:text-emerald-400">{rekapAbsensi?.totalMasuk || 0}</strong> •{' '}
-                Tidak Masuk Difilter: <strong className="text-rose-600 dark:text-rose-400">{rekapAbsensi?.totalTidakMasuk || 0}</strong> dari total{' '}
-                <strong>{rekapAbsensi?.totalPetugas || petugasList.length}</strong> orang
+                Petugas Masuk: <strong className="text-emerald-600 dark:text-emerald-400">{rekapAbsensi?.totalMasuk ?? 0}</strong> •{' '}
+                Tidak Masuk Difilter: <strong className="text-rose-600 dark:text-rose-400">{rekapAbsensi?.totalTidakMasuk ?? 0}</strong> dari total{' '}
+                <strong>{rekapAbsensi?.totalPetugas ?? 0}</strong> terdata absen
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -3080,6 +3197,25 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     <option value="Sakit">Status: Sakit</option>
                     <option value="Alpha">Status: Alpha</option>
                   </select>
+                  {missingPetugasForAbsensi.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allVisibleIds = missingPetugasForAbsensi.map(p => p.id);
+                        const allSelected = allVisibleIds.every(id => selectedMissingPetugasIds.includes(id));
+                        if (allSelected) {
+                          setSelectedMissingPetugasIds([]);
+                        } else {
+                          setSelectedMissingPetugasIds(allVisibleIds);
+                        }
+                      }}
+                      className="px-3 py-2 text-xs font-bold rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer whitespace-nowrap"
+                    >
+                      {missingPetugasForAbsensi.every(p => selectedMissingPetugasIds.includes(p.id))
+                        ? 'Batal Pilih Semua'
+                        : `Pilih Semua (${missingPetugasForAbsensi.length})`}
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex-1 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">

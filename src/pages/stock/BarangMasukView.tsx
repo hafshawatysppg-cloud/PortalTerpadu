@@ -216,6 +216,7 @@ export const BarangMasukView: React.FC = () => {
       if (data.success) {
         setSuccessMsg(`Berhasil menyimpan ${readyCount} data barang masuk (Tanggal: ${formatIndoDate(tanggalMasuk)}) ke Master Stok!`);
         fetchMasterData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
         initializeRows(5);
         setTimeout(() => setSuccessMsg(null), 5000);
       } else {

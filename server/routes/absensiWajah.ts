@@ -397,6 +397,10 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
     await mysqlAbsensiPetugas.insert(record).catch(() => false);
     dbStore.saveAbsensiWajahRecord(record);
     await syncSaveDocNow('absensiPetugasRecords', record.id, record, { name: matched.nama });
+    const updatedRekap = dbStore.syncFaceScanToRekapAbsensi(record);
+    if (updatedRekap) {
+      await syncSaveDocNow('rekapAbsensiList', updatedRekap.id, updatedRekap, { name: matched.nama });
+    }
     saveSnapshotToDiskNow();
 
     return res.status(201).json({

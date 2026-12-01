@@ -125,6 +125,7 @@ export const MasterBarangView: React.FC = () => {
         setFeedback({ type: 'success', message: 'Master barang baru berhasil ditambahkan!' });
         setTimeout(() => setFeedback(null), 4000);
         fetchData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       } else {
         setFeedback({ type: 'error', message: data.message || 'Gagal menambahkan barang' });
       }
@@ -188,6 +189,7 @@ export const MasterBarangView: React.FC = () => {
         setFeedback({ type: 'success', message: `Data barang "${editForm.namaBarang}" berhasil diperbarui!` });
         setTimeout(() => setFeedback(null), 4000);
         fetchData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       } else {
         setFeedback({ type: 'error', message: data.message || 'Gagal memperbarui barang.' });
       }
@@ -220,6 +222,7 @@ export const MasterBarangView: React.FC = () => {
         });
         setTimeout(() => setFeedback(null), 5000);
         fetchData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       } else {
         setFeedback({ type: 'error', message: data.message || 'Gagal menghapus barang.' });
       }
@@ -249,6 +252,7 @@ export const MasterBarangView: React.FC = () => {
         setEditingPriceId(null);
         setFeedback({ type: 'success', message: 'Harga satuan berhasil diperbarui!' });
         setTimeout(() => setFeedback(null), 3000);
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       }
     } catch (err) {
       console.error('Save price error:', err);

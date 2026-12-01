@@ -30,6 +30,7 @@ import {
   updateAkuntanConfigDoc
 } from '../../lib/firestoreOperationalStore';
 import {
+  resolveBastFasilitasSigners,
   resolveKepalaSppgName,
   resolvePengawasKeuanganName
 } from '../../utils/divisiDistribusiHelper';
@@ -49,11 +50,19 @@ import {
   downloadAllBeritaAcaraFasilitasPeriodePdf,
   downloadBeritaAcaraFasilitasPeriodePdf,
   formatNomorBeritaAcaraFasilitas,
+  formatRupiahBastFasilitas,
   formatTerbilangFasilitas,
-  getBastFasilitasDocTitle,
+  getBastFasilitasClosingText,
+  getBastFasilitasDocTitleLines,
   getBastFasilitasIntroText,
   printAllBeritaAcaraFasilitasDirectly,
-  printBeritaAcaraFasilitasDirectly
+  printBeritaAcaraFasilitasDirectly,
+  resolveBastPihakKeduaAlamat,
+  resolveBastPihakKeduaInstansi,
+  resolveBastPihakPertamaAlamat,
+  resolveBastPihakPertamaInstansi,
+  resolveBastTempatLokasi,
+  resolveBastTempatTtd
 } from '../../utils/beritaAcaraFasilitasPrintHelper';
 
 interface FasilitasPeriodeResponse {
@@ -278,6 +287,14 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
     [effectiveDivisiList]
   );
 
+  const masterBastSigners = useMemo(
+    () =>
+      resolveBastFasilitasSigners(effectiveDivisiList, {
+        fallbackPihakPertamaNama: kepalaSppg
+      }),
+    [effectiveDivisiList, kepalaSppg]
+  );
+
   const fetchPeriodeData = useCallback(async () => {
     setLoading(true);
     try {
@@ -379,30 +396,63 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
   }, [filteredFacilities, sessionIssuedSeqMap, baseSeqNum]);
 
   const buildBastDataWithSeq = useCallback(
-    (fas: InsentifFasilitasRecord, seqNum: number): BeritaAcaraFasilitasPeriodeData => ({
-      fasilitasId: fas.id,
-      nomorUrut: padNomorUrutSurat(seqNum, digitLength),
-      digitLength,
-      kodeJenis: kodeJenisSurat,
-      kodeInstansi,
-      tanggalCetak,
-      startDate: startDate <= endDate ? startDate : endDate,
-      endDate: startDate <= endDate ? endDate : startDate,
-      namaFasilitas: fas.namaFasilitas,
-      lokasi: fas.lokasi,
-      pemilikPenyedia: fas.pemilikPenyedia,
-      pihakPertama: fas.pihakPertama || pengawasKeuangan,
-      pihakKedua: fas.pihakKedua,
-      fasilitasRincian: fas.fasilitasRincian || [],
-      status: fas.status || 'Aktif',
-      jumlahHari: effectivePeriodeMetrics.jumlahHari,
-      totalSasaran: effectivePeriodeMetrics.totalSasaran,
-      tarifPerPm: 2000,
-      totalInsentif: effectivePeriodeMetrics.totalInsentif,
-      pengawasKeuangan,
-      kepalaSppg
-    }),
+    (fas: InsentifFasilitasRecord, seqNum: number): BeritaAcaraFasilitasPeriodeData => {
+      const signers = resolveBastFasilitasSigners(effectiveDivisiList, {
+        fallbackPihakPertamaNama: kepalaSppg,
+        fallbackPihakKeduaNama: fas.pihakKedua
+      });
+      const tempatLokasi = resolveBastTempatLokasi(docTemplateConfig);
+      const tempatTtd = resolveBastTempatTtd(docTemplateConfig);
+      const pihakPertamaInstansi = resolveBastPihakPertamaInstansi(docTemplateConfig);
+      const pihakPertamaAlamat = resolveBastPihakPertamaAlamat(docTemplateConfig);
+      const rawInstansi2 = String(fas.pemilikPenyedia || '').trim();
+      const pihakKeduaInstansi =
+        !rawInstansi2 || rawInstansi2 === 'Yayasan Hafshawaty Zainul Hasan'
+          ? 'Yayasan Hafshawaty'
+          : rawInstansi2;
+      const rawAlamat2 = String(fas.lokasi || '').trim();
+      const pihakKeduaAlamat =
+        !rawAlamat2 || rawAlamat2 === 'Kompleks Pesantren Zainul Hasan Genggong'
+          ? 'Jl. Raya Condong Area Pendidikan Hafshawaty'
+          : rawAlamat2;
+
+      return {
+        fasilitasId: fas.id,
+        nomorUrut: padNomorUrutSurat(seqNum, digitLength),
+        digitLength,
+        kodeJenis: kodeJenisSurat,
+        kodeInstansi,
+        tanggalCetak,
+        startDate: startDate <= endDate ? startDate : endDate,
+        endDate: startDate <= endDate ? endDate : startDate,
+        namaFasilitas: fas.namaFasilitas,
+        lokasi: fas.lokasi,
+        pemilikPenyedia: fas.pemilikPenyedia,
+        pihakPertama: signers.pihakPertamaNama,
+        pihakKedua: signers.pihakKeduaNama,
+        fasilitasRincian: fas.fasilitasRincian || [],
+        status: fas.status || 'Aktif',
+        jumlahHari: effectivePeriodeMetrics.jumlahHari,
+        totalSasaran: effectivePeriodeMetrics.totalSasaran,
+        tarifPerPm: 2000,
+        totalInsentif: effectivePeriodeMetrics.totalInsentif,
+        pengawasKeuangan,
+        kepalaSppg: signers.pihakPertamaNama,
+        pihakPertamaJabatan: signers.pihakPertamaJabatan,
+        pihakPertamaJabatanTtd: signers.pihakPertamaJabatanTtd,
+        pihakPertamaInstansi,
+        pihakPertamaAlamat,
+        pihakKeduaJabatan: signers.pihakKeduaJabatan,
+        pihakKeduaJabatanTtd: signers.pihakKeduaJabatanTtd,
+        pihakKeduaInstansi,
+        pihakKeduaAlamat,
+        tempatLokasi,
+        tempatTtd
+      };
+    },
     [
+      effectiveDivisiList,
+      docTemplateConfig,
       digitLength,
       kodeJenisSurat,
       kodeInstansi,
@@ -740,7 +790,6 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
   const fullAddress = resolveFullAddressFromTemplate(docTemplateConfig);
   const contactLine = resolveContactLineFromTemplate(docTemplateConfig);
   const kopLogoUrl = resolveLetterheadLogoUrl(lh.logoUrl);
-  const kotaLabel = profile.kabupaten || 'Probolinggo';
 
   return (
     <div className="space-y-5">
@@ -965,7 +1014,7 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
             <div className="min-w-0">
               <div className="text-[10px] font-bold text-slate-400 uppercase">Master Divisi Penandatangan</div>
               <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">
-                {pengawasKeuangan} • {kepalaSppg}
+                {masterBastSigners.pihakPertamaNama} • {masterBastSigners.pihakKeduaNama}
               </div>
             </div>
           </div>
@@ -1293,148 +1342,186 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
                 )}
 
                 {/* Judul & Nomor Surat */}
-                <div className="text-center font-bold underline uppercase text-[14.5px]">
-                  {getBastFasilitasDocTitle()}
-                </div>
-                <div className="text-center font-bold uppercase text-[13px] mt-1.5 mb-5">
-                  NOMOR : {nomorSuratPreview}
-                </div>
+                {(() => {
+                  const titleLines = getBastFasilitasDocTitleLines();
+                  const tempatLokasi =
+                    selectedBastData.tempatLokasi || resolveBastTempatLokasi(docTemplateConfig);
+                  const pihakPertamaInstansi =
+                    selectedBastData.pihakPertamaInstansi ||
+                    resolveBastPihakPertamaInstansi(docTemplateConfig);
+                  const pihakPertamaAlamat =
+                    selectedBastData.pihakPertamaAlamat ||
+                    resolveBastPihakPertamaAlamat(docTemplateConfig);
+                  const pihakKeduaInstansi = resolveBastPihakKeduaInstansi(selectedBastData);
+                  const pihakKeduaAlamat = resolveBastPihakKeduaAlamat(selectedBastData);
+                  const tempatTtd =
+                    selectedBastData.tempatTtd || resolveBastTempatTtd(docTemplateConfig);
 
-                {/* Paragraf Pertama */}
-                <p className="text-justify text-[13.5px] leading-relaxed mb-4">
-                  {getBastFasilitasIntroText(
-                    formatTanggalIndoLong(selectedBastData.startDate),
-                    formatTanggalIndoLong(selectedBastData.endDate)
-                  )}
-                </p>
-
-                {/* Kotak Para Pihak */}
-                <div className="bg-slate-50 border border-slate-300 rounded-md px-4 py-3 mb-4 text-[13px] space-y-2">
-                  <div>
-                    <div className="font-bold">1. PIHAK PERTAMA (Penyelenggara SPPG):</div>
-                    <div className="pl-4">
-                      <div>Nama Penanggung Jawab : {selectedBastData.pihakPertama}</div>
-                      <div>Jabatan : Penanggung Jawab Keuangan / Kepala SPPG</div>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="font-bold">2. PIHAK KEDUA (Pengelola / Penyedia Fasilitas):</div>
-                    <div className="pl-4">
-                      <div>
-                        Nama Pengelola : {selectedBastData.pihakKedua} ({selectedBastData.pemilikPenyedia})
+                  return (
+                    <>
+                      <div className="text-center font-bold leading-snug mb-6">
+                        <div className="uppercase text-[15px]">{titleLines.line1}</div>
+                        <div className="uppercase text-[14.5px]">{titleLines.line2}</div>
+                        <div className="text-[14.5px] mt-0.5">Nomor : {nomorSuratPreview}</div>
                       </div>
-                      <div>
-                        Fasilitas &amp; Lokasi : {selectedBastData.namaFasilitas} — {selectedBastData.lokasi}
+
+                      {/* Basmalah & Paragraf Pembuka */}
+                      <div className="italic text-[14.5px] leading-snug">
+                        Bismillahirrahmanirrahiim
                       </div>
-                    </div>
-                  </div>
-                </div>
+                      <p className="text-left text-[14.5px] leading-relaxed mb-4">
+                        {getBastFasilitasIntroText(selectedBastData.tanggalCetak, tempatLokasi)}
+                      </p>
 
-                {/* Tabel Rincian Fasilitas & Kompensasi */}
-                <table className="w-full border-collapse text-[12.5px] mb-4">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-900">
-                      <th className="border border-slate-700 py-1.5 px-2 w-8 text-center">No</th>
-                      <th className="border border-slate-700 py-1.5 px-2 text-left">
-                        Uraian Fasilitas &amp; Kompensasi Operasional
-                      </th>
-                      <th className="border border-slate-700 py-1.5 px-2 w-36 text-left">
-                        Keterangan / Dasar
-                      </th>
-                      <th className="border border-slate-700 py-1.5 px-2 w-28 text-right">
-                        Nilai / Status
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedBastData.fasilitasRincian.map((item, idx) => (
-                      <tr key={idx}>
-                        <td className="border border-slate-700 py-1 px-2 text-center">{idx + 1}</td>
-                        <td className="border border-slate-700 py-1 px-2">{item}</td>
-                        <td className="border border-slate-700 py-1 px-2">
-                          Tersedia &amp; Layak Pakai Higienis
-                        </td>
-                        <td className="border border-slate-700 py-1 px-2 text-center font-bold">100%</td>
-                      </tr>
-                    ))}
-                    <tr>
-                      <td className="border border-slate-700 py-1 px-2 text-center">-</td>
-                      <td className="border border-slate-700 py-1 px-2 font-bold">
-                        Total Hari Operasional &amp; Akumulasi Sasaran PM
-                      </td>
-                      <td className="border border-slate-700 py-1 px-2">
-                        {selectedBastData.jumlahHari} Hari Operasional
-                      </td>
-                      <td className="border border-slate-700 py-1 px-2 text-right font-bold tabular-nums">
-                        {selectedBastData.totalSasaran.toLocaleString('id-ID')} PM
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="border border-slate-700 py-1 px-2 text-center">-</td>
-                      <td className="border border-slate-700 py-1 px-2 font-bold">
-                        Kompensasi Sewa Fasilitas (Rp 2.000 / PM)
-                      </td>
-                      <td className="border border-slate-700 py-1 px-2 tabular-nums">
-                        {selectedBastData.totalSasaran.toLocaleString('id-ID')} PM × Rp 2.000
-                      </td>
-                      <td className="border border-slate-700 py-1 px-2 text-right font-bold tabular-nums">
-                        {formatRupiah(selectedBastData.totalInsentif)}
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-amber-50 font-bold">
-                      <td colSpan={2} className="border border-slate-700 py-1.5 px-2 text-right">
-                        TOTAL DANA INSENTIF FASILITAS PERIODE INI
-                      </td>
-                      <td className="border border-slate-700 py-1.5 px-2 text-center">
-                        {selectedBastData.status}
-                      </td>
-                      <td className="border border-slate-700 py-1.5 px-2 text-right tabular-nums">
-                        {formatRupiah(selectedBastData.totalInsentif)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
+                      {/* 1. Pihak Pertama (Pemberi Dana) */}
+                      <div className="mb-4 text-[14.5px]">
+                        <div className="font-bold mb-1.5">1. Pihak Pertama (Pemberi Dana)</div>
+                        <table className="w-[calc(100%-28px)] ml-7 border-collapse leading-snug">
+                          <tbody>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">Nama</td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">{selectedBastData.pihakPertama}</td>
+                            </tr>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">Jabatan</td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">
+                                {selectedBastData.pihakPertamaJabatan || 'Kepala SPPG'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">Instansi</td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">{pihakPertamaInstansi}</td>
+                            </tr>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">
+                                Alamat Instansi
+                              </td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">{pihakPertamaAlamat}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
 
-                <div className="bg-slate-50 border border-dashed border-slate-400 rounded-md px-3 py-2 text-[12.5px] italic mb-6">
-                  <strong>Terbilang:</strong> &ldquo;# {formatTerbilangFasilitas(selectedBastData.totalInsentif)} #&rdquo;
-                </div>
+                      {/* 2. Pihak Kedua (Penerima Dana) */}
+                      <div className="mb-4 text-[14.5px]">
+                        <div className="font-bold mb-1.5">2. Pihak Kedua (Penerima Dana)</div>
+                        <table className="w-[calc(100%-28px)] ml-7 border-collapse leading-snug">
+                          <tbody>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">Nama</td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">{selectedBastData.pihakKedua}</td>
+                            </tr>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">Jabatan</td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">
+                                {selectedBastData.pihakKeduaJabatan ||
+                                  'Perwakilan Yayasan Hafshawaty'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">Instansi</td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">{pihakKeduaInstansi}</td>
+                            </tr>
+                            <tr>
+                              <td className="w-[130px] align-top py-0.5 whitespace-nowrap">
+                                Alamat Instansi
+                              </td>
+                              <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                              <td className="align-top py-0.5">{pihakKeduaAlamat}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
 
-                {/* Area Tanda Tangan: Pihak Kedua & Pihak Pertama */}
-                <table className="w-full border-collapse text-[13.5px] mt-2">
-                  <tbody>
-                    <tr>
-                      <td className="w-[54%] align-top">
-                        <div>&nbsp;</div>
-                        <div className="font-bold">PIHAK KEDUA (Penyedia Fasilitas)</div>
-                        <div className="h-14" />
-                        <div className="font-bold underline">{selectedBastData.pihakKedua}</div>
-                        <div className="text-[12px]">{selectedBastData.pemilikPenyedia}</div>
-                      </td>
-                      <td className="w-[46%] align-top">
-                        <div>
-                          {kotaLabel}, {formatTanggalIndoLong(selectedBastData.tanggalCetak)}
-                        </div>
-                        <div className="font-bold">PIHAK PERTAMA (Pengawas Keuangan)</div>
-                        <div className="h-14" />
-                        <div className="font-bold underline">{selectedBastData.pengawasKeuangan}</div>
-                        <div className="text-[12px]">SPPG Badan Gizi Nasional</div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                      {/* Pernyataan Penyerahan */}
+                      <p className="text-left text-[14.5px] leading-relaxed mb-3">
+                        Dengan ini menyatakan bahwa <strong>pihak pertama</strong> telah menyerahkan
+                        dana insentif kepada <strong>pihak kedua</strong> dengan rincian sebagai
+                        berikut:
+                      </p>
 
-                {/* Area Tanda Tangan: Mengetahui Ka. SPPG */}
-                <div className="text-center text-[13.5px] mt-4">
-                  <div>Mengetahui / Menyetujui,</div>
-                  <div className="font-bold">Ka. SPPG</div>
-                  <div className="h-14" />
-                  <div className="font-bold underline">{selectedBastData.kepalaSppg}</div>
-                </div>
+                      {/* Rincian Bullet */}
+                      <table className="w-[calc(100%-22px)] ml-6 border-collapse text-[14.5px] leading-snug mb-4">
+                        <tbody>
+                          <tr>
+                            <td className="w-[22px] align-top py-0.5 text-center">&bull;</td>
+                            <td className="w-[110px] align-top py-0.5 whitespace-nowrap">
+                              Jenis Dana
+                            </td>
+                            <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                            <td className="align-top py-0.5">
+                              Dana Insentif Penanggungjawab Lembaga
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="w-[22px] align-top py-0.5 text-center">&bull;</td>
+                            <td className="w-[110px] align-top py-0.5 whitespace-nowrap">
+                              Periode
+                            </td>
+                            <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                            <td className="align-top py-0.5 tabular-nums">
+                              {formatTanggalIndoLong(selectedBastData.startDate)} s/d{' '}
+                              {formatTanggalIndoLong(selectedBastData.endDate)}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="w-[22px] align-top py-0.5 text-center">&bull;</td>
+                            <td className="w-[110px] align-top py-0.5 whitespace-nowrap">
+                              Jumlah Dana
+                            </td>
+                            <td className="w-[16px] align-top py-0.5 text-center">:</td>
+                            <td className="align-top py-0.5">
+                              <span className="tabular-nums">
+                                {formatRupiahBastFasilitas(selectedBastData.totalInsentif)}
+                              </span>{' '}
+                              (<em>{formatTerbilangFasilitas(selectedBastData.totalInsentif)}</em>)
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
 
-                {/* Garis Tebal Bawah Halaman */}
-                <div className="border-t-[3px] border-gray-900 mt-10" />
+                      {/* Paragraf Penutup */}
+                      <p className="text-left text-[14.5px] leading-relaxed mb-7">
+                        {getBastFasilitasClosingText()}
+                      </p>
+
+                      {/* Area Tanda Tangan: Pihak Pertama (Kiri) & Pihak Kedua (Kanan) */}
+                      <table className="w-full border-collapse text-[14.5px] leading-snug">
+                        <tbody>
+                          <tr>
+                            <td className="w-[58%] align-top">
+                              <div>&nbsp;</div>
+                              <div className="font-bold">Pihak Pertama</div>
+                              <div className="h-16" />
+                              <div className="underline">{selectedBastData.pihakPertama}</div>
+                              <div>
+                                {selectedBastData.pihakPertamaJabatanTtd || 'Ka. SPPG'}
+                              </div>
+                            </td>
+                            <td className="w-[42%] align-top">
+                              <div>
+                                {tempatTtd}, {formatTanggalIndoLong(selectedBastData.tanggalCetak)}
+                              </div>
+                              <div className="font-bold">Pihak Kedua</div>
+                              <div className="h-16" />
+                              <div className="underline">{selectedBastData.pihakKedua}</div>
+                              <div>
+                                {selectedBastData.pihakKeduaJabatanTtd || 'Perwakilan Yayasan'}
+                              </div>
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>

@@ -12,6 +12,8 @@ import {
   MasterDocumentTemplateConfig,
   MasterSignature
 } from '../types/documentTemplate';
+import { MasterDivisi } from '../types';
+import { resolveBastFasilitasSigners } from './divisiDistribusiHelper';
 import { safeParseJson } from '../lib/safeJson';
 
 /**
@@ -2001,61 +2003,113 @@ export async function downloadRekapFasilitasPdf(
   doc.save(`${filePrefix}_${options.selectedDate || 'terkini'}.pdf`);
 }
 
+function getHariIndoAkuntan(dateStr: string): string {
+  const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jum’at', 'Sabtu'];
+  const match = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    return days[dt.getUTCDay()] || 'Jum’at';
+  }
+  return days[new Date().getDay()] || 'Jum’at';
+}
+
+function smartTitleCaseSppgDoc(raw: string): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return 'SPPG Probolinggo Krejengan Temenggungan';
+  const keepUpper = new Set(['SPPG', 'BGN', 'RI', 'MBG', 'RT/RW', 'RW', 'RT']);
+  return clean
+    .split(/\s+/)
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (keepUpper.has(upper)) return upper;
+      if (word === word.toUpperCase() && word.length > 1) {
+        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+      }
+      return word;
+    })
+    .join(' ');
+}
+
+function resolveBastDocContext(
+  record: InsentifFasilitasRecord,
+  config: MasterDocumentTemplateConfig,
+  divisiList?: Array<Pick<MasterDivisi, 'nama' | 'kode' | 'kepalaDivisi' | 'jabatanNama'>>
+) {
+  const signers = resolveBastFasilitasSigners(divisiList || [], {
+    fallbackPihakKeduaNama: record.pihakKedua
+  });
+  const p = config.profile;
+  const tempatLokasi = smartTitleCaseSppgDoc(p?.namaSppg || '');
+  const desa = String(p?.desa || '').trim();
+  const pihakPertamaInstansi =
+    !desa || desa.toLowerCase() === 'temenggungan'
+      ? 'SPPG Temenggungan 001 Hafshawaty'
+      : `SPPG ${desa} 001`;
+  const alamatParts: string[] = [];
+  if (p?.alamat) alamatParts.push(p.alamat.trim());
+  if (p?.rtRw) alamatParts.push(`RT/RW ${p.rtRw.trim()}`);
+  if (p?.desa) alamatParts.push(`Desa ${p.desa.trim()}`);
+  if (p?.kecamatan) alamatParts.push(`Kec. ${p.kecamatan.trim()}`);
+  const pihakPertamaAlamat =
+    alamatParts.length > 0
+      ? alamatParts.join(' ')
+      : 'Dusun Krajan RT/RW 003/004 Desa Temenggungan Kec. Krejengan';
+
+  const rawInstansi2 = String(record.pemilikPenyedia || '').trim();
+  const pihakKeduaInstansi =
+    !rawInstansi2 || rawInstansi2 === 'Yayasan Hafshawaty Zainul Hasan'
+      ? 'Yayasan Hafshawaty'
+      : rawInstansi2;
+
+  const rawAlamat2 = String(record.lokasi || '').trim();
+  const pihakKeduaAlamat =
+    !rawAlamat2 || rawAlamat2 === 'Kompleks Pesantren Zainul Hasan Genggong'
+      ? 'Jl. Raya Condong Area Pendidikan Hafshawaty'
+      : rawAlamat2;
+
+  const tempatTtd =
+    desa ||
+    String(p?.kabupaten || '').replace(/^Kab\.?\s*/i, '').trim() ||
+    'Temenggungan';
+
+  const hariIndo = getHariIndoAkuntan(record.tanggalBeritaAcara);
+  const tglLabel = formatTanggalIndo(record.tanggalBeritaAcara);
+  const totalAmount = Math.round(Math.max(0, Number(record.totalInsentif || 0)));
+  const totalFormatted = `Rp. ${totalAmount.toLocaleString('id-ID')}`;
+  const terbilangText =
+    totalAmount === 0
+      ? 'Nol Rupiah'
+      : `${terbilang(totalAmount).replace(/\s+/g, ' ').trim()} Rupiah`;
+
+  return {
+    signers,
+    tempatLokasi,
+    pihakPertamaInstansi,
+    pihakPertamaAlamat,
+    pihakKeduaInstansi,
+    pihakKeduaAlamat,
+    tempatTtd,
+    hariIndo,
+    tglLabel,
+    totalFormatted,
+    terbilangText
+  };
+}
+
 /**
  * PRINT LANGSUNG BERITA ACARA INSENTIF FASILITAS (A4 + KOP RESMI MASTER TEMPLATE)
  */
 export async function printBeritaAcaraFasilitasA4(
   record: InsentifFasilitasRecord,
-  templateConfig?: MasterDocumentTemplateConfig
+  templateConfig?: MasterDocumentTemplateConfig,
+  divisiList?: Array<Pick<MasterDivisi, 'nama' | 'kode' | 'kepalaDivisi' | 'jabatanNama'>>
 ): Promise<void> {
   const config = await resolveMasterDocumentTemplateConfig(templateConfig);
   const logoSrc =
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
-  const tglLabel = formatTanggalIndo(record.tanggalBeritaAcara);
-  const printedAt = new Date().toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-
-  const rowsHtml = [
-    ...record.fasilitasRincian.map(
-      (item, idx) => `
-      <tr>
-        <td class="c">${idx + 1}</td>
-        <td>${escapeHtml(item)}</td>
-        <td>Tersedia &amp; Layak Pakai Higienis</td>
-        <td class="c b">100%</td>
-      </tr>`
-    ),
-    `<tr>
-      <td class="c">-</td>
-      <td class="b">Kompensasi Pemanfaatan Fasilitas (Rp 2.000 / PM)</td>
-      <td>Nilai Pokok</td>
-      <td class="r b">${escapeHtml(formatRupiah(record.kompensasiBulan))}</td>
-    </tr>`,
-    `<tr>
-      <td class="c">-</td>
-      <td>Alokasi Subsidi Utilitas (Air Bersih, Sanitasi &amp; Listrik)</td>
-      <td>Nilai Tambahan</td>
-      <td class="r">${escapeHtml(formatRupiah(record.biayaUtilitas))}</td>
-    </tr>`
-  ].join('');
-
-  const footerHtml = config.footer?.showFooter
-    ? `<div class="doc-footer">
-         <div>
-           ${config.footer.isConfidential ? `<span class="conf-badge">${escapeHtml(config.footer.confidentialText || 'DOKUMEN RESMI')}</span>` : ''}
-           <span>${escapeHtml(config.footer.customDocumentNote || '')}</span>
-         </div>
-         ${config.footer.showPrintDate ? `<div>Dicetak: ${escapeHtml(printedAt)}</div>` : ''}
-       </div>`
-    : '';
+  const ctx = resolveBastDocContext(record, config, divisiList);
 
   const html = `<!DOCTYPE html>
 <html lang="id">
@@ -2063,86 +2117,88 @@ export async function printBeritaAcaraFasilitasA4(
   <meta charset="UTF-8" />
   <title>BAST Fasilitas - ${escapeHtml(record.nomorBa)}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm 16mm; }
+    @page { size: A4 portrait; margin: 15mm 18mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: 'Times New Roman', Times, serif; font-size: 10.5pt; line-height: 1.4; }
-    .doc-title { text-align: center; margin: 6px 0 12px 0; }
-    .doc-title h2 { margin: 0; font-size: 11.5pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
-    .doc-title .no { margin-top: 4px; font-size: 10pt; font-weight: bold; }
-    .intro { text-align: justify; margin: 0 0 12px 0; }
-    .parties { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; font-size: 9.8pt; }
-    .parties h4 { margin: 0 0 3px 0; font-size: 9.8pt; }
-    .parties p { margin: 0 0 6px 14px; }
-    table.rpt { width: 100%; border-collapse: collapse; font-size: 9.2pt; margin-bottom: 10px; }
-    table.rpt th, table.rpt td { border: 1px solid #334155; padding: 5px 7px; vertical-align: middle; }
-    table.rpt thead th { background: #f1f5f9; font-weight: bold; text-align: center; }
-    table.rpt .c { text-align: center; }
-    table.rpt .r { text-align: right; font-variant-numeric: tabular-nums; }
-    table.rpt .b { font-weight: bold; }
-    table.rpt tfoot td { background: #fffbeb; font-weight: bold; border-top: 2px solid #b45309; }
-    .terbilang { padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-style: italic; font-size: 9.5pt; margin-bottom: 16px; }
-    .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 14px; font-size: 10pt; }
-    .sig-space { height: 58px; }
-    .sig-name { font-weight: bold; text-decoration: underline; }
-    .doc-footer { margin-top: 24px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 8pt; color: #475569; font-family: Arial, sans-serif; }
-    .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Times New Roman', Times, serif; font-size: 11.5pt; line-height: 1.42; }
+    .doc-header { text-align: center; font-weight: bold; margin: 8px 0 18px 0; line-height: 1.32; }
+    .doc-header .l1 { font-size: 12pt; text-transform: uppercase; }
+    .doc-header .l2 { font-size: 11.5pt; text-transform: uppercase; }
+    .doc-header .no { font-size: 11.5pt; margin-top: 1px; }
+    .basmalah { font-style: italic; margin: 0 0 2px 0; }
+    .intro { text-align: left; margin: 0 0 14px 0; }
+    .party-heading { font-weight: bold; margin: 0 0 6px 0; }
+    .party-table { width: calc(100% - 28px); margin: 0 0 14px 28px; border-collapse: collapse; line-height: 1.38; }
+    .party-table td { padding: 1px 0; vertical-align: top; }
+    .party-label { width: 125px; white-space: nowrap; }
+    .party-colon { width: 14px; text-align: center; }
+    .statement { text-align: left; margin: 4px 0 10px 0; }
+    .rincian-table { width: calc(100% - 22px); margin: 0 0 14px 22px; border-collapse: collapse; line-height: 1.4; }
+    .rincian-table td { padding: 1.5px 0; vertical-align: top; }
+    .rincian-bullet { width: 20px; text-align: center; }
+    .rincian-label { width: 105px; white-space: nowrap; }
+    .rincian-colon { width: 14px; text-align: center; }
+    .closing { text-align: left; margin: 0 0 22px 0; }
+    .sig-table { width: 100%; border-collapse: collapse; line-height: 1.35; }
+    .sig-left { width: 58%; vertical-align: top; text-align: left; }
+    .sig-right { width: 42%; vertical-align: top; text-align: left; }
+    .sig-space { height: 60px; }
+    .sig-name { text-decoration: underline; }
   </style>
 </head>
 <body>
   ${kopHtml}
-  <div class="doc-title">
-    <h2>BERITA ACARA PEMANFAATAN &amp; INSENTIF FASILITAS PENDUKUNG</h2>
-    <div class="no">NOMOR : ${escapeHtml(record.nomorBa)}</div>
+  <div class="doc-header">
+    <div class="l1">BERITA ACARA</div>
+    <div class="l2">PENYERAHAN DANA INSENTIF PENANGGUNGJAWAB LEMBAGA</div>
+    <div class="no">Nomor : ${escapeHtml(record.nomorBa)}</div>
   </div>
+  <p class="basmalah">Bismillahirrahmanirrahiim</p>
   <p class="intro">
-    Pada hari ini, tanggal ${escapeHtml(tglLabel)}, yang bertanda tangan di bawah ini masing-masing pihak telah bersepakat mengenai pemanfaatan fasilitas operasional dan kompensasi insentif fasilitas Satuan Pelayanan Program Gizi (SPPG) untuk periode <strong>${escapeHtml(record.periode)}</strong>:
+    Pada hari ini, ${escapeHtml(ctx.hariIndo)} tanggal ${escapeHtml(ctx.tglLabel)} bertempat di ${escapeHtml(ctx.tempatLokasi)}, kami yang bertanda tangan di bawah ini:
   </p>
-  <div class="parties">
-    <h4>1. PIHAK PERTAMA (Penyelenggara SPPG):</h4>
-    <p>Nama Penanggung Jawab : ${escapeHtml(record.pihakPertama)}<br/>Jabatan : Kepala / Bagian Keuangan SPPG</p>
-    <h4>2. PIHAK KEDUA (Pengelola / Penyedia Fasilitas):</h4>
-    <p style="margin-bottom:0">Nama Pengelola : ${escapeHtml(record.pihakKedua)} (${escapeHtml(record.pemilikPenyedia)})<br/>Fasilitas &amp; Lokasi : ${escapeHtml(record.namaFasilitas)} — ${escapeHtml(record.lokasi)}</p>
-  </div>
-  <table class="rpt">
-    <thead>
-      <tr>
-        <th style="width:28px">No</th>
-        <th>Uraian Komponen Fasilitas / Hak Kompensasi</th>
-        <th style="width:140px">Kondisi Operasional</th>
-        <th style="width:105px">Nilai / Status</th>
-      </tr>
-    </thead>
-    <tbody>${rowsHtml}</tbody>
-    <tfoot>
-      <tr>
-        <td colspan="2" class="r">TOTAL DANA INSENTIF FASILITAS</td>
-        <td class="c">${escapeHtml(record.status || 'Aktif')}</td>
-        <td class="r">${escapeHtml(formatRupiah(record.totalInsentif))}</td>
-      </tr>
-    </tfoot>
+  <div class="party-heading">1. Pihak Pertama (Pemberi Dana)</div>
+  <table class="party-table">
+    <tr><td class="party-label">Nama</td><td class="party-colon">:</td><td>${escapeHtml(ctx.signers.pihakPertamaNama)}</td></tr>
+    <tr><td class="party-label">Jabatan</td><td class="party-colon">:</td><td>${escapeHtml(ctx.signers.pihakPertamaJabatan)}</td></tr>
+    <tr><td class="party-label">Instansi</td><td class="party-colon">:</td><td>${escapeHtml(ctx.pihakPertamaInstansi)}</td></tr>
+    <tr><td class="party-label">Alamat Instansi</td><td class="party-colon">:</td><td>${escapeHtml(ctx.pihakPertamaAlamat)}</td></tr>
   </table>
-  <div class="terbilang">
-    <strong>Terbilang:</strong> "# ${escapeHtml(terbilang(record.totalInsentif))} Rupiah #"
-  </div>
-  <div class="sig-grid">
-    <div>
-      <div>&nbsp;</div>
-      <div><strong>PIHAK KEDUA,</strong></div>
-      <div>Pengelola / Penyedia Fasilitas</div>
-      <div class="sig-space"></div>
-      <div class="sig-name">${escapeHtml(record.pihakKedua)}</div>
-      <div>${escapeHtml(record.pemilikPenyedia)}</div>
-    </div>
-    <div>
-      <div>${escapeHtml(kotaLabel)}, ${escapeHtml(tglLabel)}</div>
-      <div><strong>PIHAK PERTAMA,</strong></div>
-      <div>Penyelenggara / Keuangan SPPG</div>
-      <div class="sig-space"></div>
-      <div class="sig-name">${escapeHtml(record.pihakPertama)}</div>
-      <div>SPPG Badan Gizi Nasional</div>
-    </div>
-  </div>
-  ${footerHtml}
+  <div class="party-heading">2. Pihak Kedua (Penerima Dana)</div>
+  <table class="party-table">
+    <tr><td class="party-label">Nama</td><td class="party-colon">:</td><td>${escapeHtml(ctx.signers.pihakKeduaNama)}</td></tr>
+    <tr><td class="party-label">Jabatan</td><td class="party-colon">:</td><td>${escapeHtml(ctx.signers.pihakKeduaJabatan)}</td></tr>
+    <tr><td class="party-label">Instansi</td><td class="party-colon">:</td><td>${escapeHtml(ctx.pihakKeduaInstansi)}</td></tr>
+    <tr><td class="party-label">Alamat Instansi</td><td class="party-colon">:</td><td>${escapeHtml(ctx.pihakKeduaAlamat)}</td></tr>
+  </table>
+  <p class="statement">
+    Dengan ini menyatakan bahwa <strong>pihak pertama</strong> telah menyerahkan dana insentif kepada <strong>pihak kedua</strong> dengan rincian sebagai berikut:
+  </p>
+  <table class="rincian-table">
+    <tr><td class="rincian-bullet">&bull;</td><td class="rincian-label">Jenis Dana</td><td class="rincian-colon">:</td><td>Dana Insentif Penanggungjawab Lembaga</td></tr>
+    <tr><td class="rincian-bullet">&bull;</td><td class="rincian-label">Periode</td><td class="rincian-colon">:</td><td>${escapeHtml(record.periode)}</td></tr>
+    <tr><td class="rincian-bullet">&bull;</td><td class="rincian-label">Jumlah Dana</td><td class="rincian-colon">:</td><td>${escapeHtml(ctx.totalFormatted)} (<em>${escapeHtml(ctx.terbilangText)}</em>)</td></tr>
+  </table>
+  <p class="closing">
+    Dana tersebut diberikan sebagai bentuk dukungan atas pelaksanaan tugas dan tanggung jawab PIC dalam mengelola program Makan Bergizi Gratis (MBG) di lingkungan Sekolah.
+  </p>
+  <table class="sig-table">
+    <tr>
+      <td class="sig-left">
+        <div>&nbsp;</div>
+        <div><strong>Pihak Pertama</strong></div>
+        <div class="sig-space"></div>
+        <div class="sig-name">${escapeHtml(ctx.signers.pihakPertamaNama)}</div>
+        <div>${escapeHtml(ctx.signers.pihakPertamaJabatanTtd)}</div>
+      </td>
+      <td class="sig-right">
+        <div>${escapeHtml(ctx.tempatTtd)}, ${escapeHtml(ctx.tglLabel)}</div>
+        <div><strong>Pihak Kedua</strong></div>
+        <div class="sig-space"></div>
+        <div class="sig-name">${escapeHtml(ctx.signers.pihakKeduaNama)}</div>
+        <div>${escapeHtml(ctx.signers.pihakKeduaJabatanTtd)}</div>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`;
 
@@ -2174,12 +2230,12 @@ export async function printBeritaAcaraFasilitasA4(
  */
 export async function generateBeritaAcaraFasilitasPdf(
   record: InsentifFasilitasRecord,
-  templateConfig?: MasterDocumentTemplateConfig
+  templateConfig?: MasterDocumentTemplateConfig,
+  divisiList?: Array<Pick<MasterDivisi, 'nama' | 'kode' | 'kepalaDivisi' | 'jabatanNama'>>
 ): Promise<void> {
   const config = await resolveMasterDocumentTemplateConfig(templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kotaLabel = config.profile.kabupaten || 'Probolinggo';
-  const tglLabel = formatTanggalIndo(record.tanggalBeritaAcara);
+  const ctx = resolveBastDocContext(record, config, divisiList);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -2188,158 +2244,182 @@ export async function generateBeritaAcaraFasilitasPdf(
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
-  const marginX = 14;
-  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  const marginX = 18;
+  const contentWidth = pageWidth - marginX * 2;
+  const centerX = pageWidth / 2;
+  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
     marginLeft: marginX,
     marginRight: marginX,
     topY: 10
   });
 
-  // Document title
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  const titleText = 'BERITA ACARA PEMANFAATAN & INSENTIF FASILITAS PENDUKUNG';
-  doc.text(titleText, pageWidth / 2, y + 1, { align: 'center' });
-  const titleW = doc.getTextWidth(titleText);
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.35);
-  doc.line(pageWidth / 2 - titleW / 2, y + 2, pageWidth / 2 + titleW / 2, y + 2);
+  let y = Math.max(afterKopY + 4, 46);
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(12);
+  doc.text('BERITA ACARA', centerX, y, { align: 'center' });
+  y += 5.2;
+  doc.setFontSize(11.5);
+  doc.text('PENYERAHAN DANA INSENTIF PENANGGUNGJAWAB LEMBAGA', centerX, y, { align: 'center' });
+  y += 5.2;
+  doc.text(`Nomor : ${record.nomorBa}`, centerX, y, { align: 'center' });
 
-  doc.setFontSize(8.8);
-  doc.text(`NOMOR : ${record.nomorBa}`, pageWidth / 2, y + 7, { align: 'center' });
+  y += 10;
+  doc.setFont('times', 'italic');
+  doc.setFontSize(11.5);
+  doc.text('Bismillahirrahmanirrahiim', marginX, y);
+  y += 5.2;
 
-  y += 12;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(30, 41, 59);
-  const introText = `Pada hari ini, tanggal ${tglLabel}, yang bertanda tangan di bawah ini masing-masing pihak telah bersepakat mengenai pemanfaatan fasilitas operasional dan kompensasi insentif fasilitas Satuan Pelayanan Program Gizi (SPPG) untuk periode ${record.periode}:`;
-  const introLines = doc.splitTextToSize(introText, pageWidth - marginX * 2);
+  doc.setFont('times', 'normal');
+  const introText = `Pada hari ini, ${ctx.hariIndo} tanggal ${ctx.tglLabel} bertempat di ${ctx.tempatLokasi}, kami yang bertanda tangan di bawah ini:`;
+  const introLines = doc.splitTextToSize(introText, contentWidth);
   doc.text(introLines, marginX, y);
-  y += introLines.length * 4.2 + 3;
+  y += introLines.length * 5 + 4;
 
-  // Parties Box
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(marginX, y, pageWidth - marginX * 2, 34, 1.5, 1.5, 'FD');
+  const drawPartyRows = (heading: string, rows: Array<{ label: string; value: string }>) => {
+    doc.setFont('times', 'bold');
+    doc.setFontSize(11.5);
+    doc.text(heading, marginX, y);
+    y += 5.5;
+    const labelX = marginX + 10;
+    const colonX = marginX + 43;
+    const valueX = marginX + 47;
+    const valMaxWidth = marginX + contentWidth - valueX;
+    doc.setFont('times', 'normal');
+    rows.forEach((r) => {
+      doc.text(r.label, labelX, y);
+      doc.text(':', colonX, y);
+      const valLines = doc.splitTextToSize(r.value, valMaxWidth);
+      doc.text(valLines, valueX, y);
+      y += Math.max(1, valLines.length) * 4.8;
+    });
+    y += 3.5;
+  };
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('1. PIHAK PERTAMA (Penyelenggara SPPG):', marginX + 4, y + 6);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Nama Penanggung Jawab : ${record.pihakPertama}`, marginX + 10, y + 11);
-  doc.text('Jabatan               : Kepala / Bagian Keuangan SPPG Badan Gizi Nasional', marginX + 10, y + 16);
-
-  doc.setFont('helvetica', 'bold');
-  doc.text('2. PIHAK KEDUA (Pengelola / Penyedia Fasilitas):', marginX + 4, y + 22);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Nama Pengelola        : ${record.pihakKedua} (${record.pemilikPenyedia})`, marginX + 10, y + 27);
-  doc.text(`Fasilitas & Lokasi    : ${record.namaFasilitas} (${record.lokasi})`, marginX + 10, y + 31.5);
-
-  y += 38;
-
-  // Rincian Fasilitas Table
-  const tableData = record.fasilitasRincian.map((item, idx) => [
-    String(idx + 1),
-    item,
-    'Tersedia & Layak Pakai Higienis',
-    '100%'
+  drawPartyRows('1. Pihak Pertama (Pemberi Dana)', [
+    { label: 'Nama', value: ctx.signers.pihakPertamaNama },
+    { label: 'Jabatan', value: ctx.signers.pihakPertamaJabatan },
+    { label: 'Instansi', value: ctx.pihakPertamaInstansi },
+    { label: 'Alamat Instansi', value: ctx.pihakPertamaAlamat }
   ]);
 
-  tableData.push([
-    '',
-    'Kompensasi Pemanfaatan Fasilitas (Rp 2.000 / PM)',
-    'Nilai Pokok',
-    formatRupiah(record.kompensasiBulan)
-  ]);
-  tableData.push([
-    '',
-    'Alokasi Subsidi Utilitas (Air Bersih, Sanitasi & Listrik)',
-    'Nilai Tambahan',
-    formatRupiah(record.biayaUtilitas)
-  ]);
-  tableData.push([
-    '',
-    'TOTAL DANA INSENTIF FASILITAS',
-    record.status || 'Disetujui',
-    formatRupiah(record.totalInsentif)
+  drawPartyRows('2. Pihak Kedua (Penerima Dana)', [
+    { label: 'Nama', value: ctx.signers.pihakKeduaNama },
+    { label: 'Jabatan', value: ctx.signers.pihakKeduaJabatan },
+    { label: 'Instansi', value: ctx.pihakKeduaInstansi },
+    { label: 'Alamat Instansi', value: ctx.pihakKeduaAlamat }
   ]);
 
-  autoTable(doc, {
-    startY: y,
-    head: [['No', 'Uraian Komponen Fasilitas / Hak Kompensasi', 'Kondisi Operasional', 'Nilai / Status']],
-    body: tableData,
-    theme: 'grid',
-    headStyles: {
-      fillColor: [180, 83, 9],
-      fontSize: 8.2,
-      textColor: 255,
-      fontStyle: 'bold'
-    },
-    bodyStyles: {
-      fontSize: 8,
-      textColor: [30, 41, 59]
-    },
-    columnStyles: {
-      0: { cellWidth: 12, halign: 'center' },
-      1: { cellWidth: 95 },
-      2: { cellWidth: 40 },
-      3: { cellWidth: 35, halign: 'right', fontStyle: 'bold' }
-    },
-    margin: { left: marginX, right: marginX, bottom: 18 }
-  });
-
-  const finalY = (doc as any).lastAutoTable?.finalY || y + 50;
-
-  // Amount in words
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'italic');
-  doc.text(`Terbilang: "# ${terbilang(record.totalInsentif)} Rupiah #"`, marginX, finalY + 8);
-
-  // Signatures
-  const sigY = finalY + 18;
-  doc.setFont('helvetica', 'bold');
-  doc.text('PIHAK KEDUA,', 25, sigY + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Pengelola / Penyedia Fasilitas', 25, sigY + 10);
-  doc.line(25, sigY + 28, 82, sigY + 28);
-  doc.setFont('helvetica', 'bold');
-  doc.text(record.pihakKedua, 25, sigY + 32.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(record.pemilikPenyedia, 25, sigY + 36.5);
-
-  doc.text(`${kotaLabel}, ${tglLabel}`, 132, sigY);
-  doc.setFont('helvetica', 'bold');
-  doc.text('PIHAK PERTAMA,', 132, sigY + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Satuan Pelayanan Program Gizi', 132, sigY + 10);
-  doc.line(132, sigY + 28, 188, sigY + 28);
-  doc.setFont('helvetica', 'bold');
-  doc.text(record.pihakPertama, 132, sigY + 32.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('SPPG Badan Gizi Nasional', 132, sigY + 36.5);
-
-  if (config.footer?.showFooter) {
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const totalPages = doc.getNumberOfPages();
-    const noteText = config.footer.customDocumentNote || '';
-    const confPrefix = config.footer.isConfidential
-      ? `[${config.footer.confidentialText || 'DOKUMEN RESMI'}] `
-      : '';
-    for (let p = 1; p <= totalPages; p++) {
-      doc.setPage(p);
-      const fy = pageHeight - 9;
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.2);
-      doc.line(marginX, fy - 3, pageWidth - marginX, fy - 3);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`${confPrefix}${noteText}`.trim(), marginX, fy);
-      if (config.footer.showPageNumber) {
-        doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, fy, { align: 'right' });
+  const drawInlineSegments = (
+    segments: Array<{ text: string; style: 'normal' | 'bold' | 'italic' }>,
+    sx: number,
+    sy: number,
+    maxW: number,
+    lh: number
+  ) => {
+    const words: Array<{ text: string; style: 'normal' | 'bold' | 'italic' }> = [];
+    segments.forEach((seg) => {
+      seg.text.split(/(\s+)/).forEach((p) => {
+        if (p.length > 0) words.push({ text: p, style: seg.style });
+      });
+    });
+    let cx = sx;
+    let cy = sy;
+    for (const w of words) {
+      if (/^\s+$/.test(w.text) && cx === sx) continue;
+      doc.setFont('times', w.style);
+      const ww = doc.getTextWidth(w.text);
+      if (!/^\s+$/.test(w.text) && cx > sx && cx + ww > sx + maxW) {
+        cx = sx;
+        cy += lh;
+      }
+      if (!(/^\s+$/.test(w.text) && cx === sx)) {
+        doc.text(w.text, cx, cy);
+        cx += ww;
       }
     }
-  }
+    return cy + lh;
+  };
+
+  y += 1;
+  y = drawInlineSegments(
+    [
+      { text: 'Dengan ini menyatakan bahwa ', style: 'normal' },
+      { text: 'pihak pertama', style: 'bold' },
+      { text: ' telah menyerahkan dana insentif kepada ', style: 'normal' },
+      { text: 'pihak kedua', style: 'bold' },
+      { text: ' dengan rincian sebagai berikut:', style: 'normal' }
+    ],
+    marginX,
+    y,
+    contentWidth,
+    5
+  );
+
+  y += 3;
+  const bulletX = marginX + 8;
+  const bLabelX = marginX + 14;
+  const bColonX = marginX + 41;
+  const bValX = marginX + 45;
+  const bValMaxWidth = marginX + contentWidth - bValX;
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(11.5);
+  doc.text('•', bulletX, y);
+  doc.text('Jenis Dana', bLabelX, y);
+  doc.text(':', bColonX, y);
+  doc.text('Dana Insentif Penanggungjawab Lembaga', bValX, y);
+  y += 5.2;
+
+  doc.text('•', bulletX, y);
+  doc.text('Periode', bLabelX, y);
+  doc.text(':', bColonX, y);
+  const perLines = doc.splitTextToSize(record.periode, bValMaxWidth);
+  doc.text(perLines, bValX, y);
+  y += Math.max(1, perLines.length) * 5.2;
+
+  doc.text('•', bulletX, y);
+  doc.text('Jumlah Dana', bLabelX, y);
+  doc.text(':', bColonX, y);
+  y = drawInlineSegments(
+    [
+      { text: `${ctx.totalFormatted} (`, style: 'normal' },
+      { text: ctx.terbilangText, style: 'italic' },
+      { text: ')', style: 'normal' }
+    ],
+    bValX,
+    y,
+    bValMaxWidth,
+    5
+  );
+
+  y += 4;
+  doc.setFont('times', 'normal');
+  const closingText =
+    'Dana tersebut diberikan sebagai bentuk dukungan atas pelaksanaan tugas dan tanggung jawab PIC dalam mengelola program Makan Bergizi Gratis (MBG) di lingkungan Sekolah.';
+  const closingLines = doc.splitTextToSize(closingText, contentWidth);
+  doc.text(closingLines, marginX, y);
+  y += closingLines.length * 5 + 9;
+
+  const rightColX = marginX + contentWidth * 0.58;
+  doc.setFont('times', 'normal');
+  doc.text(`${ctx.tempatTtd}, ${ctx.tglLabel}`, rightColX, y);
+  doc.setFont('times', 'bold');
+  doc.text('Pihak Pertama', marginX, y + 5.2);
+  doc.text('Pihak Kedua', rightColX, y + 5.2);
+
+  const sigNameY = y + 27;
+  doc.setFont('times', 'normal');
+  doc.text(ctx.signers.pihakPertamaNama, marginX, sigNameY);
+  const wPertama = doc.getTextWidth(ctx.signers.pihakPertamaNama);
+  doc.setLineWidth(0.25);
+  doc.line(marginX, sigNameY + 0.9, marginX + wPertama, sigNameY + 0.9);
+  doc.text(ctx.signers.pihakPertamaJabatanTtd, marginX, sigNameY + 5);
+
+  doc.text(ctx.signers.pihakKeduaNama, rightColX, sigNameY);
+  const wKedua = doc.getTextWidth(ctx.signers.pihakKeduaNama);
+  doc.line(rightColX, sigNameY + 0.9, rightColX + wKedua, sigNameY + 0.9);
+  doc.text(ctx.signers.pihakKeduaJabatanTtd, rightColX, sigNameY + 5);
 
   doc.save(`BAST_Fasilitas_${record.nomorBa.replace(/[\/\\]/g, '_')}.pdf`);
 }

@@ -154,6 +154,7 @@ export const BarangKeluarView: React.FC = () => {
         setSelectedBarangId('');
         setTimeout(() => setSuccessMsg(null), 6000);
         fetchData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       } else {
         setErrorMsg(data.message || 'Gagal menyimpan transaksi.');
       }

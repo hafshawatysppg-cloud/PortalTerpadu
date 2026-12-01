@@ -113,6 +113,7 @@ export const StockOpnamePhysicalView: React.FC = () => {
         setTimeout(() => setSuccessMsg(null), 8000);
         setIsSessionOpen(false);
         fetchData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       }
     } catch (err) {
       console.error(err);
@@ -139,6 +140,7 @@ export const StockOpnamePhysicalView: React.FC = () => {
           items: data.purgedItems || []
         });
         fetchData();
+        window.dispatchEvent(new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'barang' } }));
       } else {
         alert(data.message || 'Gagal memproses pembersihan stok 0.');
       }

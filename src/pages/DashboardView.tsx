@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   Users, 
   Activity, 
@@ -21,7 +21,9 @@ import {
   X,
   FileText,
   Printer,
-  Flame
+  Flame,
+  RefreshCw,
+  Boxes
 } from 'lucide-react';
 import { 
   ResponsiveContainer, 
@@ -33,6 +35,8 @@ import {
   Tooltip 
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
+import { MasterBarang, StockSummaryMetrics } from '../types';
+import { useFirestoreRealtime } from '../lib/useFirestoreRealtime';
 import { PenerimaManfaatDashboardWidget } from '../components/dashboard/PenerimaManfaatDashboardWidget';
 import { DaftarMenuHarianDashboardWidget } from '../components/dashboard/DaftarMenuHarianDashboardWidget';
 import { KeteranganTugasDivisiWidget } from '../components/dashboard/KeteranganTugasDivisiWidget';
@@ -73,22 +77,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [quickToast, setQuickToast] = useState<string | null>(null);
 
-  interface StockItemSummary {
-    id: string;
-    kode: string;
-    nama: string;
-    kategori: string;
-    stok: number;
-    satuan: string;
-    status: 'In Stock' | 'Low Stock' | 'Out of Stock';
-  }
+  const fetchBarangFromApi = useCallback(async (): Promise<MasterBarang[]> => {
+    const res = await fetch('/api/v1/stock/barang');
+    const json = await res.json();
+    return json?.success && Array.isArray(json.data) ? json.data : [];
+  }, []);
 
-  const [stockItems] = useState<StockItemSummary[]>([
-    { id: '1', kode: 'BRG-001', nama: 'Beras Premium SPPG 25kg', kategori: 'Bahan Pokok', stok: 1450, satuan: 'Kg', status: 'In Stock' },
-    { id: '2', kode: 'BRG-002', nama: 'Minyak Goreng Sawit 5L', kategori: 'Bahan Olahan', stok: 18, satuan: 'Pcs', status: 'Low Stock' },
-    { id: '3', kode: 'BRG-003', nama: 'Daging Sapi Segar Impor', kategori: 'Bahan Protein', stok: 0, satuan: 'Kg', status: 'Out of Stock' },
-    { id: '4', kode: 'BRG-004', nama: 'Telur Ayam Negeri Fresh', kategori: 'Bahan Protein', stok: 850, satuan: 'Butir', status: 'In Stock' },
-  ]);
+  const { data: realtimeBarang } = useFirestoreRealtime<MasterBarang>('barang', fetchBarangFromApi);
+  const [barangList, setBarangList] = useState<MasterBarang[]>([]);
+  const [stockSummary, setStockSummary] = useState<StockSummaryMetrics | null>(null);
+  const [loadingStock, setLoadingStock] = useState(true);
+  const [stockSearch, setStockSearch] = useState('');
+  const [stockStatusFilter, setStockStatusFilter] = useState<'semua' | 'tersedia' | 'habis'>('semua');
+
+  const fetchStockOverview = useCallback(async () => {
+    setLoadingStock(true);
+    try {
+      const [resBarang, resSummary] = await Promise.all([
+        fetch('/api/v1/stock/barang'),
+        fetch('/api/v1/stock/summary')
+      ]);
+      const [dBarang, dSummary] = await Promise.all([
+        resBarang.json(),
+        resSummary.json()
+      ]);
+      if (dBarang?.success && Array.isArray(dBarang.data)) {
+        setBarangList(dBarang.data);
+      }
+      if (dSummary?.success && dSummary.data) {
+        setStockSummary(dSummary.data);
+      }
+    } catch (err) {
+      console.error('Gagal sinkronisasi Stock Status Overview:', err);
+    } finally {
+      setLoadingStock(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (Array.isArray(realtimeBarang) && realtimeBarang.length > 0) {
+      setBarangList(realtimeBarang);
+    }
+  }, [realtimeBarang]);
 
   interface FeedbackItem {
     id: number;
@@ -147,7 +177,59 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       }
     };
     fetchData();
-  }, []);
+    fetchStockOverview();
+
+    const handleCollectionRefresh = (ev: Event) => {
+      const col = (ev as CustomEvent<{ collection?: string }>).detail?.collection;
+      if (!col || col === 'barang' || col === 'stockMovements' || col === 'opnameSessions') {
+        fetchStockOverview();
+      }
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', handleCollectionRefresh);
+    return () => {
+      window.removeEventListener('sppg-mysql-collection-refresh', handleCollectionRefresh);
+    };
+  }, [fetchStockOverview]);
+
+  const getBarangStatus = (item: MasterBarang): 'Tersedia' | 'Stok Menipis' | 'Stok Habis' | 'Tidak Aktif' => {
+    const qty = Number(item.stokSekarang) || 0;
+    if (item.status === 'Tidak Aktif') return 'Tidak Aktif';
+    if (qty <= 0 || item.status === 'Arsip') return 'Stok Habis';
+    if (item.stokMinimal && item.stokMinimal > 0 && qty <= item.stokMinimal) return 'Stok Menipis';
+    return 'Tersedia';
+  };
+
+  const stockStats = useMemo(() => {
+    const totalSku = barangList.length;
+    let tersedia = 0;
+    let menipisOrHabis = 0;
+    for (const item of barangList) {
+      const status = getBarangStatus(item);
+      if (status === 'Tersedia') {
+        tersedia++;
+      } else {
+        menipisOrHabis++;
+      }
+    }
+    return { totalSku, tersedia, menipisOrHabis };
+  }, [barangList]);
+
+  const filteredBarang = useMemo(() => {
+    const kw = stockSearch.trim().toLowerCase();
+    return barangList.filter((item) => {
+      const status = getBarangStatus(item);
+      if (stockStatusFilter === 'tersedia' && status !== 'Tersedia') return false;
+      if (stockStatusFilter === 'habis' && status === 'Tersedia') return false;
+      if (!kw) return true;
+      return (
+        (item.namaBarang || '').toLowerCase().includes(kw) ||
+        (item.kodeBarang || '').toLowerCase().includes(kw) ||
+        (item.kategoriNama || '').toLowerCase().includes(kw) ||
+        (item.gudangNama || '').toLowerCase().includes(kw) ||
+        (item.satuan || '').toLowerCase().includes(kw)
+      );
+    });
+  }, [barangList, stockSearch, stockStatusFilter]);
 
   const addFeedback = (e: React.FormEvent) => {
     e.preventDefault();
@@ -366,64 +448,209 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             </div>
           </div>
 
-          {/* Stock Status Table Overview with Modern Rounded Badges */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-[24px] p-6 sm:p-7 shadow-sm space-y-5">
-            <div className="flex items-center justify-between">
+          {/* Stock Status Table Overview (Synced Live with Stock Opname) */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[24px] p-6 sm:p-7 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  Stock Status Overview
+                <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Boxes className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Stock Status Overview</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Current inventory status & low-stock alerts
+                  Tersinkron langsung dengan Master Stok &amp; transaksi Stock Opname
                 </p>
               </div>
-              <button 
-                onClick={() => onNavigate('/stock')}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
-              >
-                Lihat Semua Stock &rarr;
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={fetchStockOverview}
+                  disabled={loadingStock}
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Segarkan Data Stok"
+                  aria-label="Segarkan Data Stok"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingStock ? 'animate-spin' : ''}`} />
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => onNavigate('/stock-opname/barang')}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  Lihat Semua Stock &rarr;
+                </button>
+              </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Compact Stock Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Total SKU</div>
+                <div className="text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  {stockStats.totalSku.toLocaleString('id-ID')}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/60">
+                <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">Stok Tersedia</div>
+                <div className="text-lg font-bold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
+                  {stockStats.tersedia.toLocaleString('id-ID')}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/60">
+                <div className="text-[11px] text-rose-700 dark:text-rose-400 font-medium">Menipis / Habis</div>
+                <div className="text-lg font-bold text-rose-700 dark:text-rose-300 tabular-nums mt-0.5">
+                  {stockStats.menipisOrHabis.toLocaleString('id-ID')}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Masuk / Keluar Hari Ini</div>
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
+                  <span className="text-emerald-600 dark:text-emerald-400">+{(stockSummary?.masukHariIni ?? 0).toLocaleString('id-ID')}</span>
+                  <span className="text-slate-400 mx-1">/</span>
+                  <span className="text-rose-600 dark:text-rose-400">-{(stockSummary?.keluarHariIni ?? 0).toLocaleString('id-ID')}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Filter Tabs & Search */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200/70 dark:border-slate-700 text-[11px] font-semibold self-start">
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('semua')}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer tabular-nums ${
+                    stockStatusFilter === 'semua'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Semua ({stockStats.totalSku})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('tersedia')}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer tabular-nums ${
+                    stockStatusFilter === 'tersedia'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Tersedia ({stockStats.tersedia})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('habis')}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer tabular-nums ${
+                    stockStatusFilter === 'habis'
+                      ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Menipis / Habis ({stockStats.menipisOrHabis})
+                </button>
+              </div>
+
+              <div className="relative sm:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  placeholder="Cari nama / kode SKU..."
+                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                />
+                {stockSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setStockSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label="Reset pencarian stok"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto max-h-[360px] overflow-y-auto border border-slate-100 dark:border-slate-800 rounded-xl">
               <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-400 font-medium">
-                    <th className="pb-3 font-semibold">Kode SKU</th>
-                    <th className="pb-3 font-semibold">Nama Item</th>
-                    <th className="pb-3 font-semibold">Kategori</th>
-                    <th className="pb-3 font-semibold text-right">Stok Gudang</th>
-                    <th className="pb-3 font-semibold text-center">Status</th>
+                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800/95 z-10">
+                  <tr className="border-b border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-medium">
+                    <th className="py-2.5 px-3 font-semibold">Kode SKU</th>
+                    <th className="py-2.5 px-3 font-semibold">Nama Item</th>
+                    <th className="py-2.5 px-3 font-semibold">Kategori</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Stok Gudang</th>
+                    <th className="py-2.5 px-3 font-semibold text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {stockItems.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 font-mono text-slate-500 dark:text-slate-400 tabular-nums">{item.kode}</td>
-                      <td className="py-3.5 font-semibold text-slate-900 dark:text-slate-100">{item.nama}</td>
-                      <td className="py-3.5 text-slate-500">{item.kategori}</td>
-                      <td className="py-3.5 font-bold text-slate-900 dark:text-slate-100 text-right tabular-nums">
-                        {item.stok.toLocaleString('id-ID')} <span className="font-normal text-slate-400 text-[11px]">{item.satuan}</span>
-                      </td>
-                      <td className="py-3.5 text-center">
-                        {item.status === 'In Stock' && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> In Stock
-                          </span>
-                        )}
-                        {item.status === 'Low Stock' && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-100 dark:border-amber-900">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Low Stock
-                          </span>
-                        )}
-                        {item.status === 'Out of Stock' && (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400 border border-rose-100 dark:border-rose-900">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" /> Out of Stock
-                          </span>
-                        )}
+                  {loadingStock && barangList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
+                        Memuat data stok dari Stock Opname...
                       </td>
                     </tr>
-                  ))}
+                  ) : filteredBarang.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
+                        {barangList.length === 0
+                          ? 'Belum ada data barang pada Master Stok Opname.'
+                          : 'Tidak ada item stok yang cocok dengan filter.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredBarang.map((item) => {
+                      const status = getBarangStatus(item);
+                      const qty = Number(item.stokSekarang) || 0;
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-3 font-mono text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                            {item.kodeBarang}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-slate-900 dark:text-slate-100">
+                            <div>{item.namaBarang}</div>
+                            {item.gudangNama && (
+                              <div className="text-[10px] font-normal text-slate-400">{item.gudangNama}</div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            {item.kategoriNama || '-'}
+                          </td>
+                          <td className={`py-3 px-3 font-bold text-right tabular-nums whitespace-nowrap ${
+                            status === 'Stok Habis' || status === 'Tidak Aktif'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : status === 'Stok Menipis'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                          }`}>
+                            {qty.toLocaleString('id-ID')}{' '}
+                            <span className="font-normal text-slate-400 text-[11px]">{item.satuan || 'Pcs'}</span>
+                          </td>
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
+                            {status === 'Tersedia' && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900">
+                                Tersedia
+                              </span>
+                            )}
+                            {status === 'Stok Menipis' && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900">
+                                Stok Menipis
+                              </span>
+                            )}
+                            {status === 'Stok Habis' && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-900">
+                                Stok Habis
+                              </span>
+                            )}
+                            {status === 'Tidak Aktif' && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                Tidak Aktif
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
