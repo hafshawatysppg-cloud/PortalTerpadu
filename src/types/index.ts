@@ -1045,6 +1045,7 @@ export * from './documentTemplate';
 // --- DAFTAR PETUGAS & SLIP GAJI HARIAN ---
 export interface Petugas {
   id: string; // e.g. 'PTG-001'
+  idPetugas?: string; // Kode unik 4 karakter (2 huruf kapital + 2 angka), e.g. 'HF42'
   nomor: string; // Nomer urut/ID petugas, e.g. '01', '02', 'PTG-001'
   nama: string; // Nama lengkap petugas
   jabatan: string; // Jabatan petugas
@@ -1059,6 +1060,32 @@ export interface Petugas {
   namaBank?: string;
   keterangan?: string;
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AbsensiWajahRecord {
+  id: string;
+  idPetugas: string;
+  namaPetugas: string;
+  jabatan: string;
+  tanggal: string;
+  jamAbsen: string;
+  jenisAbsen: 'MASUK' | 'PULANG';
+  fotoWajah: string;
+  latitude: number;
+  longitude: number;
+  jarakMeter: number;
+  statusLokasi: string;
+  createdAt?: string;
+}
+
+export interface PengaturanLokasiSppg {
+  id?: number;
+  namaLokasi: string;
+  latitude: number;
+  longitude: number;
+  radiusMeter: number;
+  updatedBy?: string;
   updatedAt?: string;
 }
 

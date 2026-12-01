@@ -27,6 +27,7 @@ import documentTemplateRoutes from './routes/documentTemplate';
 import distribusiRoutes, { laporanDistribusiRouter } from './routes/distribusi';
 import foodWasteRoutes from './routes/foodWaste';
 import petugasRoutes from './routes/petugas';
+import { absensiPetugasRouter, lokasiSppgRouter } from './routes/absensiWajah';
 import mysqlOperationalRoutes from './routes/mysqlOperational';
 import { bahanTkpiRouter, masterMenuRouter, siklusMenuRouter } from './routes/nutritionTkpi';
 import {
@@ -312,6 +313,10 @@ async function startServer() {
   app.use('/api/food-waste', foodWasteRoutes);
   app.use('/api/v1/petugas', petugasRoutes);
   app.use('/api/petugas', petugasRoutes);
+  app.use('/api/v1/absensi-petugas', absensiPetugasRouter);
+  app.use('/api/absensi-petugas', absensiPetugasRouter);
+  app.use('/api/v1/lokasi-sppg', lokasiSppgRouter);
+  app.use('/api/lokasi-sppg', lokasiSppgRouter);
   app.use('/api/mysql', mysqlOperationalRoutes);
   app.use('/api/bahan-tkpi', bahanTkpiRouter);
   app.use('/api/master-menu', masterMenuRouter);

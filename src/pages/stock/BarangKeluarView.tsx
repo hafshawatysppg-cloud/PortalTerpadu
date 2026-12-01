@@ -5,6 +5,20 @@ import {
 } from 'lucide-react';
 import { MasterBarang, StockMovement } from '../../types';
 
+const getLocalDateString = (offsetDays = 0): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const formatIndoDate = (dateStr: string): string => {
+  if (!dateStr) return '-';
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+};
+
 export const BarangKeluarView: React.FC = () => {
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -16,6 +30,7 @@ export const BarangKeluarView: React.FC = () => {
   const [pergudanganMethod, setPergudanganMethod] = useState<'FIFO' | 'FEFO'>('FIFO');
   
   // Input values
+  const [tanggalKeluar, setTanggalKeluar] = useState<string>(() => getLocalDateString(0));
   const [sisaStokInput, setSisaStokInput] = useState<string>('');
   const [jumlahKeluarInput, setJumlahKeluarInput] = useState<string>('1');
   const [penerimaTujuan, setPenerimaTujuan] = useState('');
@@ -87,6 +102,11 @@ export const BarangKeluarView: React.FC = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    if (!tanggalKeluar) {
+      setErrorMsg('Pilih Tanggal Barang Keluar terlebih dahulu.');
+      return;
+    }
+
     if (!selectedBarang) {
       setErrorMsg('Silakan pilih bahan terlebih dahulu.');
       return;
@@ -110,6 +130,7 @@ export const BarangKeluarView: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jenis: 'Keluar',
+          tanggal: tanggalKeluar,
           barangId: selectedBarang.id,
           jumlah: calculatedJumlahKeluar,
           penerimaTujuan: penerimaTujuan || 'Dapur SPPG',
@@ -122,9 +143,9 @@ export const BarangKeluarView: React.FC = () => {
       const data = await res.json();
       if (data.success) {
         if (data.data?.isPurged) {
-          setSuccessMsg(`Barang "${selectedBarang.namaBarang}" telah HABIS (sisa 0) dan OTOMATIS DIHAPUS dari inventaris aktif! Catatan pengeluaran tersimpan di riwayat.`);
+          setSuccessMsg(`Barang "${selectedBarang.namaBarang}" pada tanggal ${formatIndoDate(tanggalKeluar)} telah HABIS (sisa 0) dan otomatis dihapus dari inventaris aktif. Catatan pengeluaran tersimpan di riwayat.`);
         } else {
-          setSuccessMsg(`Berhasil mencatat pengeluaran ${selectedBarang.namaBarang} sebanyak ${calculatedJumlahKeluar} ${selectedBarang.satuan}. Sisa stok kini: ${data.data.barangUpdated.stokSekarang} ${selectedBarang.satuan}.`);
+          setSuccessMsg(`Berhasil mencatat pengeluaran ${selectedBarang.namaBarang} (${formatIndoDate(tanggalKeluar)}) sebanyak ${calculatedJumlahKeluar} ${selectedBarang.satuan}. Sisa stok kini: ${data.data.barangUpdated.stokSekarang} ${selectedBarang.satuan}.`);
         }
         setSisaStokInput('');
         setJumlahKeluarInput('1');
@@ -284,6 +305,50 @@ export const BarangKeluarView: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Tanggal Barang Keluar */}
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Tanggal Barang Keluar</span>
+                </label>
+                <div className="inline-flex items-center bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setTanggalKeluar(getLocalDateString(0))}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
+                      tanggalKeluar === getLocalDateString(0)
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Hari Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTanggalKeluar(getLocalDateString(-1))}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
+                      tanggalKeluar === getLocalDateString(-1)
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Kemarin
+                  </button>
+                </div>
+              </div>
+              <input
+                type="date"
+                required
+                value={tanggalKeluar}
+                onChange={(e) => setTanggalKeluar(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                Tercatat pada: <span className="font-bold text-slate-700 dark:text-slate-200">{formatIndoDate(tanggalKeluar)}</span>
+              </p>
+            </div>
+
             {/* Cara Input Barang Keluar */}
             <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">

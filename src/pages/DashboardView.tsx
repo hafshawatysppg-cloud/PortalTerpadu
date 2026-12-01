@@ -36,6 +36,7 @@ import { useAuth } from '../context/AuthContext';
 import { PenerimaManfaatDashboardWidget } from '../components/dashboard/PenerimaManfaatDashboardWidget';
 import { DaftarMenuHarianDashboardWidget } from '../components/dashboard/DaftarMenuHarianDashboardWidget';
 import { KeteranganTugasDivisiWidget } from '../components/dashboard/KeteranganTugasDivisiWidget';
+import { AbsensiPetugasPublicCard } from '../components/dashboard/AbsensiPetugasPublicCard';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../components/document/DocumentSignatures';
@@ -291,6 +292,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </button>
         ))}
       </div>
+
+      {/* Absensi Petugas Publik (Scan Wajah + GPS Radius 15 Meter) */}
+      <AbsensiPetugasPublicCard />
 
       {/* Bento Operational Widgets Grid (Menu Harian + Penerima Manfaat + Tugas Divisi) */}
       <div className="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">

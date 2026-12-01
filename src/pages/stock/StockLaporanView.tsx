@@ -22,13 +22,16 @@ import { DocumentSignatures } from '../../components/document/DocumentSignatures
 
 type QuickRange = 'Hari Ini' | 'Kemarin' | '7 Hari' | 'Bulan Ini' | 'Custom';
 
+const getLocalDateStr = (d: Date = new Date()): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export const StockLaporanView: React.FC = () => {
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filter States
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = useMemo(() => getLocalDateStr(new Date()), []);
   const [startDate, setStartDate] = useState<string>(todayStr);
   const [endDate, setEndDate] = useState<string>(todayStr);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -84,24 +87,60 @@ export const StockLaporanView: React.FC = () => {
     } else if (range === 'Kemarin') {
       const yesterday = new Date(now);
       yesterday.setDate(now.getDate() - 1);
-      const yStr = yesterday.toISOString().split('T')[0];
+      const yStr = getLocalDateStr(yesterday);
       setStartDate(yStr);
       setEndDate(yStr);
     } else if (range === '7 Hari') {
       const sevenDaysAgo = new Date(now);
       sevenDaysAgo.setDate(now.getDate() - 6);
-      setStartDate(sevenDaysAgo.toISOString().split('T')[0]);
+      setStartDate(getLocalDateStr(sevenDaysAgo));
       setEndDate(todayStr);
     } else if (range === 'Bulan Ini') {
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-      setStartDate(firstDay.toISOString().split('T')[0]);
+      setStartDate(getLocalDateStr(firstDay));
       setEndDate(todayStr);
     }
   };
 
-  // Filtered Stock Barang List
+  // Movements in Selected Date Range
+  const movementsInPeriod = useMemo(() => {
+    return movements.filter(m => {
+      const mDate = (m.tanggal || '').split(' ')[0];
+      const matchStart = !startDate || mDate >= startDate;
+      const matchEnd = !endDate || mDate <= endDate;
+      return matchStart && matchEnd;
+    });
+  }, [movements, startDate, endDate]);
+
+  // Filtered Stock Barang List (including items purged from master stock that have transactions in period)
   const filteredBarang = useMemo(() => {
-    return barangList.filter(b => {
+    const combinedList: MasterBarang[] = [...barangList];
+    const existingIds = new Set(barangList.map(b => b.id));
+    const existingCodes = new Set(barangList.map(b => b.kodeBarang));
+
+    movementsInPeriod.forEach(m => {
+      if ((m.jenis === 'Masuk' || m.jenis === 'Keluar') && !existingIds.has(m.barangId) && !existingCodes.has(m.kodeBarang)) {
+        existingIds.add(m.barangId);
+        existingCodes.add(m.kodeBarang);
+        combinedList.push({
+          id: m.barangId,
+          kodeBarang: m.kodeBarang,
+          namaBarang: m.namaBarang,
+          kategoriId: 'KAT-001',
+          kategoriNama: 'Bahan Baku',
+          gudangId: m.gudangId || 'GDG-001',
+          gudangNama: m.gudangNama || 'Gudang Utama',
+          satuan: m.satuan || 'Pcs',
+          stokSekarang: 0,
+          barcode: m.kodeBarang || '',
+          status: 'Arsip',
+          hargaSatuan: m.hargaSatuan || 0,
+          updatedAt: m.tanggal
+        });
+      }
+    });
+
+    return combinedList.filter(b => {
       const matchKategori = 
         selectedKategori === 'Semua Kategori' || 
         (b.kategoriNama || '').toLowerCase() === selectedKategori.toLowerCase();
@@ -115,40 +154,58 @@ export const StockLaporanView: React.FC = () => {
 
       return matchKategori && matchSearch;
     });
-  }, [barangList, selectedKategori, searchQuery]);
+  }, [barangList, movementsInPeriod, selectedKategori, searchQuery]);
 
-  // Movements in Selected Date Range
-  const movementsInPeriod = useMemo(() => {
-    return movements.filter(m => {
-      const mDate = (m.tanggal || '').split(' ')[0];
-      const matchStart = !startDate || mDate >= startDate;
-      const matchEnd = !endDate || mDate <= endDate;
-      return matchStart && matchEnd;
-    });
-  }, [movements, startDate, endDate]);
+  // Inbound (Barang Masuk) Movements in Selected Date Range
+  const inboundMovementsInPeriod = useMemo(() => {
+    return movementsInPeriod
+      .filter(m => {
+        if (m.jenis !== 'Masuk') return false;
+
+        const q = searchQuery.toLowerCase().trim();
+        const matchSearch =
+          !q ||
+          m.namaBarang.toLowerCase().includes(q) ||
+          m.kodeBarang.toLowerCase().includes(q) ||
+          (m.referensiNota && m.referensiNota.toLowerCase().includes(q)) ||
+          (m.sumberSupplier && m.sumberSupplier.toLowerCase().includes(q)) ||
+          (m.petugas && m.petugas.toLowerCase().includes(q));
+
+        const matchedBarang = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
+        const mKat = matchedBarang?.kategoriNama || 'Bahan Baku';
+        const matchKategori =
+          selectedKategori === 'Semua Kategori' ||
+          mKat.toLowerCase() === selectedKategori.toLowerCase();
+
+        return matchSearch && matchKategori;
+      })
+      .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+  }, [movementsInPeriod, searchQuery, selectedKategori, barangList]);
 
   // Outbound (Barang Keluar) Movements in Selected Date Range
   const outboundMovementsInPeriod = useMemo(() => {
-    return movementsInPeriod.filter(m => {
-      if (m.jenis !== 'Keluar') return false;
+    return movementsInPeriod
+      .filter(m => {
+        if (m.jenis !== 'Keluar') return false;
 
-      const q = searchQuery.toLowerCase().trim();
-      const matchSearch = 
-        !q ||
-        m.namaBarang.toLowerCase().includes(q) ||
-        m.kodeBarang.toLowerCase().includes(q) ||
-        m.referensiNota.toLowerCase().includes(q) ||
-        (m.penerimaTujuan && m.penerimaTujuan.toLowerCase().includes(q)) ||
-        (m.petugas && m.petugas.toLowerCase().includes(q));
+        const q = searchQuery.toLowerCase().trim();
+        const matchSearch = 
+          !q ||
+          m.namaBarang.toLowerCase().includes(q) ||
+          m.kodeBarang.toLowerCase().includes(q) ||
+          (m.referensiNota && m.referensiNota.toLowerCase().includes(q)) ||
+          (m.penerimaTujuan && m.penerimaTujuan.toLowerCase().includes(q)) ||
+          (m.petugas && m.petugas.toLowerCase().includes(q));
 
-      const matchedBarang = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
-      const mKat = matchedBarang?.kategoriNama || 'Bahan Baku';
-      const matchKategori = 
-        selectedKategori === 'Semua Kategori' || 
-        mKat.toLowerCase() === selectedKategori.toLowerCase();
+        const matchedBarang = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
+        const mKat = matchedBarang?.kategoriNama || 'Bahan Baku';
+        const matchKategori = 
+          selectedKategori === 'Semua Kategori' || 
+          mKat.toLowerCase() === selectedKategori.toLowerCase();
 
-      return matchSearch && matchKategori;
-    });
+        return matchSearch && matchKategori;
+      })
+      .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
   }, [movementsInPeriod, searchQuery, selectedKategori, barangList]);
 
   // Calculate per-item statistics for the main report table
@@ -212,6 +269,14 @@ export const StockLaporanView: React.FC = () => {
   const totalStockAkhirVolume = reportRows.reduce((sum, r) => sum + r.stockAkhir, 0);
   const totalEstimasiNilaiStock = reportRows.reduce((sum, r) => sum + r.totalNilai, 0);
 
+  // Inbound Table Summary Stats
+  const totalInboundTransCount = inboundMovementsInPeriod.length;
+  const totalInboundVolume = inboundMovementsInPeriod.reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
+  const totalInboundNilai = inboundMovementsInPeriod.reduce((sum, m) => {
+    const itemPrice = typeof customPrices[m.barangId] === 'number' ? (customPrices[m.barangId] as number) : (m.hargaSatuan || 0);
+    return sum + (m.totalHarga || (m.jumlah * itemPrice));
+  }, 0);
+
   // Outbound Table Summary Stats
   const totalOutboundTransCount = outboundMovementsInPeriod.length;
   const totalOutboundVolume = outboundMovementsInPeriod.reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
@@ -230,9 +295,14 @@ export const StockLaporanView: React.FC = () => {
     setCustomPrices(prev => ({ ...prev, [barangId]: isNaN(cleanNum) ? '' : cleanNum }));
   };
 
-  // Date Label Formatter
+  // Date Label Formatter (timezone-safe for YYYY-MM-DD)
   const formatHariTanggal = (dStr: string) => {
     if (!dStr) return '';
+    const parts = dStr.split('-').map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const d = new Date(parts[0], parts[1] - 1, parts[2]);
+      return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
     const d = new Date(dStr);
     if (isNaN(d.getTime())) return dStr;
     return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -264,16 +334,37 @@ export const StockLaporanView: React.FC = () => {
     const worksheet1 = XLSX.utils.json_to_sheet(stockData);
     XLSX.utils.book_append_sheet(workbook, worksheet1, 'Stock_Opname');
 
-    // Sheet 2: Laporan History Barang Keluar (Updated Columns)
+    // Sheet 2: Laporan History Barang Masuk
+    const inboundData = inboundMovementsInPeriod.map((m, idx) => {
+      const itemPrice = typeof customPrices[m.barangId] === 'number' ? (customPrices[m.barangId] as number) : (m.hargaSatuan || 0);
+      const totalRp = m.totalHarga || (m.jumlah * itemPrice);
+
+      return {
+        'No': idx + 1,
+        'Tanggal Barang Masuk': m.tanggal,
+        'Nama Barang': m.namaBarang,
+        'Satuan': m.satuan || 'Pcs',
+        'Jumlah Masuk': m.jumlah,
+        'Harga Satuan': itemPrice || 0,
+        'Total Nilai': totalRp || 0,
+        'Supplier / Catatan': m.sumberSupplier || m.keterangan || '-',
+        'Petugas': m.petugas || 'Admin'
+      };
+    });
+
+    const worksheet2 = XLSX.utils.json_to_sheet(inboundData);
+    XLSX.utils.book_append_sheet(workbook, worksheet2, 'History_Barang_Masuk');
+
+    // Sheet 3: Laporan History Barang Keluar (Updated Columns)
     const outboundData = outboundMovementsInPeriod.map((m, idx) => {
       const itemPrice = typeof customPrices[m.barangId] === 'number' ? (customPrices[m.barangId] as number) : (m.hargaSatuan || 0);
       const totalRp = m.totalHarga || (m.jumlah * itemPrice);
       const matchedItem = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
-      const sisaStock = matchedItem ? matchedItem.stokSekarang : '-';
+      const sisaStock = m.sisaStock !== undefined ? m.sisaStock : (matchedItem ? matchedItem.stokSekarang : '-');
 
       return {
         'No': idx + 1,
-        'Tanggal & Jam': m.tanggal,
+        'Tanggal Barang Keluar': m.tanggal,
         'Nama Barang': m.namaBarang,
         'Satuan': m.satuan || 'Pcs',
         'Jumlah Keluar': m.jumlah,
@@ -284,8 +375,8 @@ export const StockLaporanView: React.FC = () => {
       };
     });
 
-    const worksheet2 = XLSX.utils.json_to_sheet(outboundData);
-    XLSX.utils.book_append_sheet(workbook, worksheet2, 'History_Barang_Keluar');
+    const worksheet3 = XLSX.utils.json_to_sheet(outboundData);
+    XLSX.utils.book_append_sheet(workbook, worksheet3, 'History_Barang_Keluar');
 
     XLSX.writeFile(workbook, `Laporan_Stock_Opname_${startDate}_sd_${endDate}.xlsx`);
   };
@@ -337,7 +428,7 @@ export const StockLaporanView: React.FC = () => {
     const totalStockAwal = reportRows.reduce((a, b) => a + b.stockAwal, 0);
     const totalStockAkhir = reportRows.reduce((a, b) => a + b.stockAkhir, 0);
     stockRows.push([
-      'TOT AL',
+      'TOTAL',
       `Total (${reportRows.length} Bahan)`,
       '-',
       totalStockAwal,
@@ -367,7 +458,56 @@ export const StockLaporanView: React.FC = () => {
 
     let finalY = (doc as any).lastAutoTable?.finalY || 120;
 
-    // Table 2: Laporan History Barang Keluar
+    // Table 2: Laporan History Barang Masuk
+    if (finalY > 210) {
+      doc.addPage();
+      finalY = 15;
+    }
+
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'bold');
+    doc.text('LAPORAN HISTORY BARANG MASUK', 105, finalY + 10, { align: 'center' });
+
+    const inboundColumns = ['No', 'Tgl Barang Masuk', 'Nama Barang', 'Satuan', 'Jumlah Masuk', 'Harga Satuan', 'Total Nilai', 'Petugas'];
+    const inboundRows: any[] = inboundMovementsInPeriod.map((m, idx) => {
+      const itemPrice = typeof customPrices[m.barangId] === 'number'
+        ? (customPrices[m.barangId] as number)
+        : (m.hargaSatuan || 0);
+      const totalRp = m.totalHarga || (m.jumlah * itemPrice);
+
+      return [
+        idx + 1,
+        m.tanggal,
+        m.namaBarang,
+        m.satuan || 'Pcs',
+        `+${m.jumlah}`,
+        itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-',
+        totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-',
+        m.petugas || 'Admin'
+      ];
+    });
+
+    autoTable(doc, {
+      head: [inboundColumns],
+      body: inboundRows.length > 0 ? inboundRows : [['-', '-', 'Tidak ada data barang masuk', '-', '-', '-', '-', '-']],
+      startY: finalY + 14,
+      theme: 'grid',
+      headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
+      styles: { fontSize: 7.5, cellPadding: 1.5, textColor: [0, 0, 0] },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { cellWidth: 28 },
+        3: { halign: 'center', cellWidth: 14 },
+        4: { halign: 'center', cellWidth: 18 },
+        5: { halign: 'right', cellWidth: 24 },
+        6: { halign: 'right', cellWidth: 26 },
+        7: { cellWidth: 22 }
+      }
+    });
+
+    finalY = (doc as any).lastAutoTable?.finalY || finalY + 30;
+
+    // Table 3: Laporan History Barang Keluar
     if (finalY > 210) {
       doc.addPage();
       finalY = 15;
@@ -377,14 +517,14 @@ export const StockLaporanView: React.FC = () => {
     doc.setFont('helvetica', 'bold');
     doc.text('LAPORAN HISTORY BARANG KELUAR', 105, finalY + 10, { align: 'center' });
 
-    const outboundColumns = ['No', 'Tanggal & Jam', 'Nama Barang', 'Satuan', 'Jumlah Keluar', 'Harga Satuan', 'Total Nilai', 'Sisa Stock', 'Petugas'];
+    const outboundColumns = ['No', 'Tgl Barang Keluar', 'Nama Barang', 'Satuan', 'Jumlah Keluar', 'Harga Satuan', 'Total Nilai', 'Sisa Stock', 'Petugas'];
     const outboundRows: any[] = outboundMovementsInPeriod.map((m, idx) => {
       const itemPrice = typeof customPrices[m.barangId] === 'number' 
         ? (customPrices[m.barangId] as number) 
         : (m.hargaSatuan || 0);
       const totalRp = m.totalHarga || (m.jumlah * itemPrice);
       const matchedItem = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
-      const sisaStock = matchedItem ? matchedItem.stokSekarang : '-';
+      const sisaStock = m.sisaStock !== undefined ? m.sisaStock : (matchedItem ? matchedItem.stokSekarang : '-');
 
       return [
         idx + 1,
@@ -665,8 +805,8 @@ export const StockLaporanView: React.FC = () => {
         {/* Banner Bar Above Table */}
         <div className="px-5 py-3.5 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/60 text-[#046c4e] dark:text-emerald-400 font-bold text-xs rounded-full border border-emerald-200 dark:border-emerald-900">
-              <span className="w-2 h-2 rounded-full bg-[#046c4e] dark:bg-emerald-400 animate-pulse"></span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/60 text-[#046c4e] dark:text-emerald-400 font-bold text-xs rounded-xl border border-emerald-200 dark:border-emerald-900">
+              <Calendar className="w-3.5 h-3.5" />
               Periode Laporan: <span className="font-extrabold">{periodHariLabel}</span>
             </span>
           </div>
@@ -862,14 +1002,14 @@ export const StockLaporanView: React.FC = () => {
                     : (m.hargaSatuan || 0);
                   const totalRp = m.totalHarga || (m.jumlah * itemPrice);
                   const matchedItem = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
-                  const sisaStock = matchedItem ? matchedItem.stokSekarang : '-';
+                  const sisaStock = m.sisaStock !== undefined ? m.sisaStock : (matchedItem ? matchedItem.stokSekarang : '-');
 
                   return (
                     <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
                       <td className="py-3.5 px-4 text-center font-mono text-slate-400 font-medium">
                         {idx + 1}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap tabular-nums">
                         {m.tanggal}
                       </td>
                       <td className="py-3.5 px-4">
@@ -931,6 +1071,130 @@ export const StockLaporanView: React.FC = () => {
         </div>
       </div>
 
+      {/* 5B. THIRD TABLE: LAPORAN HISTORY BARANG MASUK (Screen View) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden print:hidden space-y-0">
+        <div className="p-5 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="px-2.5 py-0.5 bg-emerald-400/20 border border-emerald-300/30 text-emerald-200 text-[10px] font-extrabold uppercase rounded-md">
+                Audit Inbound History
+              </span>
+              <span className="text-xs text-emerald-100">
+                Periode: {periodHariLabel}
+              </span>
+            </div>
+            <h2 className="text-lg font-extrabold text-white flex items-center gap-2">
+              <Boxes className="w-5 h-5 text-emerald-300" />
+              Laporan History Barang Masuk
+            </h2>
+            <p className="text-xs text-emerald-100/80 mt-0.5">
+              Rincian penerimaan barang masuk gudang sesuai tanggal barang masuk yang tercatat.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="px-3.5 py-1.5 bg-emerald-950/60 border border-emerald-700 rounded-xl text-right">
+              <span className="text-[10px] text-emerald-200 block uppercase font-bold">Total Transaksi</span>
+              <span className="text-sm font-black text-white tabular-nums">{totalInboundTransCount} Tx</span>
+            </div>
+            <div className="px-3.5 py-1.5 bg-emerald-950/60 border border-emerald-700 rounded-xl text-right">
+              <span className="text-[10px] text-emerald-200 block uppercase font-bold">Total Volume</span>
+              <span className="text-sm font-black text-emerald-300 tabular-nums">+{totalInboundVolume} Pcs/Kg</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-800 text-slate-200 font-extrabold uppercase text-[11px] tracking-wider border-b border-slate-700">
+                <th className="py-3.5 px-4 text-center w-12">NO</th>
+                <th className="py-3.5 px-4">TGL BARANG MASUK</th>
+                <th className="py-3.5 px-4">NAMA BARANG</th>
+                <th className="py-3.5 px-4 text-center">SATUAN</th>
+                <th className="py-3.5 px-4 text-center">JUMLAH MASUK</th>
+                <th className="py-3.5 px-4 text-right">HARGA SATUAN</th>
+                <th className="py-3.5 px-4 text-right">TOTAL NILAI</th>
+                <th className="py-3.5 px-4">SUPPLIER / CATATAN</th>
+                <th className="py-3.5 px-4">PETUGAS</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
+              {inboundMovementsInPeriod.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-slate-400 italic">
+                    Tidak ada riwayat barang masuk ditemukan dalam periode tanggal {periodHariLabel}.
+                  </td>
+                </tr>
+              ) : (
+                inboundMovementsInPeriod.map((m, idx) => {
+                  const itemPrice = typeof customPrices[m.barangId] === 'number'
+                    ? (customPrices[m.barangId] as number)
+                    : (m.hargaSatuan || 0);
+                  const totalRp = m.totalHarga || (m.jumlah * itemPrice);
+
+                  return (
+                    <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+                      <td className="py-3.5 px-4 text-center font-mono text-slate-400 font-medium">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap tabular-nums">
+                        {m.tanggal}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-slate-900 dark:text-slate-100">
+                          {m.namaBarang}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          {m.kodeBarang}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-center font-medium">
+                        {m.satuan || 'Pcs'}
+                      </td>
+                      <td className="py-3.5 px-4 text-center">
+                        <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-extrabold text-xs rounded-lg inline-block font-mono">
+                          +{m.jumlah}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-slate-600 dark:text-slate-400">
+                        {itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-'}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                        {totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-'}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400">
+                        {m.sumberSupplier || m.keterangan || '-'}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 font-medium">
+                        {m.petugas || 'Admin'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            {inboundMovementsInPeriod.length > 0 && (
+              <tfoot>
+                <tr className="bg-slate-100 dark:bg-slate-800/90 font-extrabold text-slate-900 dark:text-white border-t-2 border-slate-300 dark:border-slate-700">
+                  <td colSpan={4} className="py-3.5 px-4 text-right uppercase text-xs tracking-wider">
+                    TOTAL TRANSAKSI MASUK ({periodHariLabel}):
+                  </td>
+                  <td className="py-3.5 px-4 text-center font-mono text-emerald-600 dark:text-emerald-400 text-sm">
+                    +{totalInboundVolume}
+                  </td>
+                  <td className="py-3.5 px-4 text-right text-xs text-slate-400">-</td>
+                  <td className="py-3.5 px-4 text-right font-mono text-slate-900 dark:text-white text-sm">
+                    {totalInboundNilai > 0 ? `Rp ${totalInboundNilai.toLocaleString('id-ID')}` : '-'}
+                  </td>
+                  <td className="py-3.5 px-4" colSpan={2}></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
+
       {/* ========================================================================= */}
       {/* 6. OFFICIAL PRINT DOCUMENT CONTAINER (Rendered only when window.print())   */}
       {/* ========================================================================= */}
@@ -938,9 +1202,10 @@ export const StockLaporanView: React.FC = () => {
         {/* Header Kop Surat dari Master Template Dokumen (Single Source of Truth) */}
         <GlobalReportHeader
           documentTypeId="stock-laporan"
+          documentDate={periodHariLabel}
           metadata={[
             { label: 'Hari & Tanggal', value: periodHariLabel },
-            { label: 'Rentang Periode', value: quickRange }
+            { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` }
           ]}
         />
 
@@ -978,7 +1243,7 @@ export const StockLaporanView: React.FC = () => {
           </tbody>
           <tfoot>
             <tr className="font-extrabold bg-slate-100 border-t-2 border-slate-900">
-              <td className="border border-slate-900 p-1.5 text-center">TOT AL</td>
+              <td className="border border-slate-900 p-1.5 text-center">TOTAL</td>
               <td className="border border-slate-900 p-1.5">Total ({reportRows.length} Bahan)</td>
               <td className="border border-slate-900 p-1.5 text-center">-</td>
               <td className="border border-slate-900 p-1.5 text-center font-mono">{reportRows.reduce((a, b) => a + b.stockAwal, 0)}</td>
@@ -992,7 +1257,63 @@ export const StockLaporanView: React.FC = () => {
           </tfoot>
         </table>
 
-        {/* Tabel 2: History Barang Keluar */}
+        {/* Tabel 2: History Barang Masuk */}
+        <div className="pt-4 space-y-2">
+          <h3 className="text-xs font-black uppercase text-center">
+            LAPORAN HISTORY BARANG MASUK
+          </h3>
+          <table className="w-full border-collapse border border-slate-900 text-[10px]">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
+                <th className="border border-slate-900 p-1 w-6">No</th>
+                <th className="border border-slate-900 p-1 w-24">Tgl Barang Masuk</th>
+                <th className="border border-slate-900 p-1 text-left">Nama Barang</th>
+                <th className="border border-slate-900 p-1 w-12">Satuan</th>
+                <th className="border border-slate-900 p-1 w-16">Jumlah Masuk</th>
+                <th className="border border-slate-900 p-1 w-20">Harga Satuan</th>
+                <th className="border border-slate-900 p-1 w-22">Total Nilai</th>
+                <th className="border border-slate-900 p-1 w-24">Supplier / Catatan</th>
+                <th className="border border-slate-900 p-1 w-16">Petugas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inboundMovementsInPeriod.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="border border-slate-900 p-2 text-center italic">
+                    Tidak ada data barang masuk
+                  </td>
+                </tr>
+              ) : (
+                inboundMovementsInPeriod.map((m, idx) => {
+                  const itemPrice = typeof customPrices[m.barangId] === 'number'
+                    ? (customPrices[m.barangId] as number)
+                    : (m.hargaSatuan || 0);
+                  const totalRp = m.totalHarga || (m.jumlah * itemPrice);
+
+                  return (
+                    <tr key={m.id} className="border-b border-slate-800">
+                      <td className="border border-slate-900 p-1 text-center font-mono">{idx + 1}</td>
+                      <td className="border border-slate-900 p-1 font-mono text-[9px] tabular-nums">{m.tanggal}</td>
+                      <td className="border border-slate-900 p-1 font-bold">{m.namaBarang}</td>
+                      <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
+                      <td className="border border-slate-900 p-1 text-center font-mono font-bold">+{m.jumlah}</td>
+                      <td className="border border-slate-900 p-1 text-right font-mono">
+                        {itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-'}
+                      </td>
+                      <td className="border border-slate-900 p-1 text-right font-mono font-bold">
+                        {totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-'}
+                      </td>
+                      <td className="border border-slate-900 p-1">{m.sumberSupplier || m.keterangan || '-'}</td>
+                      <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Tabel 3: History Barang Keluar */}
         <div className="pt-4 space-y-2">
           <h3 className="text-xs font-black uppercase text-center">
             LAPORAN HISTORY BARANG KELUAR
@@ -1001,7 +1322,7 @@ export const StockLaporanView: React.FC = () => {
             <thead>
               <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
                 <th className="border border-slate-900 p-1 w-6">No</th>
-                <th className="border border-slate-900 p-1 w-24">Tanggal & Jam</th>
+                <th className="border border-slate-900 p-1 w-24">Tgl Barang Keluar</th>
                 <th className="border border-slate-900 p-1 text-left">Nama Barang</th>
                 <th className="border border-slate-900 p-1 w-12">Satuan</th>
                 <th className="border border-slate-900 p-1 w-16">Jumlah Keluar</th>
@@ -1025,12 +1346,12 @@ export const StockLaporanView: React.FC = () => {
                     : (m.hargaSatuan || 0);
                   const totalRp = m.totalHarga || (m.jumlah * itemPrice);
                   const matchedItem = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
-                  const sisaStock = matchedItem ? matchedItem.stokSekarang : '-';
+                  const sisaStock = m.sisaStock !== undefined ? m.sisaStock : (matchedItem ? matchedItem.stokSekarang : '-');
 
                   return (
                     <tr key={m.id} className="border-b border-slate-800">
                       <td className="border border-slate-900 p-1 text-center font-mono">{idx + 1}</td>
-                      <td className="border border-slate-900 p-1 font-mono text-[9px]">{m.tanggal}</td>
+                      <td className="border border-slate-900 p-1 font-mono text-[9px] tabular-nums">{m.tanggal}</td>
                       <td className="border border-slate-900 p-1 font-bold">{m.namaBarang}</td>
                       <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
                       <td className="border border-slate-900 p-1 text-center font-mono font-bold">-{m.jumlah}</td>

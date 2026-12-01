@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowDownRight, Search, FileSpreadsheet, FileText, Download, Calendar, Filter, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ArrowDownRight, Search, FileSpreadsheet, FileText, RefreshCw, Printer } from 'lucide-react';
 import { StockMovement } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 autoTable; // side effect import check
 import autoTable from 'jspdf-autotable';
+import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
+import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
+import { DocumentSignatures } from '../../components/document/DocumentSignatures';
 
 export const HistoryBarangMasukView: React.FC = () => {
   const { data: realtimeMovements } = useFirestoreRealtime<StockMovement>('stockMovements');
@@ -43,20 +46,30 @@ export const HistoryBarangMasukView: React.FC = () => {
     fetchHistory();
   }, []);
 
-  const filtered = movements.filter(m => {
-    const matchSearch =
-      m.namaBarang.toLowerCase().includes(search.toLowerCase()) ||
-      m.kodeBarang.toLowerCase().includes(search.toLowerCase()) ||
-      m.referensiNota.toLowerCase().includes(search.toLowerCase()) ||
-      (m.sumberSupplier && m.sumberSupplier.toLowerCase().includes(search.toLowerCase())) ||
-      (m.petugas && m.petugas.toLowerCase().includes(search.toLowerCase()));
+  const filtered = useMemo(() => {
+    return movements
+      .filter(m => {
+        const matchSearch =
+          m.namaBarang.toLowerCase().includes(search.toLowerCase()) ||
+          m.kodeBarang.toLowerCase().includes(search.toLowerCase()) ||
+          (m.referensiNota || '').toLowerCase().includes(search.toLowerCase()) ||
+          (m.sumberSupplier && m.sumberSupplier.toLowerCase().includes(search.toLowerCase())) ||
+          (m.petugas && m.petugas.toLowerCase().includes(search.toLowerCase()));
 
-    const mDate = m.tanggal.split(' ')[0];
-    const matchStart = !dateStart || mDate >= dateStart;
-    const matchEnd = !dateEnd || mDate <= dateEnd;
+        const mDate = (m.tanggal || '').split(' ')[0];
+        const matchStart = !dateStart || mDate >= dateStart;
+        const matchEnd = !dateEnd || mDate <= dateEnd;
 
-    return matchSearch && matchStart && matchEnd;
-  });
+        return matchSearch && matchStart && matchEnd;
+      })
+      .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+  }, [movements, search, dateStart, dateEnd]);
+
+  const periodLabel = useMemo(() => {
+    if (!dateStart && !dateEnd) return 'Semua Periode';
+    if (dateStart && dateEnd && dateStart === dateEnd) return dateStart;
+    return `${dateStart || '...'} s/d ${dateEnd || '...'}`;
+  }, [dateStart, dateEnd]);
 
   const totalVolume = filtered.reduce((acc, m) => acc + (Number(m.jumlah) || 0), 0);
   const totalNilai = filtered.reduce((acc, m) => acc + (Number(m.totalHarga) || (m.jumlah * (m.hargaSatuan || 0))), 0);
@@ -88,9 +101,9 @@ export const HistoryBarangMasukView: React.FC = () => {
     doc.setFontSize(14);
     doc.text('RIWAYAT TRANSAKSI BARANG MASUK (INBOUND LOG)', 14, 15);
     doc.setFontSize(9);
-    doc.text(`Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Item: ${filtered.length}`, 14, 22);
+    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Item: ${filtered.length}`, 14, 22);
 
-    const tableColumn = ['No', 'Tanggal', 'Ref Nota', 'Supplier', 'Barang', 'Jumlah', 'Total Nilai (Rp)', 'Petugas'];
+    const tableColumn = ['No', 'Tgl Barang Masuk', 'Ref Nota', 'Supplier', 'Barang', 'Jumlah', 'Total Nilai (Rp)', 'Petugas'];
     const tableRows = filtered.map((m, idx) => [
       idx + 1,
       m.tanggal,
@@ -110,16 +123,18 @@ export const HistoryBarangMasukView: React.FC = () => {
       styles: { fontSize: 8 }
     });
 
-    doc.save(`History_Barang_Masuk_${new Date().toISOString().split('T')[0]}.pdf`);
+    const d = new Date();
+    const localDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    doc.save(`History_Barang_Masuk_${localDate}.pdf`);
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print:space-y-0">
       {/* Top Banner Header */}
-      <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-extrabold uppercase rounded-full">
+            <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-extrabold uppercase rounded-md">
               Audit Inbound Log
             </span>
             <span className="text-xs text-slate-500">Rekapitulasi Restock & Pengadaan Goods-In</span>
@@ -129,49 +144,55 @@ export const HistoryBarangMasukView: React.FC = () => {
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={fetchHistory}
-            className="p-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl hover:bg-slate-200 transition"
+            className="p-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl hover:bg-slate-200 transition cursor-pointer"
             title="Refresh Log"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
             onClick={exportExcel}
-            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" /> Export Excel
           </button>
           <button
             onClick={exportPDF}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <FileText className="w-4 h-4" /> Export PDF
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Printer className="w-4 h-4" /> Cetak / Print
           </button>
         </div>
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 print:hidden">
         <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
           <span className="text-xs font-medium text-slate-500 block">Total Transaksi Masuk</span>
-          <span className="text-2xl font-black text-slate-900 dark:text-slate-100">{filtered.length} Transaksi</span>
+          <span className="text-2xl font-black text-slate-900 dark:text-slate-100 tabular-nums">{filtered.length} Transaksi</span>
         </div>
         <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
           <span className="text-xs font-medium text-slate-500 block">Total Volume Barang Masuk</span>
-          <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">+{totalVolume.toLocaleString('id-ID')} Pcs/Kg</span>
+          <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">+{totalVolume.toLocaleString('id-ID')} Pcs/Kg</span>
         </div>
         <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
           <span className="text-xs font-medium text-slate-500 block">Total Nilai Pembelian (Rp)</span>
-          <span className="text-xl font-black text-blue-600 dark:text-blue-400">
+          <span className="text-xl font-black text-blue-600 dark:text-blue-400 tabular-nums">
             Rp {totalNilai.toLocaleString('id-ID')}
           </span>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs flex flex-col md:flex-row items-center gap-3">
+      <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs flex flex-col md:flex-row items-center gap-3 print:hidden">
         <div className="relative flex-1 w-full">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -188,24 +209,24 @@ export const HistoryBarangMasukView: React.FC = () => {
             type="date"
             value={dateStart}
             onChange={(e) => setDateStart(e.target.value)}
-            className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"
+            className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs tabular-nums"
           />
           <span className="text-xs text-slate-400">s/d</span>
           <input
             type="date"
             value={dateEnd}
             onChange={(e) => setDateEnd(e.target.value)}
-            className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"
+            className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs tabular-nums"
           />
         </div>
       </div>
 
       {/* Main Table */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-x-auto print:hidden">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
-              <th className="p-3">Tanggal & Jam</th>
+              <th className="p-3">Tgl Barang Masuk</th>
               <th className="p-3">Ref Nota / PO</th>
               <th className="p-3">Supplier / Sumber</th>
               <th className="p-3">Barang & SKU</th>
@@ -225,18 +246,18 @@ export const HistoryBarangMasukView: React.FC = () => {
             ) : (
               filtered.map((m) => (
                 <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-                  <td className="p-3 font-mono text-[11px] text-slate-500">{m.tanggal}</td>
+                  <td className="p-3 font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap">{m.tanggal}</td>
                   <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100">{m.referensiNota}</td>
                   <td className="p-3 font-medium">{m.sumberSupplier || 'Toko / Distributor Utama'}</td>
                   <td className="p-3">
                     <div className="font-semibold text-slate-900 dark:text-slate-100">{m.namaBarang}</div>
                     <div className="text-[10px] text-slate-400 font-mono">{m.kodeBarang}</div>
                   </td>
-                  <td className="p-3 text-right font-black text-emerald-600 dark:text-emerald-400">
+                  <td className="p-3 text-right font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
                     +{m.jumlah}
                   </td>
-                  <td className="p-3 text-right">Rp {(m.hargaSatuan || 0).toLocaleString('id-ID')}</td>
-                  <td className="p-3 text-right font-bold text-slate-900 dark:text-slate-100">
+                  <td className="p-3 text-right tabular-nums">Rp {(m.hargaSatuan || 0).toLocaleString('id-ID')}</td>
+                  <td className="p-3 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     Rp {(m.totalHarga || (m.jumlah * (m.hargaSatuan || 0))).toLocaleString('id-ID')}
                   </td>
                   <td className="p-3 text-slate-600 dark:text-slate-400">{m.petugas}</td>
@@ -245,6 +266,64 @@ export const HistoryBarangMasukView: React.FC = () => {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* PRINT DOCUMENT */}
+      <div className="hidden print:block text-slate-900 bg-white p-2 font-sans space-y-4">
+        <GlobalReportHeader
+          documentTypeId="stock-laporan"
+          title="LAPORAN RIWAYAT BARANG MASUK"
+          subTitle="Rekapitulasi Penerimaan & Penambahan Stok Gudang"
+          documentDate={periodLabel}
+          metadata={[
+            { label: 'Periode Tanggal', value: periodLabel },
+            { label: 'Total Transaksi', value: `${filtered.length} Transaksi` },
+            { label: 'Total Volume Masuk', value: `+${totalVolume.toLocaleString('id-ID')} Pcs/Kg` },
+            { label: 'Total Nilai', value: `Rp ${totalNilai.toLocaleString('id-ID')}` }
+          ]}
+        />
+
+        <table className="w-full border-collapse border border-slate-900 text-[10px]">
+          <thead>
+            <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
+              <th className="border border-slate-900 p-1.5 w-8">No</th>
+              <th className="border border-slate-900 p-1.5 w-28">Tgl Barang Masuk</th>
+              <th className="border border-slate-900 p-1.5">Ref Nota / PO</th>
+              <th className="border border-slate-900 p-1.5">Supplier</th>
+              <th className="border border-slate-900 p-1.5 text-left">Nama Barang</th>
+              <th className="border border-slate-900 p-1.5 w-16">Jumlah</th>
+              <th className="border border-slate-900 p-1.5 w-24">Total Nilai (Rp)</th>
+              <th className="border border-slate-900 p-1.5 w-20">Petugas</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="border border-slate-900 p-3 text-center italic">
+                  Tidak ada riwayat barang masuk pada periode ini.
+                </td>
+              </tr>
+            ) : (
+              filtered.map((m, idx) => (
+                <tr key={m.id} className="border-b border-slate-800">
+                  <td className="border border-slate-900 p-1.5 text-center font-mono">{idx + 1}</td>
+                  <td className="border border-slate-900 p-1.5 font-mono tabular-nums">{m.tanggal}</td>
+                  <td className="border border-slate-900 p-1.5 font-mono">{m.referensiNota}</td>
+                  <td className="border border-slate-900 p-1.5">{m.sumberSupplier || '-'}</td>
+                  <td className="border border-slate-900 p-1.5 font-bold">{m.namaBarang}</td>
+                  <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">+{m.jumlah}</td>
+                  <td className="border border-slate-900 p-1.5 text-right font-mono">
+                    Rp {(m.totalHarga || (m.jumlah * (m.hargaSatuan || 0))).toLocaleString('id-ID')}
+                  </td>
+                  <td className="border border-slate-900 p-1.5 text-center">{m.petugas}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <DocumentSignatures documentTypeId="stock-laporan" />
+        <GlobalReportFooter documentTypeId="stock-laporan" />
       </div>
     </div>
   );

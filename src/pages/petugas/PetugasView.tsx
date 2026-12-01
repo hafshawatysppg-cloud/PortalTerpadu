@@ -28,7 +28,10 @@ import {
   CheckSquare,
   ListOrdered,
   UserPlus,
-  History
+  History,
+  Camera,
+  Copy,
+  Shuffle
 } from 'lucide-react';
 import {
   Petugas,
@@ -39,6 +42,8 @@ import {
   MasterDivisi
 } from '../../types';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
+import { AbsensiWajahGpsPanel } from '../../components/petugas/AbsensiWajahGpsPanel';
+import { getAuthHeaders } from '../../lib/authHeaders';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { safeParseJson } from '../../lib/safeJson';
 import {
@@ -86,15 +91,16 @@ function formatHariTanggalIndo(dateStr: string): string {
   }
 }
 
-function resolveTabFromPath(path: string): 'daftar' | 'absensi' | 'riwayat' {
+function resolveTabFromPath(path: string): 'daftar' | 'absensi' | 'absensi-gps' | 'riwayat' {
+  if (path.includes('absensi-gps') || path.includes('scan-wajah')) return 'absensi-gps';
   if (path.includes('riwayat') || path.includes('slip-gaji')) return 'riwayat';
   if (path.includes('absensi')) return 'absensi';
   return 'daftar';
 }
 
 export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petugas', onNavigate }) => {
-  // Determine active tab from URL or state (check riwayat/slip-gaji before absensi since 'riwayat-absensi' contains 'absensi')
-  const [activeTab, setActiveTab] = useState<'daftar' | 'absensi' | 'riwayat'>(
+  // Determine active tab from URL or state (check absensi-gps & riwayat/slip-gaji before absensi)
+  const [activeTab, setActiveTab] = useState<'daftar' | 'absensi' | 'absensi-gps' | 'riwayat'>(
     resolveTabFromPath(currentPath)
   );
 
@@ -102,10 +108,11 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     setActiveTab(resolveTabFromPath(currentPath));
   }, [currentPath]);
 
-  const handleTabSwitch = (tab: 'daftar' | 'absensi' | 'riwayat') => {
+  const handleTabSwitch = (tab: 'daftar' | 'absensi' | 'absensi-gps' | 'riwayat') => {
     setActiveTab(tab);
     if (onNavigate) {
-      if (tab === 'absensi') onNavigate('/petugas/absensi');
+      if (tab === 'absensi-gps') onNavigate('/petugas/absensi-gps');
+      else if (tab === 'absensi') onNavigate('/petugas/absensi');
       else if (tab === 'riwayat') onNavigate('/petugas/riwayat-absensi');
       else onNavigate('/petugas/daftar');
     }
@@ -210,6 +217,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [isSavingPetugas, setIsSavingPetugas] = useState<boolean>(false);
   const [petugasFormError, setPetugasFormError] = useState<string | null>(null);
   const [isResequencing, setIsResequencing] = useState<boolean>(false);
+  const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
 
   // Bulk / Batch Input Modal (supports adding 10, 20, 50+ officers quickly)
   const [isModalBatchPetugasOpen, setIsModalBatchPetugasOpen] = useState<boolean>(false);
@@ -427,13 +435,15 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const filteredPetugas = useMemo(() => {
     return sortPetugasByNomor(
       syncedPetugasList.filter(p => {
+        const qLower = searchPetugas.toLowerCase();
         const matchSearch =
-          p.nama.toLowerCase().includes(searchPetugas.toLowerCase()) ||
-          p.nomor.toLowerCase().includes(searchPetugas.toLowerCase()) ||
-          p.jabatan.toLowerCase().includes(searchPetugas.toLowerCase()) ||
-          (p.divisi || '').toLowerCase().includes(searchPetugas.toLowerCase()) ||
-          (p.kodeDivisi || '').toLowerCase().includes(searchPetugas.toLowerCase()) ||
-          p.alamat.toLowerCase().includes(searchPetugas.toLowerCase());
+          p.nama.toLowerCase().includes(qLower) ||
+          p.nomor.toLowerCase().includes(qLower) ||
+          (p.idPetugas || '').toLowerCase().includes(qLower) ||
+          p.jabatan.toLowerCase().includes(qLower) ||
+          (p.divisi || '').toLowerCase().includes(qLower) ||
+          (p.kodeDivisi || '').toLowerCase().includes(qLower) ||
+          p.alamat.toLowerCase().includes(qLower);
         const matchJabatan =
           filterJabatan === 'Semua' || p.jabatan.toLowerCase() === filterJabatan.toLowerCase();
         const matchStatus = filterStatus === 'Semua' || p.status === filterStatus;
@@ -441,6 +451,54 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       })
     );
   }, [syncedPetugasList, searchPetugas, filterJabatan, filterStatus]);
+
+  const handleCopyPetugasId = async (code?: string) => {
+    const clean = String(code || '').trim().toUpperCase();
+    if (!clean) {
+      showNotif('error', 'ID Petugas belum tersedia.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(clean);
+      showNotif('success', `ID Petugas ${clean} berhasil disalin ke clipboard.`);
+    } catch {
+      showNotif('error', `Gagal menyalin otomatis. ID Petugas: ${clean}`);
+    }
+  };
+
+  const handleRegeneratePetugasId = async (petugas: Petugas) => {
+    if (!petugas?.id || regeneratingId) return;
+    setRegeneratingId(petugas.id);
+    try {
+      const res = await fetch(`/api/petugas/${encodeURIComponent(petugas.id)}/regenerate-id`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      const data = await safeParseJson<{
+        success?: boolean;
+        message?: string;
+        data?: Petugas;
+        allData?: Petugas[];
+      }>(res);
+      if (res.ok && data?.success) {
+        if (Array.isArray(data.allData)) {
+          setPetugasList(sortPetugasByNomor(data.allData));
+        } else if (data.data) {
+          setPetugasList(prev => prev.map(p => (p.id === data.data!.id ? data.data! : p)));
+        }
+        if (editingPetugas && editingPetugas.id === petugas.id && data.data) {
+          setEditingPetugas({ ...editingPetugas, idPetugas: data.data.idPetugas });
+        }
+        showNotif('success', data.message || `ID Petugas ${petugas.nama} berhasil diacak ulang.`);
+      } else {
+        showNotif('error', data?.message || `Gagal mengacak ulang ID Petugas (HTTP ${res.status}).`);
+      }
+    } catch (err: any) {
+      showNotif('error', err?.message || 'Gagal mengacak ulang ID Petugas.');
+    } finally {
+      setRegeneratingId(null);
+    }
+  };
 
   const handleResequenceNomorPetugas = async () => {
     if (isResequencing || petugasList.length === 0) return;
@@ -1372,6 +1430,17 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               )}
             </button>
             <button
+              onClick={() => handleTabSwitch('absensi-gps')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm cursor-pointer ${
+                activeTab === 'absensi-gps'
+                  ? 'bg-white text-indigo-900 shadow-lg scale-105 font-bold'
+                  : 'bg-indigo-900/60 text-indigo-200 hover:bg-indigo-900 border border-indigo-500/30'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+              Scan Wajah &amp; GPS
+            </button>
+            <button
               onClick={() => handleTabSwitch('riwayat')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all shadow-sm cursor-pointer ${
                 activeTab === 'riwayat'
@@ -1562,6 +1631,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 <thead>
                   <tr className="bg-slate-100/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
                     <th className="py-3.5 px-4 text-center w-16">Nomer</th>
+                    <th className="py-3.5 px-4 text-center w-40">ID Petugas</th>
                     <th className="py-3.5 px-4">Nama Petugas</th>
                     <th className="py-3.5 px-4">Jabatan</th>
                     <th className="py-3.5 px-4">Alamat</th>
@@ -1573,14 +1643,14 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
                         <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-500" />
                         Memuat data petugas...
                       </td>
                     </tr>
                   ) : filteredPetugas.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={8} className="py-12 text-center text-slate-400">
                         <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
                         Tidak ada data petugas yang sesuai dengan pencarian atau filter.
                       </td>
@@ -1596,6 +1666,32 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-extrabold text-xs">
                             {petugas.nomor}
                           </span>
+                        </td>
+
+                        {/* ID Petugas Unik 4 Karakter */}
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1">
+                            <span className="font-mono font-extrabold text-xs tracking-wider tabular-nums text-slate-900 dark:text-white">
+                              {petugas.idPetugas || '----'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPetugasId(petugas.idPetugas)}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-emerald-600 transition-colors cursor-pointer"
+                              title="Salin ID Petugas"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={regeneratingId === petugas.id}
+                              onClick={() => handleRegeneratePetugasId(petugas)}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-indigo-600 transition-colors cursor-pointer disabled:opacity-50"
+                              title="Acak Ulang ID Petugas (4 Karakter)"
+                            >
+                              <Shuffle className={`w-3 h-3 ${regeneratingId === petugas.id ? 'animate-spin' : ''}`} />
+                            </button>
+                          </div>
                         </td>
 
                         {/* Nama */}
@@ -2555,6 +2651,9 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
         </div>
       )}
 
+      {/* TAB 4: REKAP ABSENSI SCAN WAJAH & PENGATURAN TITIK GPS SPPG (RADIUS 15M) */}
+      {activeTab === 'absensi-gps' && <AbsensiWajahGpsPanel onNotify={showNotif} />}
+
       {/* ========================================================= */}
       {/* MODAL 1: TAMBAH / EDIT PETUGAS */}
       {/* ========================================================= */}
@@ -2597,7 +2696,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   {/* Nomer Petugas */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Nomer Urut / ID Petugas
+                      Nomer Urut Petugas
                     </label>
                     <input
                       type="text"
@@ -2624,6 +2723,38 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     </select>
                   </div>
                 </div>
+
+                {isPetugasEditMode && editingPetugas.id && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        ID Petugas (PIN 4 Karakter Scan Wajah)
+                      </div>
+                      <div className="font-mono font-extrabold text-sm tracking-widest text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                        {editingPetugas.idPetugas || 'Otomatis saat simpan'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPetugasId(editingPetugas.idPetugas)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={regeneratingId === editingPetugas.id}
+                        onClick={() => handleRegeneratePetugasId(editingPetugas as Petugas)}
+                        className="px-2.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Shuffle className={`w-3.5 h-3.5 ${regeneratingId === editingPetugas.id ? 'animate-spin' : ''}`} />
+                        <span>Acak Ulang</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Nama Petugas */}
                 <div>

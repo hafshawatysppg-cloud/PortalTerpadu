@@ -1,4 +1,5 @@
 import mysql, { type Pool, type RowDataPacket, type ResultSetHeader } from 'mysql2/promise';
+import crypto from 'node:crypto';
 
 let pool: Pool | null = null;
 let poolInitialized = false;
@@ -253,6 +254,62 @@ export async function initMysqlTables(): Promise<{
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS daftar_petugas (
+        id VARCHAR(64) PRIMARY KEY,
+        id_petugas VARCHAR(4) NULL,
+        nomor VARCHAR(20) DEFAULT '',
+        nama VARCHAR(255) NOT NULL,
+        jabatan VARCHAR(150) DEFAULT '',
+        divisi VARCHAR(150) DEFAULT '',
+        kode_divisi VARCHAR(50) DEFAULT '',
+        alamat TEXT NULL,
+        besaran_gaji DECIMAL(14,2) DEFAULT 0,
+        telepon VARCHAR(50) DEFAULT '',
+        status VARCHAR(30) DEFAULT 'Aktif',
+        tanggal_mulai VARCHAR(30) DEFAULT '',
+        nomor_rekening VARCHAR(100) DEFAULT '-',
+        nama_bank VARCHAR(60) DEFAULT 'Tunai',
+        keterangan TEXT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_daftar_petugas_kode (id_petugas),
+        INDEX idx_daftar_petugas_nama (nama)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS absensi_petugas (
+        id VARCHAR(64) PRIMARY KEY,
+        id_petugas VARCHAR(4) NOT NULL,
+        nama_petugas VARCHAR(255) NOT NULL,
+        jabatan VARCHAR(150) DEFAULT '',
+        tanggal VARCHAR(20) NOT NULL,
+        jam_absen VARCHAR(20) NOT NULL,
+        jenis_absen ENUM('MASUK', 'PULANG') NOT NULL DEFAULT 'MASUK',
+        foto_wajah MEDIUMTEXT NULL,
+        latitude DECIMAL(11,8) NOT NULL,
+        longitude DECIMAL(11,8) NOT NULL,
+        jarak_meter DECIMAL(10,2) NOT NULL DEFAULT 0,
+        status_lokasi VARCHAR(60) NOT NULL DEFAULT 'DALAM_RADIUS',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_absensi_petugas_tanggal (tanggal),
+        INDEX idx_absensi_petugas_kode (id_petugas)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS pengaturan_lokasi_sppg (
+        id INT PRIMARY KEY DEFAULT 1,
+        nama_lokasi VARCHAR(255) NOT NULL DEFAULT 'SPPG Hafshawaty',
+        latitude DECIMAL(11,8) NOT NULL,
+        longitude DECIMAL(11,8) NOT NULL,
+        radius_meter INT NOT NULL DEFAULT 15,
+        updated_by VARCHAR(150) DEFAULT 'System',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     const moduleTables = [
       'master_menu',
       'siklus_menu',
@@ -316,6 +373,9 @@ export async function initMysqlTables(): Promise<{
       { table: 'siklus_menu_mysql', column: 'sasaran_kecil', ddl: "VARCHAR(40) DEFAULT 'SD 1-3'" },
       { table: 'siklus_menu_mysql', column: 'sasaran_besar', ddl: "VARCHAR(40) DEFAULT 'SMP/SMA'" },
       { table: 'menu_harian_mysql', column: 'serat_gram', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'daftar_petugas', column: 'id_petugas', ddl: 'VARCHAR(4) NULL' },
+      { table: 'daftar_petugas', column: 'divisi', ddl: "VARCHAR(150) DEFAULT ''" },
+      { table: 'daftar_petugas', column: 'kode_divisi', ddl: "VARCHAR(50) DEFAULT ''" },
     ];
     for (const mig of columnMigrations) {
       try {
@@ -331,6 +391,63 @@ export async function initMysqlTables(): Promise<{
       } catch {
         // Ignore if column already exists or restricted
       }
+    }
+
+    // Ensure unique index on daftar_petugas.id_petugas and backfill missing 4-char codes
+    try {
+      const [idxRows] = await activePool.query<RowDataPacket[]>(
+        "SHOW INDEX FROM daftar_petugas WHERE Column_name = 'id_petugas' AND Non_unique = 0"
+      );
+      if (!Array.isArray(idxRows) || idxRows.length === 0) {
+        await activePool.execute('ALTER TABLE daftar_petugas ADD UNIQUE INDEX uniq_daftar_petugas_kode (id_petugas)');
+      }
+    } catch {
+      // Ignore if index already exists or duplicates exist prior to backfill
+    }
+
+    try {
+      const [petugasRows] = await activePool.query<RowDataPacket[]>(
+        'SELECT id, id_petugas FROM daftar_petugas'
+      );
+      if (Array.isArray(petugasRows) && petugasRows.length > 0) {
+        const usedCodes = new Set<string>();
+        for (const r of petugasRows) {
+          const code = String(r.id_petugas || '').trim().toUpperCase();
+          if (isValidPetugasCode(code)) usedCodes.add(code);
+        }
+        for (const r of petugasRows) {
+          const code = String(r.id_petugas || '').trim().toUpperCase();
+          if (!isValidPetugasCode(code)) {
+            const newCode = generateUniquePetugasCode(usedCodes);
+            usedCodes.add(newCode);
+            await activePool.execute(
+              'UPDATE daftar_petugas SET id_petugas = ? WHERE id = ?',
+              [newCode, String(r.id)]
+            );
+          }
+        }
+      }
+    } catch {
+      // Ignore backfill errors
+    }
+
+    // Ensure pengaturan_lokasi_sppg has default record and legacy radius values are updated to 15
+    try {
+      const [locRows] = await activePool.query<RowDataPacket[]>(
+        'SELECT id, radius_meter FROM pengaturan_lokasi_sppg WHERE id = 1 LIMIT 1'
+      );
+      if (!Array.isArray(locRows) || locRows.length === 0) {
+        await activePool.execute(
+          `INSERT INTO pengaturan_lokasi_sppg (id, nama_lokasi, latitude, longitude, radius_meter, updated_by)
+           VALUES (1, 'SPPG Probolinggo Krejengan Temenggungan', -7.78190000, 113.38940000, 15, 'System')`
+        );
+      } else {
+        await activePool.execute(
+          'UPDATE pengaturan_lokasi_sppg SET radius_meter = 15 WHERE radius_meter IS NULL OR radius_meter <> 15'
+        );
+      }
+    } catch {
+      // Ignore seed error
     }
 
     // Seed master_bahan_tkpi if empty
@@ -460,6 +577,9 @@ export async function getMysqlStatus() {
       'penerima_manfaat',
       'sdm_shift',
       'portal_settings',
+      'daftar_petugas',
+      'absensi_petugas',
+      'pengaturan_lokasi_sppg',
     ],
     lastError: lastMysqlError,
   };
@@ -1482,5 +1602,308 @@ export function createMysqlModuleRepo(tableName: string) {
     },
   };
 }
+
+// ============================================================================
+// 9. DAFTAR PETUGAS, ABSENSI SCAN WAJAH + GPS & LOKASI SPPG REPOSITORIES
+// ============================================================================
+const PETUGAS_CODE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const PETUGAS_CODE_DIGITS = '0123456789';
+
+export function isValidPetugasCode(code: unknown): boolean {
+  if (typeof code !== 'string') return false;
+  return /^[A-Z]{2}\d{2}$/.test(code.trim().toUpperCase());
+}
+
+export function generateUniquePetugasCode(existingCodes: Set<string>): string {
+  for (let attempt = 0; attempt < 5000; attempt++) {
+    const l1 = PETUGAS_CODE_LETTERS[crypto.randomInt(0, PETUGAS_CODE_LETTERS.length)];
+    const l2 = PETUGAS_CODE_LETTERS[crypto.randomInt(0, PETUGAS_CODE_LETTERS.length)];
+    const d1 = PETUGAS_CODE_DIGITS[crypto.randomInt(0, PETUGAS_CODE_DIGITS.length)];
+    const d2 = PETUGAS_CODE_DIGITS[crypto.randomInt(0, PETUGAS_CODE_DIGITS.length)];
+    const candidate = `${l1}${l2}${d1}${d2}`;
+    if (!existingCodes.has(candidate)) {
+      return candidate;
+    }
+  }
+  throw new Error('Gagal menghasilkan ID Petugas unik 4 karakter.');
+}
+
+export function calculateHaversineDistanceMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000; // Earth radius in meters
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c * 100) / 100;
+}
+
+export const mysqlDaftarPetugas = {
+  async list() {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      'SELECT * FROM daftar_petugas ORDER BY CAST(NULLIF(nomor, "") AS UNSIGNED) ASC, created_at ASC'
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      idPetugas: String(r.id_petugas || '').trim().toUpperCase(),
+      nomor: String(r.nomor || ''),
+      nama: String(r.nama || ''),
+      jabatan: String(r.jabatan || ''),
+      divisi: String(r.divisi || ''),
+      kodeDivisi: String(r.kode_divisi || ''),
+      alamat: String(r.alamat || ''),
+      besaranGaji: Number(r.besaran_gaji) || 0,
+      telepon: String(r.telepon || ''),
+      status: (r.status || 'Aktif') as 'Aktif' | 'Cuti' | 'Nonaktif',
+      tanggalMulai: String(r.tanggal_mulai || ''),
+      nomorRekening: String(r.nomor_rekening || '-'),
+      namaBank: String(r.nama_bank || 'Tunai'),
+      keterangan: String(r.keterangan || ''),
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
+    }));
+  },
+
+  async findByCode(code: string) {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+    const clean = String(code || '').trim().toUpperCase();
+    if (!isValidPetugasCode(clean)) return null;
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      'SELECT id, id_petugas, nomor, nama, jabatan, divisi, status FROM daftar_petugas WHERE id_petugas = ? LIMIT 1',
+      [clean]
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      id: String(r.id),
+      idPetugas: String(r.id_petugas || '').toUpperCase(),
+      nomor: String(r.nomor || ''),
+      nama: String(r.nama || ''),
+      jabatan: String(r.jabatan || ''),
+      divisi: String(r.divisi || ''),
+      status: String(r.status || 'Aktif'),
+    };
+  },
+
+  async upsert(record: Record<string, any>): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const cleanCode = String(record.idPetugas || record.id_petugas || '').trim().toUpperCase();
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO daftar_petugas (
+        id, id_petugas, nomor, nama, jabatan, divisi, kode_divisi, alamat,
+        besaran_gaji, telepon, status, tanggal_mulai, nomor_rekening, nama_bank, keterangan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        id_petugas = VALUES(id_petugas),
+        nomor = VALUES(nomor),
+        nama = VALUES(nama),
+        jabatan = VALUES(jabatan),
+        divisi = VALUES(divisi),
+        kode_divisi = VALUES(kode_divisi),
+        alamat = VALUES(alamat),
+        besaran_gaji = VALUES(besaran_gaji),
+        telepon = VALUES(telepon),
+        status = VALUES(status),
+        tanggal_mulai = VALUES(tanggal_mulai),
+        nomor_rekening = VALUES(nomor_rekening),
+        nama_bank = VALUES(nama_bank),
+        keterangan = VALUES(keterangan)`,
+      [
+        String(record.id),
+        isValidPetugasCode(cleanCode) ? cleanCode : null,
+        String(record.nomor || ''),
+        String(record.nama || ''),
+        String(record.jabatan || ''),
+        String(record.divisi || ''),
+        String(record.kodeDivisi || record.kode_divisi || ''),
+        String(record.alamat || ''),
+        Number(record.besaranGaji ?? record.besaran_gaji) || 0,
+        String(record.telepon || ''),
+        String(record.status || 'Aktif'),
+        String(record.tanggalMulai || record.tanggal_mulai || ''),
+        String(record.nomorRekening || record.nomor_rekening || '-'),
+        String(record.namaBank || record.nama_bank || 'Tunai'),
+        String(record.keterangan || ''),
+      ]
+    );
+    return true;
+  },
+
+  async upsertBatch(records: Array<Record<string, any>>): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool || records.length === 0) return false;
+    for (const rec of records) {
+      await mysqlDaftarPetugas.upsert(rec);
+    }
+    return true;
+  },
+
+  async delete(id: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'DELETE FROM daftar_petugas WHERE id = ?',
+      [id]
+    );
+    return result.affectedRows > 0;
+  },
+};
+
+export const mysqlAbsensiPetugas = {
+  async list(filters?: { tanggal?: string; jenisAbsen?: string; search?: string }) {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (filters?.tanggal?.trim()) {
+      conditions.push('tanggal = ?');
+      params.push(filters.tanggal.trim());
+    }
+    if (filters?.jenisAbsen?.trim() && filters.jenisAbsen !== 'Semua') {
+      conditions.push('jenis_absen = ?');
+      params.push(filters.jenisAbsen.trim().toUpperCase());
+    }
+    if (filters?.search?.trim()) {
+      const like = `%${filters.search.trim()}%`;
+      conditions.push('(nama_petugas LIKE ? OR id_petugas LIKE ? OR jabatan LIKE ?)');
+      params.push(like, like, like);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      `SELECT * FROM absensi_petugas ${whereClause} ORDER BY tanggal DESC, jam_absen DESC, created_at DESC LIMIT 300`,
+      params
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      idPetugas: String(r.id_petugas || ''),
+      namaPetugas: String(r.nama_petugas || ''),
+      jabatan: String(r.jabatan || ''),
+      tanggal: String(r.tanggal || ''),
+      jamAbsen: String(r.jam_absen || ''),
+      jenisAbsen: (String(r.jenis_absen || 'MASUK').toUpperCase() === 'PULANG' ? 'PULANG' : 'MASUK') as 'MASUK' | 'PULANG',
+      fotoWajah: String(r.foto_wajah || ''),
+      latitude: Number(r.latitude) || 0,
+      longitude: Number(r.longitude) || 0,
+      jarakMeter: Number(r.jarak_meter) || 0,
+      statusLokasi: String(r.status_lokasi || 'DALAM_RADIUS'),
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+    }));
+  },
+
+  async insert(record: {
+    id: string;
+    idPetugas: string;
+    namaPetugas: string;
+    jabatan: string;
+    tanggal: string;
+    jamAbsen: string;
+    jenisAbsen: 'MASUK' | 'PULANG';
+    fotoWajah: string;
+    latitude: number;
+    longitude: number;
+    jarakMeter: number;
+    statusLokasi: string;
+  }): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const safePhoto = sanitizeMysqlImageUrl(record.fotoWajah);
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO absensi_petugas (
+        id, id_petugas, nama_petugas, jabatan, tanggal, jam_absen, jenis_absen,
+        foto_wajah, latitude, longitude, jarak_meter, status_lokasi
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        record.id,
+        record.idPetugas,
+        record.namaPetugas,
+        record.jabatan,
+        record.tanggal,
+        record.jamAbsen,
+        record.jenisAbsen,
+        safePhoto,
+        record.latitude,
+        record.longitude,
+        record.jarakMeter,
+        record.statusLokasi,
+      ]
+    );
+    return true;
+  },
+
+  async delete(id: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'DELETE FROM absensi_petugas WHERE id = ?',
+      [id]
+    );
+    return result.affectedRows > 0;
+  },
+};
+
+export const mysqlLokasiSppg = {
+  async get() {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      'SELECT * FROM pengaturan_lokasi_sppg WHERE id = 1 LIMIT 1'
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      id: Number(r.id) || 1,
+      namaLokasi: String(r.nama_lokasi || 'SPPG Hafshawaty'),
+      latitude: Number(r.latitude),
+      longitude: Number(r.longitude),
+      radiusMeter: Number(r.radius_meter) || 15,
+      updatedBy: String(r.updated_by || 'System'),
+      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
+    };
+  },
+
+  async upsert(record: {
+    namaLokasi?: string;
+    latitude: number;
+    longitude: number;
+    radiusMeter?: number;
+    updatedBy?: string;
+  }): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const radius = Math.max(5, Math.min(500, Math.round(Number(record.radiusMeter) || 15)));
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO pengaturan_lokasi_sppg (id, nama_lokasi, latitude, longitude, radius_meter, updated_by)
+       VALUES (1, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         nama_lokasi = VALUES(nama_lokasi),
+         latitude = VALUES(latitude),
+         longitude = VALUES(longitude),
+         radius_meter = VALUES(radius_meter),
+         updated_by = VALUES(updated_by)`,
+      [
+        String(record.namaLokasi || 'SPPG Probolinggo Krejengan Temenggungan').slice(0, 255),
+        record.latitude,
+        record.longitude,
+        radius,
+        String(record.updatedBy || 'Admin SPPG').slice(0, 150),
+      ]
+    );
+    return true;
+  },
+};
+
 
 

@@ -59,6 +59,8 @@ import {
   FoodWasteRecord,
   FoodWasteItem,
   Petugas,
+  AbsensiWajahRecord,
+  PengaturanLokasiSppg,
   SlipGajiHarian,
   RekapGajiHarianSummary,
   RekapAbsensiHarian,
@@ -67,6 +69,7 @@ import {
   BastDocument,
   BastStatus
 } from '../../src/types';
+import { generateUniquePetugasCode, isValidPetugasCode } from '../db';
 import {
   resolveDivisiDistribusiName,
   resolvePengawasKeuanganName,
@@ -2546,6 +2549,16 @@ class EnterpriseDataStore {
   public documentTemplate: MasterDocumentTemplateConfig = JSON.parse(JSON.stringify(DEFAULT_MASTER_TEMPLATE_CONFIG));
   public foodWasteRecords: FoodWasteRecord[] = [...initialFoodWasteRecords];
   public petugasList: Petugas[] = [...initialPetugasList];
+  public absensiPetugasRecords: AbsensiWajahRecord[] = [];
+  public pengaturanLokasiSppg: PengaturanLokasiSppg = {
+    id: 1,
+    namaLokasi: 'SPPG Probolinggo Krejengan Temenggungan',
+    latitude: -7.7819,
+    longitude: 113.3894,
+    radiusMeter: 15,
+    updatedBy: 'System',
+    updatedAt: new Date().toISOString()
+  };
   public slipGajiList: SlipGajiHarian[] = [...initialSlipGajiList];
   public rekapAbsensiList: RekapAbsensiHarian[] = [...initialRekapAbsensiList];
   public bastDocuments: BastDocument[] = [...initialBastDocuments];
@@ -4177,7 +4190,37 @@ class EnterpriseDataStore {
     return { updatedPetugas, updatedSlips, updatedAbsensi };
   }
 
+  public ensurePetugasCodes(): Petugas[] {
+    const usedCodes = new Set<string>();
+    for (const p of this.petugasList) {
+      const code = String(p.idPetugas || '').trim().toUpperCase();
+      if (isValidPetugasCode(code) && !usedCodes.has(code)) {
+        usedCodes.add(code);
+      }
+    }
+    let changed = false;
+    this.petugasList = this.petugasList.map(p => {
+      const currentCode = String(p.idPetugas || '').trim().toUpperCase();
+      if (isValidPetugasCode(currentCode)) {
+        if (p.idPetugas !== currentCode) {
+          changed = true;
+          return { ...p, idPetugas: currentCode };
+        }
+        return p;
+      }
+      const nextCode = generateUniquePetugasCode(usedCodes);
+      usedCodes.add(nextCode);
+      changed = true;
+      return { ...p, idPetugas: nextCode };
+    });
+    if (changed) {
+      this.petugasList = this.sortPetugasList(this.petugasList);
+    }
+    return this.petugasList;
+  }
+
   public getPetugasList(): Petugas[] {
+    this.ensurePetugasCodes();
     this.petugasList = this.sortPetugasList(this.petugasList).map(p => {
       const resolved = this.resolveMasterJabatanDivisi({
         rawJabatan: p.jabatan,
@@ -4202,10 +4245,39 @@ class EnterpriseDataStore {
   }
 
   public getPetugasById(id: string): Petugas | undefined {
-    return this.petugasList.find(p => p.id === id || p.nomor === id);
+    this.ensurePetugasCodes();
+    return this.petugasList.find(p => p.id === id || p.nomor === id || p.idPetugas === String(id).toUpperCase());
+  }
+
+  public findPetugasByCode(code: string): Petugas | undefined {
+    this.ensurePetugasCodes();
+    const clean = String(code || '').trim().toUpperCase();
+    if (!isValidPetugasCode(clean)) return undefined;
+    return this.petugasList.find(p => String(p.idPetugas || '').toUpperCase() === clean);
+  }
+
+  public regeneratePetugasCode(id: string): Petugas | undefined {
+    this.ensurePetugasCodes();
+    const idx = this.petugasList.findIndex(p => p.id === id);
+    if (idx === -1) return undefined;
+    const usedCodes = new Set(
+      this.petugasList
+        .filter((_, i) => i !== idx)
+        .map(p => String(p.idPetugas || '').trim().toUpperCase())
+        .filter(isValidPetugasCode)
+    );
+    const nextCode = generateUniquePetugasCode(usedCodes);
+    const updated: Petugas = {
+      ...this.petugasList[idx],
+      idPetugas: nextCode,
+      updatedAt: new Date().toISOString()
+    };
+    this.petugasList[idx] = updated;
+    return updated;
   }
 
   public savePetugas(data: Partial<Petugas>, options?: { forceCreate?: boolean }): Petugas {
+    this.ensurePetugasCodes();
     const now = new Date().toISOString();
     const shouldCreate = Boolean(options?.forceCreate) || !data.id || !String(data.id).trim();
 
@@ -4220,6 +4292,18 @@ class EnterpriseDataStore {
 
     const existingIdx = shouldCreate ? -1 : this.petugasList.findIndex(p => p.id === id);
     const existingItem = existingIdx !== -1 ? this.petugasList[existingIdx] : undefined;
+
+    const usedCodes = new Set(
+      this.petugasList
+        .filter((_, idx) => idx !== existingIdx)
+        .map(p => String(p.idPetugas || '').trim().toUpperCase())
+        .filter(isValidPetugasCode)
+    );
+    const requestedCode = String(data.idPetugas || existingItem?.idPetugas || '').trim().toUpperCase();
+    const idPetugas =
+      isValidPetugasCode(requestedCode) && !usedCodes.has(requestedCode)
+        ? requestedCode
+        : generateUniquePetugasCode(usedCodes);
 
     const maxNomor = this.petugasList.reduce((max, p) => {
       const m = String(p.nomor || '').match(/\d+/);
@@ -4243,6 +4327,7 @@ class EnterpriseDataStore {
 
     const item: Petugas = {
       id,
+      idPetugas,
       nomor,
       nama: data.nama || existingItem?.nama || 'Petugas Baru',
       jabatan: resolvedJabDiv.jabatan,
@@ -4270,6 +4355,7 @@ class EnterpriseDataStore {
   }
 
   public savePetugasBatch(items: Array<Partial<Petugas>>): Petugas[] {
+    this.ensurePetugasCodes();
     const now = new Date().toISOString();
     const created: Petugas[] = [];
 
@@ -4283,6 +4369,9 @@ class EnterpriseDataStore {
     );
 
     const existingIds = new Set(this.petugasList.map(p => p.id));
+    const existingCodes = new Set(
+      this.petugasList.map(p => String(p.idPetugas || '').trim().toUpperCase()).filter(isValidPetugasCode)
+    );
 
     for (const raw of items) {
       const nama = String(raw.nama || '').trim();
@@ -4295,6 +4384,13 @@ class EnterpriseDataStore {
         id = `PTG-${ts}-${rand}`;
       } while (existingIds.has(id));
       existingIds.add(id);
+
+      const requestedCode = String(raw.idPetugas || '').trim().toUpperCase();
+      const idPetugas =
+        isValidPetugasCode(requestedCode) && !existingCodes.has(requestedCode)
+          ? requestedCode
+          : generateUniquePetugasCode(existingCodes);
+      existingCodes.add(idPetugas);
 
       const customNomor = raw.nomor && String(raw.nomor).trim();
       const nomor = customNomor || String(nextNomorInt).padStart(2, '0');
@@ -4315,6 +4411,7 @@ class EnterpriseDataStore {
 
       const item: Petugas = {
         id,
+        idPetugas,
         nomor,
         nama,
         jabatan: resolvedBatchJab.jabatan,
@@ -4355,6 +4452,65 @@ class EnterpriseDataStore {
     const prevLen = this.petugasList.length;
     this.petugasList = this.petugasList.filter(p => p.id !== id);
     return this.petugasList.length < prevLen;
+  }
+
+  public getLokasiSppg(): PengaturanLokasiSppg {
+    return {
+      ...this.pengaturanLokasiSppg,
+      radiusMeter: Number(this.pengaturanLokasiSppg.radiusMeter) || 15
+    };
+  }
+
+  public saveLokasiSppg(data: Partial<PengaturanLokasiSppg>): PengaturanLokasiSppg {
+    const updated: PengaturanLokasiSppg = {
+      id: 1,
+      namaLokasi: String(data.namaLokasi || this.pengaturanLokasiSppg.namaLokasi || 'SPPG Hafshawaty').trim(),
+      latitude: Number(data.latitude ?? this.pengaturanLokasiSppg.latitude),
+      longitude: Number(data.longitude ?? this.pengaturanLokasiSppg.longitude),
+      radiusMeter: Math.max(5, Math.min(500, Math.round(Number(data.radiusMeter ?? 15) || 15))),
+      updatedBy: String(data.updatedBy || 'Admin SPPG'),
+      updatedAt: new Date().toISOString()
+    };
+    this.pengaturanLokasiSppg = updated;
+    return updated;
+  }
+
+  public getAbsensiWajahList(filters?: { tanggal?: string; jenisAbsen?: string; search?: string }): AbsensiWajahRecord[] {
+    let list = [...this.absensiPetugasRecords];
+    if (filters?.tanggal?.trim()) {
+      list = list.filter(r => r.tanggal === filters.tanggal!.trim());
+    }
+    if (filters?.jenisAbsen?.trim() && filters.jenisAbsen !== 'Semua') {
+      list = list.filter(r => r.jenisAbsen === filters.jenisAbsen!.trim().toUpperCase());
+    }
+    if (filters?.search?.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      list = list.filter(
+        r =>
+          r.namaPetugas.toLowerCase().includes(q) ||
+          r.idPetugas.toLowerCase().includes(q) ||
+          r.jabatan.toLowerCase().includes(q)
+      );
+    }
+    return list.sort((a, b) => {
+      const tCmp = String(b.tanggal).localeCompare(String(a.tanggal));
+      if (tCmp !== 0) return tCmp;
+      return String(b.jamAbsen).localeCompare(String(a.jamAbsen));
+    });
+  }
+
+  public saveAbsensiWajahRecord(record: AbsensiWajahRecord): AbsensiWajahRecord {
+    this.absensiPetugasRecords = [
+      record,
+      ...this.absensiPetugasRecords.filter(r => r.id !== record.id)
+    ];
+    return record;
+  }
+
+  public deleteAbsensiWajahRecord(id: string): boolean {
+    const prev = this.absensiPetugasRecords.length;
+    this.absensiPetugasRecords = this.absensiPetugasRecords.filter(r => r.id !== id);
+    return this.absensiPetugasRecords.length < prev;
   }
 
   public getSlipGajiList(filters?: { tanggal?: string; petugasId?: string; status?: string }): SlipGajiHarian[] {

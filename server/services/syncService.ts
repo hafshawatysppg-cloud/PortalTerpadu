@@ -6,6 +6,9 @@ import {
   getMysqlPool,
   isMysqlConfigured,
   mysqlPortalSettings,
+  mysqlDaftarPetugas,
+  mysqlAbsensiPetugas,
+  mysqlLokasiSppg,
   pingMysql,
 } from '../db';
 
@@ -469,6 +472,43 @@ export function generateUniqueId(prefix: string): string {
  * ATOMIC STOCK MOVEMENT HANDLER (MySQL Server + Local Store Fallback):
  * Enforces: STOK AKHIR = STOK AWAL + BARANG MASUK - BARANG KELUAR ± PENYESUAIAN
  */
+function normalizeStockTanggal(customTanggal?: string): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const currentTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const currentLocalDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+  if (!customTanggal || !String(customTanggal).trim()) {
+    return `${currentLocalDate} ${currentTime}`;
+  }
+
+  const raw = String(customTanggal).trim();
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?$/);
+  if (!match) {
+    throw new Error('Format tanggal tidak valid. Gunakan format YYYY-MM-DD.');
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(year, month - 1, day);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    throw new Error('Tanggal transaksi tidak valid pada kalender.');
+  }
+
+  const datePart = `${match[1]}-${match[2]}-${match[3]}`;
+  if (match[4] !== undefined && match[5] !== undefined) {
+    const hh = Number(match[4]);
+    const mm = Number(match[5]);
+    if (hh > 23 || mm > 59) {
+      throw new Error('Format jam transaksi tidak valid.');
+    }
+    return `${datePart} ${match[4]}:${match[5]}`;
+  }
+
+  return `${datePart} ${currentTime}`;
+}
+
 export async function runStockTransaction(params: {
   barangId: string;
   jenis: 'Masuk' | 'Keluar' | 'Penyesuaian Opname' | 'Stock Awal';
@@ -480,6 +520,7 @@ export async function runStockTransaction(params: {
   penerimaTujuan?: string;
   hargaSatuan?: number;
   customMovementId?: string;
+  tanggal?: string;
 }) {
   const {
     barangId,
@@ -492,11 +533,12 @@ export async function runStockTransaction(params: {
     penerimaTujuan = '',
     hargaSatuan,
     customMovementId,
+    tanggal: customTanggal,
   } = params;
 
   const now = new Date();
   const nowIso = now.toISOString();
-  const tanggal = `${nowIso.split('T')[0]} ${now.toTimeString().slice(0, 5)}`;
+  const tanggal = normalizeStockTanggal(customTanggal);
   const movementId = customMovementId || generateUniqueId('MOV');
 
   const itemData: MasterBarang | null = dbStore.barang.find((b) => b.id === barangId) || null;
@@ -610,6 +652,7 @@ export const SYNCED_COLLECTIONS = [
   { key: 'menus', coll: 'menus' },
   { key: 'foodWasteRecords', coll: 'foodWasteRecords' },
   { key: 'petugasList', coll: 'petugasList' },
+  { key: 'absensiPetugasRecords', coll: 'absensiPetugasRecords' },
   { key: 'slipGajiList', coll: 'slipGajiList' },
   { key: 'rekapAbsensiList', coll: 'rekapAbsensiList' },
   { key: 'suhuPengolahan', coll: 'suhu_pengolahan_v2' },
@@ -617,6 +660,7 @@ export const SYNCED_COLLECTIONS = [
   { key: 'organoleptikRecords', coll: 'organoleptik_v1' },
   { key: 'settings', coll: 'settings', isSingleDoc: true },
   { key: 'documentTemplate', coll: 'documentTemplate', isSingleDoc: true },
+  { key: 'pengaturanLokasiSppg', coll: 'pengaturanLokasiSppg', isSingleDoc: true },
 ];
 
 let isSyncing = false;
@@ -682,6 +726,41 @@ export async function initFirestoreSync(force = false) {
       if (!dbStore.menus.some((m) => m.id === defMenu.id || m.path === defMenu.path)) {
         dbStore.menus.push({ ...defMenu });
       }
+    }
+
+    // Sinkronisasi tabel MySQL khusus: daftar_petugas, pengaturan_lokasi_sppg, absensi_petugas
+    dbStore.ensurePetugasCodes();
+    try {
+      const mysqlPetugas = await mysqlDaftarPetugas.list();
+      if (Array.isArray(mysqlPetugas) && mysqlPetugas.length > 0) {
+        const byId = new Map(dbStore.petugasList.map((p) => [p.id, p]));
+        for (const mp of mysqlPetugas) {
+          byId.set(mp.id, { ...byId.get(mp.id), ...mp });
+        }
+        dbStore.petugasList = Array.from(byId.values());
+        dbStore.ensurePetugasCodes();
+      } else if (dbStore.petugasList.length > 0) {
+        await mysqlDaftarPetugas.upsertBatch(dbStore.petugasList);
+      }
+
+      const mysqlLoc = await mysqlLokasiSppg.get();
+      if (mysqlLoc) {
+        dbStore.saveLokasiSppg({
+          ...mysqlLoc,
+          radiusMeter: 15,
+        });
+      } else {
+        await mysqlLokasiSppg.upsert(dbStore.getLokasiSppg());
+      }
+
+      const mysqlAbs = await mysqlAbsensiPetugas.list();
+      if (Array.isArray(mysqlAbs) && mysqlAbs.length > 0) {
+        const existingIds = new Set(mysqlAbs.map((a) => a.id));
+        const extraLocal = dbStore.absensiPetugasRecords.filter((a) => !existingIds.has(a.id));
+        dbStore.absensiPetugasRecords = [...mysqlAbs, ...extraLocal];
+      }
+    } catch (tableErr: any) {
+      console.warn('[MySQL Sync] Notice tabel petugas/absensi:', tableErr?.message || tableErr);
     }
 
     dbStore.sanitizeCategories();

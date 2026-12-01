@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import { 
   ArrowUpRight, Plus, Trash2, Cloud, RefreshCw, Share2, 
   FileSpreadsheet, Sparkles, CheckCircle, AlertTriangle, Upload, X,
-  Download, FileText, FileUp
+  Download, FileText, FileUp, Calendar
 } from 'lucide-react';
 import { MasterBarang } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
@@ -29,10 +29,25 @@ const KATEGORI_OPTIONS = [
   'Bahan Baku', 'Operasional'
 ];
 
+const getLocalDateString = (offsetDays = 0): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const formatIndoDate = (dateStr: string): string => {
+  if (!dateStr) return '-';
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+};
+
 export const BarangMasukView: React.FC = () => {
   const { data: realtimeBarang } = useFirestoreRealtime<MasterBarang>('barang');
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
   const [rows, setRows] = useState<RowData[]>([]);
+  const [tanggalMasuk, setTanggalMasuk] = useState<string>(() => getLocalDateString(0));
 
   useEffect(() => {
     if (realtimeBarang && realtimeBarang.length > 0) {
@@ -159,6 +174,11 @@ export const BarangMasukView: React.FC = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    if (!tanggalMasuk) {
+      setErrorMsg('Pilih Tanggal Barang Masuk terlebih dahulu.');
+      return;
+    }
+
     if (readyCount === 0) {
       setErrorMsg('Pilih bahan dan isi jumlah masuk terlebih dahulu.');
       return;
@@ -184,6 +204,7 @@ export const BarangMasukView: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jenis: 'Masuk',
+          tanggal: tanggalMasuk,
           items: itemsPayload,
           referensiNota: `RESTOCK-IN-${Date.now().toString().slice(-6)}`,
           keterangan: 'Penerimaan Barang Masuk Massal',
@@ -193,7 +214,7 @@ export const BarangMasukView: React.FC = () => {
 
       const data = await res.json();
       if (data.success) {
-        setSuccessMsg(`Berhasil menyimpan ${readyCount} data barang masuk ke Master Stok & Database Firestore!`);
+        setSuccessMsg(`Berhasil menyimpan ${readyCount} data barang masuk (Tanggal: ${formatIndoDate(tanggalMasuk)}) ke Master Stok!`);
         fetchMasterData();
         initializeRows(5);
         setTimeout(() => setSuccessMsg(null), 5000);
@@ -666,6 +687,61 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
           </div>
         </div>
 
+        {/* TANGGAL BARANG MASUK BAR */}
+        <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-xl shrink-0">
+              <Calendar className="w-4 h-4" />
+            </div>
+            <div>
+              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                Tanggal Barang Masuk
+              </label>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Atur tanggal transaksi masuk agar sesuai jika input stock opname telat dilakukan.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center bg-slate-200/70 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setTanggalMasuk(getLocalDateString(0))}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  tanggalMasuk === getLocalDateString(0)
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Hari Ini
+              </button>
+              <button
+                type="button"
+                onClick={() => setTanggalMasuk(getLocalDateString(-1))}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  tanggalMasuk === getLocalDateString(-1)
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Kemarin
+              </button>
+            </div>
+
+            <input
+              type="date"
+              value={tanggalMasuk}
+              onChange={(e) => setTanggalMasuk(e.target.value)}
+              className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+            />
+
+            <span className="px-3 py-2 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 rounded-xl text-[11px] font-bold whitespace-nowrap">
+              {formatIndoDate(tanggalMasuk)}
+            </span>
+          </div>
+        </div>
+
         {/* 3. MULTI-ROW TABLE */}
         <div className="border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
           
@@ -899,7 +975,9 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
 
           {/* Table Footer Bar */}
           <div className="px-5 py-4 bg-slate-50/90 dark:bg-slate-800/80 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-bold flex items-center gap-3">
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-bold flex flex-wrap items-center gap-3">
+              <span>Tanggal Masuk: <b className="text-slate-800 dark:text-slate-200 tabular-nums">{tanggalMasuk}</b></span>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
               <span>Total Baris Form: <b>{rows.length}</b></span>
               <span className="text-slate-300 dark:text-slate-700">|</span>
               <span>Siap Disimpan: <b className="text-emerald-600 dark:text-emerald-400">{readyCount} item</b></span>

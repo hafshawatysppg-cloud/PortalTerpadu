@@ -92,6 +92,57 @@ const TOP_PILL_ITEMS: TopPillItem[] = [
   },
 ];
 
+const ADMIN_PENUH_TOP_ITEMS: TopPillItem[] = [
+  {
+    id: 'stock-opname',
+    label: 'Stock Opname',
+    path: '/stock-opname/barang',
+    isActive: (p) => p.startsWith('/stock'),
+  },
+  {
+    id: 'penerima-manfaat',
+    label: 'Penerima Manfaat',
+    path: '/penerima-manfaat',
+    isActive: (p) => p.startsWith('/penerima-manfaat'),
+  },
+  {
+    id: 'barang-datang',
+    label: 'Input Kedatangan Barang',
+    path: '/barang-datang/form',
+    isActive: (p) => p.startsWith('/barang-datang'),
+  },
+  {
+    id: 'gizi',
+    label: 'Gizi',
+    path: '/gizi',
+    isActive: (p) =>
+      p.startsWith('/gizi') ||
+      p.startsWith('/master-menu') ||
+      p.startsWith('/siklus-menu') ||
+      p.startsWith('/monitoring-suhu') ||
+      p.startsWith('/food-cost') ||
+      p.startsWith('/organoleptik'),
+  },
+  {
+    id: 'akuntan',
+    label: 'Akuntan',
+    path: '/akuntan',
+    isActive: (p) => p.startsWith('/akuntan'),
+  },
+  {
+    id: 'purchase-order',
+    label: 'Purchase Order',
+    path: '/purchase-order',
+    isActive: (p) => p.startsWith('/purchase-order') || p === '/po',
+  },
+  {
+    id: 'portal-supplier',
+    label: 'Portal Supplier',
+    path: '/portal-supplier',
+    isActive: (p) => p.startsWith('/portal-supplier'),
+  },
+];
+
 function getInitials(name?: string): string {
   const clean = (name || 'U').trim();
   const parts = clean.split(/\s+/).filter(Boolean);
@@ -117,6 +168,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [mysqlStatus, setMysqlStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
 
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
+  const visibleTopItems = user?.role === 'Admin Penuh' ? ADMIN_PENUH_TOP_ITEMS : TOP_PILL_ITEMS;
 
   useEffect(() => {
     let active = true;
@@ -154,9 +206,9 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="h-14 shrink-0 sticky top-0 z-40 w-full bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/80 transition-colors print:hidden">
-        <div className="h-full w-full px-3 sm:px-5 flex items-center justify-between gap-3">
+        <div className="h-full w-full px-3 sm:px-4 flex items-center justify-between gap-2.5">
           {/* Left: Sidebar Drawer Toggle + Brand Logo & Portal Name */}
-          <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
             <button
               type="button"
               onClick={onToggleSidebar}
@@ -170,7 +222,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="flex items-center gap-2.5 cursor-pointer group text-left min-w-0"
+              className="flex items-center gap-2 cursor-pointer group text-left min-w-0"
             >
               <img
                 src={logoImg}
@@ -178,7 +230,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="w-8 h-8 object-contain shrink-0 group-hover:scale-105 transition-transform"
                 referrerPolicy="no-referrer"
               />
-              <div className="min-w-0">
+              <div className="min-w-0 max-w-[155px] 2xl:max-w-none">
                 <div className="text-xs sm:text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors truncate whitespace-nowrap">
                   {settings.namaPortal || 'SPPG Hafshawaty'}
                 </div>
@@ -192,17 +244,18 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Center: Floating Glassmorphic Navigation Pill (Desktop) */}
           <nav
             aria-label="Navigasi Modul Utama"
-            className="hidden md:flex items-center min-w-0 flex-1 justify-center px-2"
+            className="hidden md:flex items-center min-w-0 flex-1 justify-center px-1"
           >
             <div className="flex items-center gap-0.5 bg-slate-100/85 dark:bg-slate-800/80 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/80 rounded-full p-1 shadow-2xs overflow-x-auto no-scrollbar max-w-full">
-              {TOP_PILL_ITEMS.map((item) => {
+              {visibleTopItems.map((item) => {
                 const active = item.isActive(currentPath);
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => onNavigate(item.path)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    aria-current={active ? 'page' : undefined}
+                    className={`px-2.5 xl:px-3 py-1.5 rounded-full text-[11.5px] xl:text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                       active
                         ? 'bg-emerald-600 text-white shadow-sm'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700/60'
@@ -216,16 +269,16 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           {/* Right: Quick Search (Ctrl+K), MySQL Connected Status, Theme, Notif, Profile */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Quick Search Button */}
             <button
               type="button"
               onClick={triggerSearch}
-              className="h-9 px-2.5 lg:px-3 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-full text-xs font-medium flex items-center gap-2 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="h-9 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-full text-xs font-medium flex items-center gap-1.5 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               title="Pencarian Cepat (Ctrl+K)"
             >
               <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-              <span className="hidden xl:inline text-slate-500 dark:text-slate-400">Cari...</span>
+              <span className="hidden 2xl:inline text-slate-500 dark:text-slate-400">Cari...</span>
               <kbd className="hidden lg:inline-block px-1.5 py-0.5 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 rounded text-[10px] font-mono border border-slate-200/80 dark:border-slate-700">
                 Ctrl+K
               </kbd>
@@ -251,8 +304,8 @@ export const Header: React.FC<HeaderProps> = ({
                     : 'bg-slate-400 animate-pulse'
                 }`}
               />
-              <Database className="w-3 h-3 shrink-0 hidden xl:inline" />
-              <span className="hidden lg:inline">
+              <Database className="w-3 h-3 shrink-0 hidden 2xl:inline" />
+              <span className="hidden xl:inline">
                 {mysqlStatus === 'connected'
                   ? 'MySQL Connected'
                   : mysqlStatus === 'offline'
@@ -315,7 +368,8 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsProfileOpen(!isProfileOpen)}
-                  className="flex items-center gap-2 p-1 pr-2.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
+                  title={`${user.nama} (${user.role})`}
+                  className="flex items-center gap-2 p-1 pr-1.5 2xl:pr-2.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
                 >
                   {isSafeImageSrc(user.foto) ? (
                     <img
@@ -328,7 +382,7 @@ export const Header: React.FC<HeaderProps> = ({
                       {getInitials(user.nama)}
                     </div>
                   )}
-                  <div className="hidden xl:block text-left max-w-[120px]">
+                  <div className="hidden 2xl:block text-left max-w-[120px]">
                     <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 leading-tight truncate">
                       {user.nama}
                     </div>

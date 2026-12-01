@@ -164,6 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
     petugas: [
       { title: 'Daftar Petugas', path: '/petugas/daftar', icon: Icons.Users },
       { title: 'Rekap Absensi Harian', path: '/petugas/absensi', icon: Icons.UserCheck },
+      { title: 'Scan Wajah & GPS', path: '/petugas/absensi-gps', icon: Icons.Camera },
       { title: 'Riwayat Absensi', path: '/petugas/riwayat-absensi', icon: Icons.History, aliases: ['/petugas/slip-gaji', '/petugas/riwayat'] },
     ],
     po: [

@@ -8,10 +8,16 @@ export const StockMovementView: React.FC = () => {
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
   const [isAddOpen, setIsAddOpen] = useState(false);
 
+  const getTodayLocal = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   const [form, setForm] = useState({
     jenis: 'Masuk' as 'Masuk' | 'Keluar',
     barangId: '',
     jumlah: 10,
+    tanggal: getTodayLocal(),
     referensiNota: '',
     keterangan: '',
     petugas: 'Budi Santoso, S.E.'
@@ -167,6 +173,19 @@ export const StockMovementView: React.FC = () => {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  {form.jenis === 'Masuk' ? 'Tanggal Barang Masuk' : 'Tanggal Barang Keluar'}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={form.tanggal}
+                  onChange={(e) => setForm({ ...form, tanggal: e.target.value })}
+                  className="w-full mt-1 p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs tabular-nums"
+                />
               </div>
 
               <div>

@@ -1,6 +1,13 @@
 import { Router, Request, Response } from 'express';
-import { dbStore, angkaKeTerbilang } from '../services/store';
+import { dbStore } from '../services/store';
 import { Petugas, SlipGajiHarian } from '../../src/types';
+import { mysqlDaftarPetugas } from '../db';
+import { requireAuth } from '../middleware/auth';
+import {
+  handleVerifyPetugasCode,
+  handleGetLokasiSppg,
+  handleUpdateLokasiSppg,
+} from './absensiWajah';
 import {
   syncSaveDoc,
   syncSaveBatch,
@@ -31,6 +38,7 @@ router.get('/', (req: Request, res: Response) => {
       list = list.filter(p =>
         p.nama.toLowerCase().includes(query) ||
         p.nomor.toLowerCase().includes(query) ||
+        (p.idPetugas || '').toLowerCase().includes(query) ||
         p.jabatan.toLowerCase().includes(query) ||
         p.alamat.toLowerCase().includes(query)
       );
@@ -54,6 +62,19 @@ router.get('/', (req: Request, res: Response) => {
     return res.status(500).json({ success: false, message: 'Gagal mengambil data petugas', error: error.message });
   }
 });
+
+/**
+ * POST /api/petugas/verify
+ * Verifikasi publik ID Petugas 4 karakter (PIN scan wajah & GPS) tanpa membocorkan daftar petugas.
+ */
+router.post('/verify', handleVerifyPetugasCode);
+
+/**
+ * GET & PUT /api/petugas/lokasi-sppg
+ * Mengambil atau mengunci titik pusat koordinat GPS SPPG (radius default 15 meter).
+ */
+router.get('/lokasi-sppg', handleGetLokasiSppg);
+router.put('/lokasi-sppg', requireAuth, handleUpdateLokasiSppg);
 
 // ==========================================
 // 1.5. REKAP ABSENSI HARIAN ENDPOINTS
@@ -372,6 +393,7 @@ router.post('/resequence', async (_req: Request, res: Response) => {
   try {
     const updated = dbStore.resequencePetugasNomor();
     if (updated.length > 0) {
+      await mysqlDaftarPetugas.upsertBatch(updated).catch(() => false);
       await syncSaveBatchNow('petugasList', updated);
     }
     saveSnapshotToDiskNow();
@@ -395,6 +417,7 @@ router.post('/sync-master-divisi', async (_req: Request, res: Response) => {
   try {
     const { updatedPetugas, updatedSlips, updatedAbsensi } = dbStore.syncJabatanFromMasterDivisi();
     if (updatedPetugas.length > 0) {
+      await mysqlDaftarPetugas.upsertBatch(updatedPetugas).catch(() => false);
       await syncSaveBatch('petugasList', updatedPetugas);
     }
     if (updatedSlips.length > 0) {
@@ -448,6 +471,7 @@ router.post('/batch', async (req: Request, res: Response) => {
 
     const created = dbStore.savePetugasBatch(validItems);
     if (created.length > 0) {
+      await mysqlDaftarPetugas.upsertBatch(created).catch(() => false);
       await syncSaveBatchNow('petugasList', created);
     }
     saveSnapshotToDiskNow();
@@ -515,6 +539,7 @@ router.post('/', async (req: Request, res: Response) => {
     };
 
     const saved = dbStore.savePetugas(normalizedPayload, { forceCreate: isCreateMode });
+    await mysqlDaftarPetugas.upsert(saved).catch(() => false);
     await syncSaveDocNow('petugasList', saved.id, saved);
     const { updatedSlips, updatedAbsensi } = dbStore.syncJabatanFromMasterDivisi();
     if (updatedSlips.length > 0) {
@@ -536,6 +561,33 @@ router.post('/', async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Error saving petugas:', error);
     return res.status(500).json({ success: false, message: 'Gagal menyimpan data petugas', error: error.message });
+  }
+});
+
+/**
+ * POST /api/petugas/:id/regenerate-id
+ * Mengacak ulang ID Petugas unik 4 karakter (2 huruf kapital + 2 angka) untuk petugas tertentu.
+ */
+router.post('/:id/regenerate-id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const updated = dbStore.regeneratePetugasCode(req.params.id);
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Petugas tidak ditemukan' });
+    }
+    await mysqlDaftarPetugas.upsert(updated).catch(() => false);
+    await syncSaveDocNow('petugasList', updated.id, updated);
+    saveSnapshotToDiskNow();
+
+    const allList = dbStore.getPetugasList();
+    return res.json({
+      success: true,
+      message: `ID Petugas untuk ${updated.nama} berhasil diacak ulang menjadi ${updated.idPetugas}`,
+      data: updated,
+      allData: allList,
+    });
+  } catch (error: any) {
+    console.error('Error regenerating id_petugas:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengacak ulang ID Petugas', error: error.message });
   }
 });
 
@@ -563,6 +615,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       },
       { forceCreate: false }
     );
+    await mysqlDaftarPetugas.upsert(saved).catch(() => false);
     await syncSaveDocNow('petugasList', saved.id, saved);
     const { updatedSlips, updatedAbsensi } = dbStore.syncJabatanFromMasterDivisi();
     if (updatedSlips.length > 0) {
@@ -597,6 +650,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
     if (!ok) {
       return res.status(404).json({ success: false, message: 'Petugas tidak ditemukan' });
     }
+    await mysqlDaftarPetugas.delete(req.params.id).catch(() => false);
     await syncDeleteDocNow('petugasList', req.params.id);
     saveSnapshotToDiskNow();
     const allList = dbStore.getPetugasList();

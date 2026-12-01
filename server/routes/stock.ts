@@ -11,7 +11,11 @@ router.get('/summary', (req: Request, res: Response): void => {
   const movements = dbStore.stockMovements || [];
   const sessions = dbStore.opnameSessions || [];
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const todayStr = (typeof req.query.tanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.tanggal))
+    ? req.query.tanggal
+    : `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 
   const totalBarang = barang.length;
   const totalStokPcs = barang.reduce((acc, b) => acc + (Number(b.stokSekarang) || 0), 0);
@@ -238,7 +242,7 @@ router.delete('/barang/:id', async (req: Request, res: Response): Promise<void> 
 
 // --- STOCK AWAL ADJUSTMENT (TRANSACTIONAL) ---
 router.post('/stock-awal', async (req: Request, res: Response): Promise<void> => {
-  const { barangId, stokAwal, keterangan, petugas } = req.body;
+  const { barangId, stokAwal, keterangan, petugas, tanggal } = req.body;
   try {
     const qty = Number(stokAwal) || 0;
     const result = await runStockTransaction({
@@ -246,7 +250,8 @@ router.post('/stock-awal', async (req: Request, res: Response): Promise<void> =>
       jenis: 'Stock Awal',
       jumlah: qty,
       keterangan: keterangan || `Penyesuaian Saldo Stock Awal`,
-      petugas: petugas || 'Staf Stock Opname'
+      petugas: petugas || 'Staf Stock Opname',
+      tanggal
     });
 
     dbStore.addLog('USER', petugas || 'Staf Opname', 'Stock Opname', 'Set Stock Awal', `Pengaturan Stock Awal ${result.updatedBarang.namaBarang} diset ke ${qty}`, req.ip);
@@ -272,8 +277,13 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
     petugas,
     sumberSupplier,
     penerimaTujuan,
-    hargaSatuan 
+    hargaSatuan,
+    tanggal,
+    tanggalMasuk,
+    tanggalKeluar
   } = req.body;
+
+  const customTanggal = tanggal || (jenis === 'Keluar' ? tanggalKeluar : tanggalMasuk) || tanggalMasuk || tanggalKeluar;
 
   try {
     const result = await runStockTransaction({
@@ -285,7 +295,8 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
       petugas: petugas || 'Petugas Logistik',
       sumberSupplier,
       penerimaTujuan,
-      hargaSatuan: typeof hargaSatuan === 'number' ? hargaSatuan : undefined
+      hargaSatuan: typeof hargaSatuan === 'number' ? hargaSatuan : undefined,
+      tanggal: customTanggal
     });
 
     const isPurged = result.updatedBarang && result.updatedBarang.stokSekarang <= 0;
@@ -294,14 +305,15 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
       await syncDeleteDoc('barang', barangId);
     }
 
+    const txDateLabel = result.movement?.tanggal ? ` (Tanggal: ${result.movement.tanggal.split(' ')[0]})` : '';
     dbStore.addLog(
       'USER',
       petugas || 'Staf Opname',
       'Stock Opname',
       `Stok ${jenis}`,
       isPurged
-        ? `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang} (Stok 0/Habis: Barang Otomatis Dihapus dari Master Data)`
-        : `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang}`,
+        ? `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang}${txDateLabel} (Stok 0/Habis: Barang Otomatis Dihapus dari Master Data)`
+        : `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang}${txDateLabel}`,
       req.ip
     );
 
@@ -323,18 +335,25 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
 
 // --- BULK / BATCH STOCK MOVEMENTS ---
 router.post('/movements/bulk', async (req: Request, res: Response): Promise<void> => {
-  const { items, jenis, referensiNota, sumberSupplier, petugas, keterangan } = req.body;
+  const { items, jenis, referensiNota, sumberSupplier, petugas, keterangan, tanggal, tanggalMasuk, tanggalKeluar } = req.body;
 
   if (!Array.isArray(items) || items.length === 0) {
     res.status(400).json({ success: false, message: 'Daftar barang tidak boleh kosong.' });
     return;
   }
 
+  const typeJenis = jenis || 'Masuk';
+  const customTanggal = tanggal || (typeJenis === 'Keluar' ? tanggalKeluar : tanggalMasuk) || tanggalMasuk || tanggalKeluar;
+
+  if (customTanggal && !/^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2})?$/.test(String(customTanggal).trim())) {
+    res.status(400).json({ success: false, message: 'Format tanggal tidak valid. Gunakan format YYYY-MM-DD.' });
+    return;
+  }
+
   const results: any[] = [];
   const updatedBarang: any[] = [];
-  const refNota = referensiNota || `BULK-${(jenis || 'IN').toUpperCase()}-${Date.now().toString().slice(-6)}`;
+  const refNota = referensiNota || `BULK-${(typeJenis || 'IN').toUpperCase()}-${Date.now().toString().slice(-6)}`;
   const opPetugas = petugas || 'Petugas Logistik';
-  const typeJenis = jenis || 'Masuk';
 
   for (const row of items) {
     const { barangId, namaBarang, kategori, satuan, jumlah, hargaSatuan, sisaStok, lokasi, vendor } = row;
@@ -390,7 +409,8 @@ router.post('/movements/bulk', async (req: Request, res: Response): Promise<void
         petugas: opPetugas,
         sumberSupplier: sumberSupplier || vendor || '',
         penerimaTujuan: row.penerimaTujuan || '',
-        hargaSatuan: rowPrice || item.hargaSatuan
+        hargaSatuan: rowPrice || item.hargaSatuan,
+        tanggal: row.tanggal || customTanggal
       });
 
       results.push(txResult.movement);
@@ -400,7 +420,8 @@ router.post('/movements/bulk', async (req: Request, res: Response): Promise<void
     }
   }
 
-  dbStore.addLog('USER', opPetugas, 'Stock Opname', `Bulk Stok ${typeJenis}`, `Transaksi Massal ${typeJenis} sebanyak ${results.length} item barang`, req.ip);
+  const txDateLabel = results[0]?.tanggal ? ` (Tanggal: ${results[0].tanggal.split(' ')[0]})` : '';
+  dbStore.addLog('USER', opPetugas, 'Stock Opname', `Bulk Stok ${typeJenis}`, `Transaksi Massal ${typeJenis} sebanyak ${results.length} item barang${txDateLabel}`, req.ip);
 
   res.status(201).json({
     success: true,
