@@ -1,5 +1,14 @@
 import jsPDF from 'jspdf';
-import { terbilang } from './akuntanDocGenerator';
+import {
+  terbilang,
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  buildMasterKopHtml,
+  drawMasterKopResmiPdf
+} from './akuntanDocGenerator';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
+import { DEFAULT_MASTER_TEMPLATE_CONFIG } from '../contexts/DocumentTemplateContext';
 
 export interface SlipGajiRelawanData {
   nomorUrut: number | string;
@@ -49,6 +58,12 @@ const INDO_MONTHS = [
   'November',
   'Desember'
 ];
+
+function resolveKotaName(config?: MasterDocumentTemplateConfig): string {
+  const raw = String(config?.profile?.kabupaten || '').trim();
+  if (!raw) return 'Probolinggo';
+  return raw.replace(/^Kab\.?\s+/i, '').trim() || 'Probolinggo';
+}
 
 function escapeHtml(text: string): string {
   return String(text ?? '')
@@ -300,7 +315,16 @@ export const SLIP_GAJI_PRINT_CSS = `
   }
 `;
 
-export function renderSlipGajiSheet(data: SlipGajiRelawanData): string {
+export function renderSlipGajiSheet(
+  data: SlipGajiRelawanData,
+  templateConfig?: MasterDocumentTemplateConfig,
+  logoSrc?: string
+): string {
+  const effectiveConfig = templateConfig || DEFAULT_MASTER_TEMPLATE_CONFIG;
+  const effectiveLogoSrc = logoSrc || resolveLetterheadLogoUrl(effectiveConfig.letterhead.logoUrl);
+  const kopHtml = buildMasterKopHtml(effectiveConfig, effectiveLogoSrc);
+  const kotaName = resolveKotaName(effectiveConfig);
+
   const nomorLengkap = formatNomorSlipGaji(
     data.nomorUrut,
     data.kodeJenis,
@@ -319,20 +343,7 @@ export function renderSlipGajiSheet(data: SlipGajiRelawanData): string {
 
   return `
     <div class="slip-sheet">
-      <table class="kop-table">
-        <tr>
-          <td class="kop-logo-cell">
-            <img class="kop-logo" src="/badan-gizi-nasional-seeklogo.png" alt="Logo Badan Gizi Nasional" />
-          </td>
-          <td class="kop-text-cell">
-            <div class="kop-agency">BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)</div>
-            <div class="kop-unit">SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN</div>
-            <div class="kop-yayasan">YAYASAN HAFSHAWATY ZAINUL HASAN</div>
-            <div class="kop-address">Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo</div>
-          </td>
-        </tr>
-      </table>
-      <div class="kop-rule-top"></div>
+      ${kopHtml}
 
       <div class="doc-title">TANDA TERIMA UPAH RELAWAN</div>
       <div class="doc-nomor">NOMOR : ${escapeHtml(nomorLengkap)}</div>
@@ -388,7 +399,7 @@ export function renderSlipGajiSheet(data: SlipGajiRelawanData): string {
             <div class="sig-name">${escapeHtml(data.nama)}</div>
           </td>
           <td class="sig-col-right">
-            <div>Probolinggo, ${escapeHtml(cetakIndo)}</div>
+            <div>${escapeHtml(kotaName)}, ${escapeHtml(cetakIndo)}</div>
             <div>Pengawas Keuangan</div>
             <div class="sig-space"></div>
             <div class="sig-name">${escapeHtml(data.pengawasKeuangan)}</div>
@@ -408,8 +419,12 @@ export function renderSlipGajiSheet(data: SlipGajiRelawanData): string {
   `;
 }
 
-export function generateSlipGajiPrintHtml(items: SlipGajiRelawanData[]): string {
-  const sheets = items.map(renderSlipGajiSheet).join('\n');
+export function generateSlipGajiPrintHtml(
+  items: SlipGajiRelawanData[],
+  templateConfig?: MasterDocumentTemplateConfig,
+  logoSrc?: string
+): string {
+  const sheets = items.map((item) => renderSlipGajiSheet(item, templateConfig, logoSrc)).join('\n');
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -480,12 +495,23 @@ function waitForIframeImagesAndPrint(iframe: HTMLIFrameElement, fallbackMs: numb
   ]).then(printOnce);
 }
 
-export function printSlipGajiDirectly(item: SlipGajiRelawanData): void {
-  printAllSlipGajiDirectly([item]);
+export async function printSlipGajiDirectly(
+  item: SlipGajiRelawanData,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  await printAllSlipGajiDirectly([item], templateConfig);
 }
 
-export function printAllSlipGajiDirectly(items: SlipGajiRelawanData[]): void {
+export async function printAllSlipGajiDirectly(
+  items: SlipGajiRelawanData[],
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
   if (!items || items.length === 0) return;
+
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
 
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
@@ -498,7 +524,7 @@ export function printAllSlipGajiDirectly(items: SlipGajiRelawanData[]): void {
   iframe.style.pointerEvents = 'none';
   document.body.appendChild(iframe);
 
-  const html = generateSlipGajiPrintHtml(items);
+  const html = generateSlipGajiPrintHtml(items, config, logoSrc);
   const frameDoc = iframe.contentWindow?.document;
   if (!frameDoc) {
     window.print();
@@ -512,78 +538,33 @@ export function printAllSlipGajiDirectly(items: SlipGajiRelawanData[]): void {
   waitForIframeImagesAndPrint(iframe, Math.min(3500, 1500 + items.length * 40));
 }
 
-async function loadLogoPngDataUrl(): Promise<string | null> {
-  try {
-    const res = await fetch('/badan-gizi-nasional-seeklogo.png');
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise<string | null>((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
-}
-
 function drawSlipGajiPdfPage(
   doc: jsPDF,
   data: SlipGajiRelawanData,
-  logoDataUrl: string | null
+  logoDataUrl: string,
+  config: MasterDocumentTemplateConfig
 ): void {
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
   const marginX = 20;
   const contentWidth = pageWidth - marginX * 2; // 170mm
   const centerX = pageWidth / 2;
 
-  // Kop Surat Logo
-  if (logoDataUrl) {
-    try {
-      doc.addImage(logoDataUrl, 'PNG', marginX, 14, 17, 17);
-    } catch {
-      // skip if image decode failed
-    }
-  }
-
-  const textX = marginX + 21;
-  doc.setFont('times', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(27, 54, 93);
-  doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', textX, 18.5);
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(11.5);
-  doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN', textX, 23.5);
-
-  doc.setFontSize(11);
-  doc.text('YAYASAN HAFSHAWATY ZAINUL HASAN', textX, 28);
-
-  doc.setFontSize(9);
-  doc.setTextColor(17, 24, 39);
-  doc.text(
-    'Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo',
-    textX,
-    32.2
-  );
-
-  // Kop Double Rule
-  doc.setDrawColor(34, 34, 34);
-  doc.setLineWidth(0.9);
-  doc.line(marginX, 34.8, pageWidth - marginX, 34.8);
-  doc.setLineWidth(0.3);
-  doc.line(marginX, 36.1, pageWidth - marginX, 36.1);
+  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: marginX,
+    marginRight: marginX,
+    topY: 12
+  });
 
   // Title & Letter Number
   doc.setTextColor(0, 0, 0);
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
   const titleText = 'TANDA TERIMA UPAH RELAWAN';
-  doc.text(titleText, centerX, 46, { align: 'center' });
+  const titleY = afterKopY + 4;
+  doc.text(titleText, centerX, titleY, { align: 'center' });
   const titleWidth = doc.getTextWidth(titleText);
   doc.setLineWidth(0.35);
-  doc.line(centerX - titleWidth / 2, 46.8, centerX + titleWidth / 2, 46.8);
+  doc.line(centerX - titleWidth / 2, titleY + 0.8, centerX + titleWidth / 2, titleY + 0.8);
 
   const nomorLengkap = formatNomorSlipGaji(
     data.nomorUrut,
@@ -593,20 +574,21 @@ function drawSlipGajiPdfPage(
     data.digitLength
   );
   doc.setFontSize(10.5);
-  doc.text(`NOMOR : ${nomorLengkap}`, centerX, 53.5, { align: 'center' });
+  doc.text(`NOMOR : ${nomorLengkap}`, centerX, titleY + 7.5, { align: 'center' });
 
   // Intro Paragraph
   const startIndo = formatTanggalIndoLong(data.startDate);
   const endIndo = formatTanggalIndoLong(data.endDate);
   const introText = `Bersama ini kami lampirkan slip gaji Periode ${startIndo} s/d ${endIndo} atas nama relawan yang bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Upah telah ditransfer/dikirimkan secara harian selama periode diatas, dan tanda terima ini ditandatangani sebagai bukti konfirmasi penerimaan total upah untuk periode tersebut. Slip ini memuat informasi mengenai pendapatan total gaji yang diterima.`;
 
+  const introY = titleY + 19;
   doc.setFont('times', 'normal');
   doc.setFontSize(10.5);
   const introLines = doc.splitTextToSize(introText, contentWidth);
-  doc.text(introLines, marginX, 65, { align: 'left', maxWidth: contentWidth });
+  doc.text(introLines, marginX, introY, { align: 'left', maxWidth: contentWidth });
 
   // Detail Block
-  let y = 65 + introLines.length * 5.2 + 7;
+  let y = introY + introLines.length * 5.2 + 7;
   const colonX = marginX + 49;
   const valX = marginX + 53;
 
@@ -643,14 +625,15 @@ function drawSlipGajiPdfPage(
   }
 
   // Signatures
-  const sigStartY = Math.max(y + 12, 126);
+  const sigStartY = Math.max(y + 12, afterKopY + 84);
   const rightColX = marginX + 100;
   const cetakIndo = formatTanggalIndoLong(data.tanggalCetak);
+  const kotaName = resolveKotaName(config);
 
   doc.setFont('times', 'normal');
   doc.setFontSize(10.5);
   doc.text('Penerima', marginX, sigStartY + 5);
-  doc.text(`Probolinggo, ${cetakIndo}`, rightColX, sigStartY);
+  doc.text(`${kotaName}, ${cetakIndo}`, rightColX, sigStartY);
   doc.text('Pengawas Keuangan', rightColX, sigStartY + 5);
 
   const sigNameY = sigStartY + 26;
@@ -668,20 +651,27 @@ function drawSlipGajiPdfPage(
   doc.text(data.kepalaSppg, centerX, mengetahuiY + 26, { align: 'center' });
 
   // Bottom thick rule
-  const bottomRuleY = mengetahuiY + 42;
+  const bottomRuleY = Math.min(282, mengetahuiY + 42);
   doc.setDrawColor(34, 34, 34);
   doc.setLineWidth(0.9);
   doc.line(marginX, bottomRuleY, pageWidth - marginX, bottomRuleY);
 }
 
-export async function downloadSlipGajiOfficialPdf(item: SlipGajiRelawanData): Promise<void> {
-  await downloadAllSlipGajiOfficialPdf([item]);
+export async function downloadSlipGajiOfficialPdf(
+  item: SlipGajiRelawanData,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  await downloadAllSlipGajiOfficialPdf([item], templateConfig);
 }
 
-export async function downloadAllSlipGajiOfficialPdf(items: SlipGajiRelawanData[]): Promise<void> {
+export async function downloadAllSlipGajiOfficialPdf(
+  items: SlipGajiRelawanData[],
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
   if (!items || items.length === 0) return;
 
-  const logoDataUrl = await loadLogoPngDataUrl();
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -690,7 +680,7 @@ export async function downloadAllSlipGajiOfficialPdf(items: SlipGajiRelawanData[
 
   items.forEach((item, index) => {
     if (index > 0) doc.addPage();
-    drawSlipGajiPdfPage(doc, item, logoDataUrl);
+    drawSlipGajiPdfPage(doc, item, logoDataUrl, config);
   });
 
   const fileName =

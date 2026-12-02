@@ -2067,7 +2067,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       {/* MODAL: PRINT PREVIEW MASTER TEMPLATE DOKUMEN */}
       {/* ========================================================================= */}
       {isPrintModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div className="print-modal-root fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6">
             <div className="bg-slate-900 p-4 text-white flex items-center justify-between no-print">
               <div className="flex items-center gap-2">

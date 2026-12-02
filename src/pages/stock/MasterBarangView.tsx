@@ -8,8 +8,16 @@ import autoTable from 'jspdf-autotable';
 import { MasterBarang, MasterKategori, MasterGudang } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { DAFTAR_SATUAN_BARANG } from '../../constants/satuanBarang';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  drawMasterKopResmiPdf
+} from '../../utils/akuntanDocGenerator';
 
 export const MasterBarangView: React.FC = () => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const { data: realtimeBarang } = useFirestoreRealtime<MasterBarang>('barang');
   const [items, setItems] = useState<MasterBarang[]>([]);
   const [kategoriList, setKategoriList] = useState<MasterKategori[]>([]);
@@ -284,15 +292,19 @@ export const MasterBarangView: React.FC = () => {
   });
 
   // Export PDF Master Stok
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     if (filteredItems.length === 0) {
       setFeedback({ type: 'error', message: 'Tidak ada data barang untuk diekspor ke PDF.' });
       setTimeout(() => setFeedback(null), 3500);
       return;
     }
 
+    const config = await resolveMasterDocumentTemplateConfig(docTemplateConfig);
+    const logoDataUrl = await loadImageAsPngDataUrl(
+      resolveLetterheadLogoUrl(config.letterhead.logoUrl)
+    );
+
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    const pageWidth = doc.internal.pageSize.getWidth();
     const todayStr = new Date().toISOString().split('T')[0];
     const printedAt = new Date().toLocaleString('id-ID', {
       day: '2-digit',
@@ -302,27 +314,18 @@ export const MasterBarangView: React.FC = () => {
       minute: '2-digit'
     });
 
-    // Header Kop
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.setTextColor(15, 23, 42);
-    doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', 14, 14);
-    doc.setFontSize(10.5);
-    doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN — YAYASAN HAFSHAWATY ZAINUL HASAN', 14, 19.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text('Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', 14, 24);
-
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.5);
-    doc.line(14, 27, pageWidth - 14, 27);
+    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: 14,
+      marginRight: 14,
+      topY: 10
+    });
+    const titleY = afterKopY + 3;
 
     // Document Title & Summary
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(15, 23, 42);
-    doc.text('LAPORAN DATA MASTER STOK PERSEDIAAN BARANG', 14, 34);
+    doc.text('LAPORAN DATA MASTER STOK PERSEDIAAN BARANG', 14, titleY);
 
     const totalAssetValue = filteredItems.reduce(
       (sum, item) => sum + (Number(item.stokSekarang) || 0) * (Number(item.hargaSatuan) || 0),
@@ -335,7 +338,7 @@ export const MasterBarangView: React.FC = () => {
     doc.text(
       `Tanggal Cetak: ${printedAt} WIB   |   Total SKU Ditampilkan: ${filteredItems.length} Item   |   Total Nilai Persediaan: Rp ${totalAssetValue.toLocaleString('id-ID')}`,
       14,
-      39.5
+      titleY + 5.5
     );
 
     const tableRows = filteredItems.map((item, idx) => {
@@ -366,7 +369,7 @@ export const MasterBarangView: React.FC = () => {
     ]);
 
     autoTable(doc, {
-      startY: 43,
+      startY: titleY + 9,
       margin: { left: 14, right: 14 },
       head: [[
         'No',

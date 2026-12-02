@@ -2,6 +2,15 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { DailySuhuPengolahanRecord } from '../components/gizi/SuhuPengolahanView';
 import { DailySuhuOmprengRecord } from '../components/gizi/SuhuMasukOmprengView';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  buildMasterKopHtml,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from './akuntanDocGenerator';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface LaporanMakananSections {
   tabelPengolahan: boolean;
@@ -16,6 +25,7 @@ export interface LaporanMakananExportParams {
   startDate?: string;
   endDate?: string;
   sections?: LaporanMakananSections;
+  templateConfig?: MasterDocumentTemplateConfig;
 }
 
 const DEFAULT_SECTIONS: LaporanMakananSections = {
@@ -119,10 +129,20 @@ export const printLaporanMakananA4 = async ({
   omprengRecords,
   startDate,
   endDate,
-  sections = DEFAULT_SECTIONS
+  sections = DEFAULT_SECTIONS,
+  templateConfig
 }: LaporanMakananExportParams): Promise<void> => {
-  const logoDataUrl = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-  const logoSrc = logoDataUrl || `${window.location.origin}/badan-gizi-nasional-seeklogo.png`;
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
 
   const periodeStr = formatPeriodeText(startDate, endDate);
   const printDate = new Date().toLocaleDateString('id-ID', {
@@ -131,16 +151,6 @@ export const printLaporanMakananA4 = async ({
     month: 'long',
     year: 'numeric'
   });
-
-  const kopHtml = `
-    <div class="kop">
-      <img src="${logoSrc}" alt="Logo Badan Gizi Nasional" />
-      <div>
-        <h1>BADAN GIZI NASIONAL <span>(NATIONAL NUTRITION AGENCY)</span></h1>
-        <p>SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN &bull; YAYASAN HAFSHAWATY ZAINUL HASAN</p>
-        <p class="addr">Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo</p>
-      </div>
-    </div>`;
 
   const renderTemperatureTableHtml = (
     title: string,
@@ -347,7 +357,7 @@ export const printLaporanMakananA4 = async ({
     <div>
       <div>Mengetahui, Kepala SPPG</div>
       <div class="sig-space"></div>
-      <p class="sig-name">Sri Rohayu, S.Pd</p>
+      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
     </div>
   </div>
 </body>
@@ -400,15 +410,24 @@ export const exportLaporanMakananToPdf = async ({
   omprengRecords,
   startDate,
   endDate,
-  sections = DEFAULT_SECTIONS
+  sections = DEFAULT_SECTIONS,
+  templateConfig
 }: LaporanMakananExportParams): Promise<void> => {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
+
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
     format: 'a4'
   });
 
-  const logoBase64 = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
   const periodeStr = formatPeriodeText(startDate, endDate);
   const printDate = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
@@ -417,38 +436,26 @@ export const exportLaporanMakananToPdf = async ({
     year: 'numeric'
   });
 
-  const drawKopHeader = () => {
-    if (logoBase64) {
-      try {
-        doc.addImage(logoBase64, 'PNG', 12, 7, 14, 14);
-      } catch {
-        // Ignore logo error
-      }
-    }
-    doc.setTextColor(0, 0, 0);
-    doc.setFont('times', 'bold');
-    doc.setFontSize(12);
-    doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', 30, 11);
-    doc.setFontSize(9.5);
-    doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN  •  YAYASAN HAFSHAWATY ZAINUL HASAN', 30, 15.2);
-    doc.setFont('times', 'normal');
-    doc.setFontSize(8);
-    doc.text('Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', 30, 19);
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.5);
-    doc.line(12, 22, 285, 22);
-  };
+  const drawKopHeader = (): number =>
+    drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: 12,
+      marginRight: 12,
+      topY: 7,
+      compact: true
+    });
 
-  drawKopHeader();
+  const firstAfterKopY = drawKopHeader();
+  const titleY = firstAfterKopY + 1.5;
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
-  doc.text('LAPORAN MONITORING SUHU PENGOLAHAN & MASUK OMPRENG MAKANAN', 148.5, 27.5, { align: 'center' });
+  doc.setTextColor(0, 0, 0);
+  doc.text('LAPORAN MONITORING SUHU PENGOLAHAN & MASUK OMPRENG MAKANAN', 148.5, titleY, { align: 'center' });
   doc.setFont('times', 'normal');
   doc.setFontSize(8.5);
-  doc.text(`Periode Data : ${periodeStr}`, 12, 32.5);
-  doc.text(`Dicetak : ${printDate}`, 285, 32.5, { align: 'right' });
+  doc.text(`Periode Data : ${periodeStr}`, 12, titleY + 5);
+  doc.text(`Dicetak : ${printDate}`, 285, titleY + 5, { align: 'right' });
 
-  let currentY = 37;
+  let currentY = titleY + 9.5;
 
   const drawTemperatureTable = (
     title: string,
@@ -457,8 +464,8 @@ export const exportLaporanMakananToPdf = async ({
   ) => {
     if (currentY > 155) {
       doc.addPage('a4', 'landscape');
-      drawKopHeader();
-      currentY = 28;
+      const nextY = drawKopHeader();
+      currentY = nextY + 2;
     }
 
     doc.setFont('times', 'bold');
@@ -585,33 +592,34 @@ export const exportLaporanMakananToPdf = async ({
   ) => {
     if (records.length === 0) {
       doc.addPage('a4', 'landscape');
-      drawKopHeader();
+      const nextY = drawKopHeader();
       doc.setFont('times', 'bold');
       doc.setFontSize(10);
-      doc.text(sectionTitle, 12, 28);
+      doc.text(sectionTitle, 12, nextY + 2);
       doc.setFont('times', 'italic');
       doc.setFontSize(9);
-      doc.text('Tidak ada dokumentasi foto pada periode ini.', 12, 35);
+      doc.text('Tidak ada dokumentasi foto pada periode ini.', 12, nextY + 9);
       return;
     }
 
     records.forEach((rec) => {
       doc.addPage('a4', 'landscape');
-      drawKopHeader();
+      const nextY = drawKopHeader();
 
+      const photoTitleY = nextY + 1.5;
       doc.setFont('times', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(0, 0, 0);
-      doc.text(sectionTitle, 148.5, 27.5, { align: 'center' });
+      doc.text(sectionTitle, 148.5, photoTitleY, { align: 'center' });
 
       // Orange date banner (#F8AD7B)
       doc.setFillColor(248, 173, 123);
       doc.setDrawColor(0, 0, 0);
       doc.setLineWidth(0.25);
-      doc.rect(12, 30, 273, 7, 'FD');
+      doc.rect(12, photoTitleY + 2.5, 273, 7, 'FD');
       doc.setFont('times', 'bold');
       doc.setFontSize(9.5);
-      doc.text(formatTanggalBanner(rec.tanggal), 148.5, 34.8, { align: 'center' });
+      doc.text(formatTanggalBanner(rec.tanggal), 148.5, photoTitleY + 7.3, { align: 'center' });
 
       const catKeys = ['makananPokok', 'proteinHewani', 'proteinNabati', 'sayuran'] as const;
       const cellImages: Record<string, { b64?: string; suhu: string }> = {};
@@ -630,7 +638,7 @@ export const exportLaporanMakananToPdf = async ({
       });
 
       autoTable(doc, {
-        startY: 37,
+        startY: photoTitleY + 9.5,
         margin: { left: 12, right: 12 },
         theme: 'grid',
         head: [['SESI', 'MAKANAN POKOK', 'PROTEIN HEWANI', 'PROTEIN NABATI', 'SAYURAN']],
@@ -710,8 +718,8 @@ export const exportLaporanMakananToPdf = async ({
   let sigY = Math.max(currentY + 4, 175);
   if (sigY > 176) {
     doc.addPage('a4', 'landscape');
-    drawKopHeader();
-    sigY = 34;
+    const nextY = drawKopHeader();
+    sigY = nextY + 6;
   }
 
   doc.setFont('times', 'normal');
@@ -724,7 +732,7 @@ export const exportLaporanMakananToPdf = async ({
   doc.setFont('times', 'normal');
   doc.text('Mengetahui, Kepala SPPG', 230, sigY, { align: 'center' });
   doc.setFont('times', 'bold');
-  doc.text('Sri Rohayu, S.Pd', 230, sigY + 18, { align: 'center' });
+  doc.text(kepalaSppgName, 230, sigY + 18, { align: 'center' });
 
   const suffix =
     startDate && endDate

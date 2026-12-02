@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { FoodWasteRecord, FoodWasteItem } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
+import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
 
 interface FoodWasteViewProps {
   currentPath?: string;
@@ -494,7 +496,7 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
   return (
     <div className="space-y-6">
       {/* Top Banner / Header */}
-      <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
+      <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden print:hidden">
         <div className="absolute right-0 top-0 translate-x-10 -translate-y-10 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none" />
         
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -601,7 +603,7 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
       {activeTab === 'form' && (
         <div className="space-y-6">
           {/* Form Header Configuration Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6 print:hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
@@ -700,6 +702,12 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
 
           {/* TABLE DISPLAY - Exact reproduction of user image layout */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5 print:p-0 print:border-none print:shadow-none">
+            <GlobalReportHeader
+              documentTypeId="laporan-distribusi"
+              title="LAPORAN PENCATATAN & EVALUASI FOOD WASTE"
+              showMetaGrid={false}
+              className="hidden print:block mb-4"
+            />
             {/* Header Document Table */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
               <div>
@@ -711,7 +719,7 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
                 </h4>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 print:hidden">
                 <button
                   type="button"
                   onClick={handleAddRow}
@@ -971,6 +979,7 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
                 </button>
               </div>
             </div>
+            <GlobalReportFooter documentTypeId="laporan-distribusi" className="hidden print:block mt-6" />
           </div>
         </div>
       )}

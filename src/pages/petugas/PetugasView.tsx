@@ -59,6 +59,7 @@ import {
   buildMasterDivisiJabatanOptions,
   resolveJabatanAndDivisiFromMaster
 } from '../../utils/masterDivisiJabatanHelper';
+import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 
 interface PetugasViewProps {
   currentPath?: string;
@@ -3638,8 +3639,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       {/* MODAL 5: CETAK DAFTAR PETUGAS SPPG */}
       {/* ========================================================= */}
       {isModalPrintDaftarOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200 print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
             <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
                 <Printer className="w-4 h-4 text-indigo-600" />
@@ -3662,18 +3663,13 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
             </div>
 
-            <div className="p-8 space-y-6">
-              <div className="border-b-2 border-slate-900 pb-3 text-center space-y-1">
-                <div className="text-xs font-black tracking-widest uppercase text-slate-600">
-                  BADAN GIZI NASIONAL • SATUAN PELAYANAN PANGAN GIZI (SPPG)
-                </div>
-                <div className="text-lg font-black tracking-tight uppercase text-slate-950">
-                  DAFTAR PETUGAS & BESARAN GAJI HARIAN
-                </div>
-                <div className="text-xs text-slate-600">
-                  SPPG Krejengan Temenggungan, Kabupaten Probolinggo
-                </div>
-              </div>
+            <div className="p-8 space-y-6 print:p-0">
+              <GlobalReportHeader
+                documentTypeId="laporan-keuangan"
+                title="DAFTAR PETUGAS & BESARAN GAJI HARIAN"
+                showMetaGrid={false}
+                className="mb-4"
+              />
 
               <table className="w-full text-xs border border-slate-300">
                 <thead>
@@ -3731,8 +3727,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       {/* MODAL 6: CETAK REKAPITULASI ABSENSI HARIAN PETUGAS SPPG */}
       {/* ========================================================= */}
       {isModalPrintAbsensiOpen && rekapAbsensi && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200 print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
             {/* Top Toolbar (hidden on print) */}
             <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
@@ -3757,22 +3753,15 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
             </div>
 
             {/* Document Body */}
-            <div className="p-8 space-y-6 font-sans">
+            <div className="p-8 space-y-6 font-sans print:p-0">
               {/* Header Kop Resmi */}
-              <div className="border-b-2 border-slate-900 pb-3 text-center space-y-1">
-                <div className="text-xs font-black tracking-widest uppercase text-slate-600">
-                  BADAN GIZI NASIONAL (BGN) • REPUBLIK INDONESIA
-                </div>
-                <div className="text-lg font-black tracking-tight uppercase text-slate-950">
-                  SATUAN PELAYANAN PANGAN GIZI (SPPG) KREJENGAN TEMENGGUNGAN
-                </div>
-                <div className="text-sm font-extrabold uppercase text-indigo-900 tracking-wide mt-1">
-                  LEMBAR REKAPITULASI ABSENSI & FILTER KEHADIRAN HARIAN PETUGAS
-                </div>
-                <div className="text-xs text-slate-600 font-bold">
-                  HARI & TANGGAL: {formatHariTanggalIndo(selectedTanggal).toUpperCase()}
-                </div>
-              </div>
+              <GlobalReportHeader
+                documentTypeId="laporan-keuangan"
+                title="LEMBAR REKAPITULASI ABSENSI & FILTER KEHADIRAN HARIAN PETUGAS"
+                subTitle={`HARI & TANGGAL: ${formatHariTanggalIndo(selectedTanggal).toUpperCase()}`}
+                showMetaGrid={false}
+                className="mb-4"
+              />
 
               {/* Attendance Statistics Summary Box */}
               <div className="grid grid-cols-4 gap-3 text-center text-xs">

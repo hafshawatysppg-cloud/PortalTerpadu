@@ -4,12 +4,22 @@ import * as XLSX from 'xlsx';
 import { MasterMenuRecord } from '../types/masterMenu';
 import { SiklusIngredientRow } from '../components/nutrition/SiklusMenuView';
 import { AKG_TARGET_GROUPS, TargetGroupKey, round1 } from './nutritionCalculator';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  buildMasterKopHtml,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from './akuntanDocGenerator';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface DateRangeFilterInfo {
   dateFilter?: string;
   startDate?: string;
   endDate?: string;
   searchTerm?: string;
+  templateConfig?: MasterDocumentTemplateConfig;
 }
 
 export interface SiklusMenuPrintEntry {
@@ -249,6 +259,15 @@ export const exportMasterMenuToPdf = async (
   records: MasterMenuRecord[],
   filterInfo?: DateRangeFilterInfo
 ) => {
+  const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -259,39 +278,18 @@ export const exportMasterMenuToPdf = async (
     a.tanggalPelaksanaan.localeCompare(b.tanggalPelaksanaan)
   );
 
-  // Kop Surat resmi SPPG
-  try {
-    const logoBase64 = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-    if (logoBase64) {
-      doc.addImage(logoBase64, 'PNG', 14, 9, 16, 16);
-    }
-  } catch {
-    // Continue without logo
-  }
+  // Kop Surat resmi dari Master Template Dokumen
+  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: 14,
+    marginRight: 14,
+    topY: 9
+  });
 
-  const textX = 34;
+  const titleY = afterKopY + 2;
   doc.setTextColor(0, 0, 0);
   doc.setFont('times', 'bold');
-  doc.setFontSize(12);
-  doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', textX, 13);
-
-  doc.setFontSize(10);
-  doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN', textX, 17.5);
-
-  doc.setFontSize(9);
-  doc.text('YAYASAN HAFSHAWATY ZAINUL HASAN', textX, 21.5);
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(8);
-  doc.text('Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', textX, 25.2);
-
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.6);
-  doc.line(14, 28.5, 196, 28.5);
-
-  doc.setFont('times', 'bold');
   doc.setFontSize(11.5);
-  doc.text('DAFTAR MASTER MENU & RESEP STANDAR SPPG', 105, 35, { align: 'center' });
+  doc.text('DAFTAR MASTER MENU & RESEP STANDAR SPPG', 105, titleY, { align: 'center' });
 
   doc.setFont('times', 'normal');
   doc.setFontSize(9);
@@ -301,8 +299,8 @@ export const exportMasterMenuToPdf = async (
     month: 'long',
     year: 'numeric'
   });
-  doc.text(`Periode Tanggal : ${formatPeriodeLabel(filterInfo)}`, 14, 41.5);
-  doc.text(`Total Jadwal Menu : ${sortedRecords.length} Hari  |  Dicetak : ${printDate}`, 14, 46);
+  doc.text(`Periode Tanggal : ${formatPeriodeLabel(filterInfo)}`, 14, titleY + 6.5);
+  doc.text(`Total Jadwal Menu : ${sortedRecords.length} Hari  |  Dicetak : ${printDate}`, 14, titleY + 11);
 
   const tableHead = [['No', 'Tanggal Pelaksanaan', 'Hari', 'Susunan Komponen Menu Masakan']];
   const tableBody = sortedRecords.map((rec, idx) => {
@@ -320,7 +318,7 @@ export const exportMasterMenuToPdf = async (
   });
 
   autoTable(doc, {
-    startY: 50,
+    startY: titleY + 15,
     head: tableHead,
     body: tableBody,
     theme: 'grid',
@@ -368,7 +366,7 @@ export const exportMasterMenuToPdf = async (
   doc.text('Disetujui Oleh,', 162, finalY, { align: 'center' });
   doc.text('Kepala SPPG', 162, finalY + 4.5, { align: 'center' });
   doc.setFont('times', 'bold');
-  doc.text('Sri Rohayu, S.Pd', 162, finalY + 24, { align: 'center' });
+  doc.text(kepalaSppgName, 162, finalY + 24, { align: 'center' });
 
   doc.save(`Master_Menu_SPPG${getFileSuffix(filterInfo)}.pdf`);
 };
@@ -380,8 +378,17 @@ export const printMasterMenuA4 = async (
   records: MasterMenuRecord[],
   filterInfo?: DateRangeFilterInfo
 ): Promise<void> => {
-  const logoDataUrl = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-  const logoSrc = logoDataUrl || `${window.location.origin}/badan-gizi-nasional-seeklogo.png`;
+  const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
 
   const sortedRecords = [...records].sort((a, b) =>
     a.tanggalPelaksanaan.localeCompare(b.tanggalPelaksanaan)
@@ -445,15 +452,7 @@ export const printMasterMenuA4 = async (
   </style>
 </head>
 <body>
-  <div class="kop">
-    <img src="${logoSrc}" alt="Logo BGN" />
-    <div>
-      <h1>BADAN GIZI NASIONAL <span>(NATIONAL NUTRITION AGENCY)</span></h1>
-      <p>SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN</p>
-      <p>YAYASAN HAFSHAWATY ZAINUL HASAN</p>
-      <p class="addr">Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo</p>
-    </div>
-  </div>
+  ${kopHtml}
   <h2 class="title">DAFTAR MASTER MENU &amp; RESEP STANDAR SPPG</h2>
   <table class="meta">
     <tr><td style="width: 135px;">Periode Tanggal</td><td style="width: 12px;">:</td><td class="b">${escapeHtml(formatPeriodeLabel(filterInfo))}</td></tr>
@@ -482,7 +481,7 @@ export const printMasterMenuA4 = async (
       <div>Disetujui Oleh,</div>
       <div>Kepala SPPG</div>
       <div class="sig-space"></div>
-      <p class="sig-name">Sri Rohayu, S.Pd</p>
+      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
     </div>
   </div>
 </body>
@@ -724,7 +723,14 @@ export const exportSiklusMenuRangeToPdf = async (
     format: 'a4'
   });
 
-  const logoBase64 = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
+  const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
   const sortedEntries = [...entries].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
 
   sortedEntries.forEach((entry, idx) => {
@@ -735,39 +741,26 @@ export const exportSiklusMenuRangeToPdf = async (
     const formattedDate = formatIndonesianDate(entry.tanggal);
     const cols = entry.customColumns || [];
 
-    // Kop Surat resmi SPPG
-    if (logoBase64) {
-      try {
-        doc.addImage(logoBase64, 'PNG', 14, 7, 15, 15);
-      } catch {
-        // Ignore logo draw error
-      }
-    }
+    // Kop Surat resmi dari Master Template Dokumen
+    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: 14,
+      marginRight: 14,
+      topY: 7,
+      compact: true
+    });
 
-    const textX = 33;
-    doc.setTextColor(0, 0, 0);
-    doc.setFont('times', 'bold');
-    doc.setFontSize(12);
-    doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', textX, 11);
-    doc.setFontSize(10);
-    doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN', textX, 15.2);
-    doc.setFontSize(8.5);
-    doc.text('YAYASAN HAFSHAWATY ZAINUL HASAN | Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', textX, 19);
-
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.5);
-    doc.line(14, 23, 283, 23);
-
+    const titleY = afterKopY + 1.5;
     doc.setFont('times', 'bold');
     doc.setFontSize(10.5);
-    doc.text('LEMBAR ANALISIS KANDUNGAN GIZI SIKLUS MENU', 148.5, 28.5, { align: 'center' });
+    doc.setTextColor(0, 0, 0);
+    doc.text('LEMBAR ANALISIS KANDUNGAN GIZI SIKLUS MENU', 148.5, titleY, { align: 'center' });
 
     doc.setFont('times', 'normal');
     doc.setFontSize(8.5);
-    doc.text(`Hari / Tanggal : ${formattedDate} (${entry.tanggal})`, 14, 33.5);
-    doc.text(`Periode Laporan : ${formatPeriodeLabel(filterInfo)}`, 283, 33.5, { align: 'right' });
+    doc.text(`Hari / Tanggal : ${formattedDate} (${entry.tanggal})`, 14, titleY + 5);
+    doc.text(`Periode Laporan : ${formatPeriodeLabel(filterInfo)}`, 283, titleY + 5, { align: 'right' });
     if (entry.masterMenuDishes.length > 0) {
-      doc.text(`Menu Utama : ${entry.masterMenuDishes.join(', ')}`, 14, 37.8);
+      doc.text(`Menu Utama : ${entry.masterMenuDishes.join(', ')}`, 14, titleY + 9.3);
     }
 
     const totK = calcSiklusSum(entry.porsiKecil, cols);
@@ -841,7 +834,7 @@ export const exportSiklusMenuRangeToPdf = async (
       ...cols.map(c => `${c.label} (${c.unit})`)
     ];
 
-    const startY1 = entry.masterMenuDishes.length > 0 ? 42.5 : 38.5;
+    const startY1 = entry.masterMenuDishes.length > 0 ? titleY + 14 : titleY + 10;
     doc.setFont('times', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(180, 83, 9);
@@ -967,7 +960,7 @@ export const exportSiklusMenuRangeToPdf = async (
     doc.setFont('times', 'normal');
     doc.text('Kepala SPPG,', 235, sigY, { align: 'center' });
     doc.setFont('times', 'bold');
-    doc.text('Sri Rohayu, S.Pd', 235, sigY + 18, { align: 'center' });
+    doc.text(kepalaSppgName, 235, sigY + 18, { align: 'center' });
   });
 
   doc.save(`Siklus_Menu_Gizi_SPPG${getFileSuffix(filterInfo)}.pdf`);
@@ -980,8 +973,17 @@ export const printSiklusMenuA4 = async (
   entries: SiklusMenuPrintEntry[],
   filterInfo?: DateRangeFilterInfo
 ): Promise<void> => {
-  const logoDataUrl = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-  const logoSrc = logoDataUrl || `${window.location.origin}/badan-gizi-nasional-seeklogo.png`;
+  const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
 
   const sortedEntries = [...entries].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
 
@@ -1075,14 +1077,7 @@ export const printSiklusMenuA4 = async (
       const cols = entry.customColumns || [];
       return `
         <div class="page-section ${idx > 0 ? 'page-break' : ''}">
-          <div class="kop">
-            <img src="${logoSrc}" alt="Logo BGN" />
-            <div>
-              <h1>BADAN GIZI NASIONAL <span>(NATIONAL NUTRITION AGENCY)</span></h1>
-              <p>SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN &bull; YAYASAN HAFSHAWATY ZAINUL HASAN</p>
-              <p class="addr">Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo</p>
-            </div>
-          </div>
+          ${kopHtml}
           <h2 class="title">LEMBAR ANALISIS KANDUNGAN GIZI SIKLUS MENU</h2>
           <div class="meta-bar">
             <div><strong>Hari / Tanggal:</strong> ${escapeHtml(formattedDate)} (${escapeHtml(entry.tanggal)})</div>
@@ -1106,7 +1101,7 @@ export const printSiklusMenuA4 = async (
             <div>
               <div>Kepala SPPG,</div>
               <div class="sig-space"></div>
-              <p class="sig-name">Sri Rohayu, S.Pd</p>
+              <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
             </div>
           </div>
         </div>`;

@@ -5,6 +5,7 @@ import {
   DocumentTypeTemplate,
   MasterSignature
 } from '../types/documentTemplate';
+export { DEFAULT_MASTER_TEMPLATE_CONFIG };
 import { useAuth } from '../context/AuthContext';
 import { safeParseJson } from '../lib/safeJson';
 import { OperationType, notifyFirestoreFailure } from '../lib/firestoreHelper';

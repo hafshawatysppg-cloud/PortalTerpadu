@@ -11,7 +11,16 @@ import {
   RealisasiBahanBakuItem,
   RealisasiOperasionalItem
 } from '../types/akuntan';
-import { formatRupiah } from './akuntanDocGenerator';
+import {
+  formatRupiah,
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  buildMasterKopHtml,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from './akuntanDocGenerator';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface LaporanAkuntanSections {
   rabBahanBaku: boolean;
@@ -38,6 +47,7 @@ export interface LaporanAkuntanParams {
   realisasiBahanBaku: RealisasiBahanBakuItem[];
   realisasiOperasional: RealisasiOperasionalItem[];
   sections?: LaporanAkuntanSections;
+  templateConfig?: MasterDocumentTemplateConfig;
 }
 
 const DEFAULT_SECTIONS: LaporanAkuntanSections = {
@@ -161,8 +171,17 @@ const computeTotals = (params: LaporanAkuntanParams) => {
  */
 export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promise<void> => {
   const sections = params.sections || DEFAULT_SECTIONS;
-  const logoDataUrl = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-  const logoSrc = logoDataUrl || `${window.location.origin}/badan-gizi-nasional-seeklogo.png`;
+  const config = await resolveMasterDocumentTemplateConfig(params.templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Kepala SPPG';
   const totals = computeTotals(params);
   const tglLabel = formatTanggalIndo(params.selectedDate);
   const printedAt = new Date().toLocaleDateString('id-ID', {
@@ -623,14 +642,7 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
   </style>
 </head>
 <body>
-  <div class="kop">
-    <img src="${logoSrc}" alt="Logo Badan Gizi Nasional" />
-    <div>
-      <h1>BADAN GIZI NASIONAL <span>(NATIONAL NUTRITION AGENCY)</span></h1>
-      <p>SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN &bull; YAYASAN HAFSHAWATY ZAINUL HASAN</p>
-      <p class="addr">Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo</p>
-    </div>
-  </div>
+  ${kopHtml}
   <div class="doc-title">
     <h2>LAPORAN KEUANGAN TERPADU MODUL AKUNTAN (RAB &amp; REALISASI)</h2>
     <p>Tanggal Operasional: ${escapeHtml(tglLabel)} (${escapeHtml(params.selectedDate)})</p>
@@ -651,7 +663,7 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     <div>
       <div>Mengetahui, Kepala SPPG</div>
       <div class="sig-space"></div>
-      <p class="sig-name">Sri Rohayu, S.Pd</p>
+      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
     </div>
   </div>
 </body>
@@ -701,7 +713,14 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
 export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): Promise<void> => {
   const sections = params.sections || DEFAULT_SECTIONS;
   const totals = computeTotals(params);
-  const logoBase64 = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
+  const config = await resolveMasterDocumentTemplateConfig(params.templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Kepala SPPG';
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -709,64 +728,50 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
     format: 'a4'
   });
 
-  const drawKop = () => {
-    if (logoBase64) {
-      try {
-        doc.addImage(logoBase64, 'PNG', 12, 8, 14, 14);
-      } catch {
-        // Ignore logo draw error
-      }
-    }
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('times', 'bold');
-    doc.setFontSize(11.5);
-    doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', 29, 12);
-    doc.setFontSize(8.5);
-    doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN  •  YAYASAN HAFSHAWATY ZAINUL HASAN', 29, 16);
-    doc.setFont('times', 'normal');
-    doc.setFontSize(7.5);
-    doc.text('Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', 29, 20);
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.6);
-    doc.line(12, 23, 198, 23);
-  };
+  const drawKop = (): number =>
+    drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: 12,
+      marginRight: 12,
+      topY: 9,
+      compact: true
+    });
 
-  drawKop();
+  const firstAfterKopY = drawKop();
 
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
-  doc.text('LAPORAN KEUANGAN TERPADU MODUL AKUNTAN (RAB & REALISASI)', 105, 29, { align: 'center' });
+  doc.text('LAPORAN KEUANGAN TERPADU MODUL AKUNTAN (RAB & REALISASI)', 105, firstAfterKopY + 2, { align: 'center' });
   doc.setFont('times', 'normal');
   doc.setFontSize(8.5);
   doc.text(
     `Tanggal Operasional: ${formatTanggalIndo(params.selectedDate)} (${params.selectedDate})`,
     105,
-    33.5,
+    firstAfterKopY + 6.5,
     { align: 'center' }
   );
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.rect(12, 36.5, 186, 13, 'FD');
+  doc.rect(12, firstAfterKopY + 9.5, 186, 13, 'FD');
   doc.setFontSize(8);
   doc.text(
     `Sasaran PM: ${params.beneficiaryInfo.totalPm.toLocaleString('id-ID')} PM (PB: ${params.beneficiaryInfo.porsiBesar.toLocaleString('id-ID')} | PK: ${params.beneficiaryInfo.porsiKecil.toLocaleString('id-ID')})`,
     15,
-    41.5
+    firstAfterKopY + 14.5
   );
   doc.text(
     `Pagu Bahan Baku: ${formatRupiah(totals.paguBb)}   |   Pagu Operasional: ${formatRupiah(totals.paguOp)}   |   Pagu Total: ${formatRupiah(totals.paguTotal)}`,
     15,
-    46.5
+    firstAfterKopY + 19.5
   );
 
-  let currentY = 54;
+  let currentY = firstAfterKopY + 27;
 
   const ensureSpace = (minSpace = 36) => {
     if (currentY > 280 - minSpace) {
       doc.addPage('a4', 'portrait');
-      drawKop();
-      currentY = 29;
+      const nextY = drawKop();
+      currentY = nextY + 2;
     }
   };
 
@@ -1131,7 +1136,7 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
   doc.setFont('times', 'normal');
   doc.text('Mengetahui, Kepala SPPG', 158, sigY, { align: 'center' });
   doc.setFont('times', 'bold');
-  doc.text('Sri Rohayu, S.Pd', 158, sigY + 18, { align: 'center' });
+  doc.text(kepalaSppgName, 158, sigY + 18, { align: 'center' });
 
   doc.save(`Laporan_Keuangan_Akuntan_SPPG_${params.selectedDate}.pdf`);
 };

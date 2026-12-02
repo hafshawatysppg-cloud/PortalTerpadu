@@ -30,6 +30,8 @@ import {
   exportLaporanAkuntanToPdf,
   LaporanAkuntanSections
 } from '../../utils/akuntanLaporanPdfHelper';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { GlobalReportHeader } from '../document/GlobalReportHeader';
 
 interface CetakLaporanAkuntanViewProps {
   selectedDate: string;
@@ -82,6 +84,7 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
   isRealisasiOpLocked,
   onToast
 }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [sections, setSections] = useState<LaporanAkuntanSections>({
     rabBahanBaku: true,
     rabOperasional: true,
@@ -159,7 +162,8 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
       insentifFasilitas,
       realisasiBahanBaku,
       realisasiOperasional,
-      sections
+      sections,
+      templateConfig: docTemplateConfig
     });
   };
 
@@ -179,7 +183,8 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
         insentifFasilitas,
         realisasiBahanBaku,
         realisasiOperasional,
-        sections
+        sections,
+        templateConfig: docTemplateConfig
       });
       onToast(`Laporan Keuangan Akuntan (${selectedDate}) berhasil diunduh sebagai PDF!`);
     } finally {
@@ -262,28 +267,11 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
       {/* A4 DOCUMENT PREVIEW SHEET */}
       <div className="bg-white text-slate-900 border border-slate-300 rounded-2xl shadow-lg p-5 sm:p-8 max-w-5xl mx-auto space-y-6">
         {/* KOP SURAT SPPG */}
-        <div className="flex items-center gap-4 border-b-4 border-double border-slate-900 pb-4">
-          <img
-            src="/badan-gizi-nasional-seeklogo.png"
-            alt="Logo Badan Gizi Nasional"
-            className="w-14 h-14 object-contain shrink-0"
-          />
-          <div className="flex-1">
-            <h3 className="text-base sm:text-lg font-black uppercase tracking-tight text-slate-900">
-              BADAN GIZI NASIONAL <span className="italic font-semibold">(NATIONAL NUTRITION AGENCY)</span>
-            </h3>
-            <p className="text-xs font-bold text-slate-800">
-              SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN &bull; YAYASAN HAFSHAWATY ZAINUL HASAN
-            </p>
-            <p className="text-[11px] text-slate-600">
-              Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo
-            </p>
-          </div>
-          <div className="hidden sm:block text-right text-[11px] text-slate-600">
-            <div className="font-bold text-slate-900 uppercase">Dokumen Akuntan</div>
-            <div className="font-mono">{selectedDate}</div>
-          </div>
-        </div>
+        <GlobalReportHeader
+          documentTypeId="laporan-keuangan"
+          showMetaGrid={false}
+          className="mb-2"
+        />
 
         {/* REPORT HEADER */}
         <div className="text-center space-y-1">

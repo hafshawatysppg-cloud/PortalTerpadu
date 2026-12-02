@@ -17,6 +17,9 @@ import { getAuthHeaders } from '../../lib/authHeaders';
 import { safeParseJson } from '../../lib/safeJson';
 import { MasterMenuRecord } from '../../types/masterMenu';
 import { printOrganoleptikA4, downloadOrganoleptikPdf } from '../../utils/organoleptikPdfHelper';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { resolveActiveSignaturesFromTemplate } from '../../utils/akuntanDocGenerator';
 
 export interface OrganoleptikRow {
   no: number;
@@ -57,6 +60,7 @@ interface OrganoleptikViewProps {
 }
 
 export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus = EMPTY_MASTER_MENUS }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [activeTab, setActiveTab] = useState<'form' | 'print' | 'riwayat'>('form');
   const [records, setRecords] = useState<OrganoleptikRecord[]>([]);
 
@@ -294,7 +298,8 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
     tanggalPemeriksaan,
     tanggalFormatted: formatTanggalIndo(tanggalPemeriksaan),
     waktuPemeriksaan,
-    rows
+    rows,
+    templateConfig: docTemplateConfig,
   });
 
   const handlePrintA4 = async () => {
@@ -528,31 +533,8 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
       {/* TAB 2: PRINT OUT FORMAT PERSIS PDF (LAMPIRAN A4) */}
       {activeTab === 'print' && (
         <div className="organoleptik-print-sheet bg-white text-black p-6 sm:p-[14mm_18mm] rounded-2xl border border-slate-200 shadow-sm w-full max-w-[210mm] min-h-[297mm] mx-auto font-['Times_New_Roman',Times,serif] print:border-none print:shadow-none print:p-0 print:max-w-none print:min-h-0">
-          {/* Kop Surat */}
-          <div className="flex items-center gap-4 border-b-2 border-black pb-3 mb-4">
-            <img
-              src="/badan-gizi-nasional-seeklogo.png"
-              alt="Logo Badan Gizi Nasional"
-              className="w-16 h-16 object-contain shrink-0"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
-              }}
-            />
-            <div className="flex-1 text-left">
-              <h1 className="text-base sm:text-lg font-bold tracking-wide uppercase">
-                BADAN GIZI NASIONAL <span className="italic font-semibold">(NATIONAL NUTRITION AGENCY)</span>
-              </h1>
-              <p className="text-xs sm:text-sm font-semibold uppercase">
-                SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN
-              </p>
-              <p className="text-xs font-semibold uppercase">
-                YAYASAN HAFSHAWATY ZAINUL HASAN
-              </p>
-              <p className="text-[11px]">
-                Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo
-              </p>
-            </div>
-          </div>
+          {/* Kop Surat Resmi dari Master Template Dokumen */}
+          <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
 
           {/* Judul */}
           <h2 className="text-center font-bold text-sm sm:text-base uppercase tracking-wider mb-4">
@@ -691,7 +673,13 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
           <div className="text-xs text-center mt-6">
             <p>Kepala SPPG</p>
             <div className="h-16" />
-            <p className="font-bold">Sri Rohayu, S.Pd</p>
+            <p className="font-bold">
+              {resolveActiveSignaturesFromTemplate(docTemplateConfig).find((s) =>
+                String(s.jabatan || '').toLowerCase().includes('kepala')
+              )?.nama ||
+                docTemplateConfig.profile.penanggungJawabNama ||
+                'Sri Rohayu, S.Pd'}
+            </p>
           </div>
         </div>
       )}

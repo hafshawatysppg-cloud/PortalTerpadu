@@ -109,20 +109,35 @@
   }
 
   /* Hide interactive, navigational, modal, and non-printable screen UI */
-  header,
+  header:not(.global-report-header),
   nav,
   aside,
   #notification-bell-btn,
   #notification-dropdown-panel,
   .print\:hidden,
+  .no-print,
   button,
   form input,
   form textarea,
   form select,
   form button,
-  .fixed,
+  .fixed:not(.print-modal-root),
   .sticky {
     display: none !important;
+  }
+
+  .print-modal-root {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    backdrop-filter: none !important;
   }
 
   /* Ensure main wrapper expands naturally without clipping or scrollbars */

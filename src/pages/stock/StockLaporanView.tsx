@@ -19,6 +19,14 @@ import autoTable from 'jspdf-autotable';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from '../../utils/akuntanDocGenerator';
 
 type QuickRange = 'Hari Ini' | 'Kemarin' | '7 Hari' | 'Bulan Ini' | 'Custom';
 
@@ -26,6 +34,7 @@ const getLocalDateStr = (d: Date = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const StockLaporanView: React.FC = () => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -382,34 +391,32 @@ export const StockLaporanView: React.FC = () => {
   };
 
   // Export to PDF matching exact official Kop & Layout
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
+    const config = await resolveMasterDocumentTemplateConfig(docTemplateConfig);
+    const logoDataUrl = await loadImageAsPngDataUrl(
+      resolveLetterheadLogoUrl(config.letterhead.logoUrl)
+    );
     const doc = new jsPDF('portrait', 'mm', 'a4');
-    
-    // Header Kop Surat Resmi
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', 105, 12, { align: 'center' });
-    doc.setFontSize(10);
-    doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN', 105, 17, { align: 'center' });
-    doc.text('YAYASAN HAFSHAWATY ZAINUL HASAN', 105, 22, { align: 'center' });
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'normal');
-    doc.text('Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', 105, 26, { align: 'center' });
 
-    // Double Line Border
-    doc.setLineWidth(0.8);
-    doc.line(12, 29, 198, 29);
-    doc.setLineWidth(0.2);
-    doc.line(12, 30, 198, 30);
+    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: 12,
+      marginRight: 12,
+      topY: 10
+    });
+
+    const titleY = afterKopY + 3;
+    const sppgHeaderSub =
+      config.letterhead.namaSppg || config.profile.namaSppg || 'SPPG KREJENGAN TEMENGGUNGAN';
 
     // Judul Laporan
     doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
-    doc.text(`LAPORAN STOCK OPNAME BAHAN BAKU`, 105, 36, { align: 'center' });
+    doc.setTextColor(15, 23, 42);
+    doc.text('LAPORAN STOCK OPNAME BAHAN BAKU', 105, titleY, { align: 'center' });
     doc.setFontSize(9);
-    doc.text('SPPG KREJENGAN TEMENGGUNGAN – YAYASAN HAFSHAWATY', 105, 41, { align: 'center' });
+    doc.text(sppgHeaderSub.toUpperCase(), 105, titleY + 5, { align: 'center' });
     doc.setFont('helvetica', 'normal');
-    doc.text(`Hari & Tanggal: ${periodHariLabel}`, 105, 46, { align: 'center' });
+    doc.text(`Hari & Tanggal: ${periodHariLabel}`, 105, titleY + 10, { align: 'center' });
 
     // Table 1: Stock Opname Table
     const stockColumns = ['No', 'Nama Bahan Baku', 'Satuan', 'Stock Awal', 'Barang Keluar', 'Stock Akhir', 'Harga Satuan (Opsional)', 'Total Nilai (Rp)'];
@@ -441,7 +448,7 @@ export const StockLaporanView: React.FC = () => {
     autoTable(doc, {
       head: [stockColumns],
       body: stockRows,
-      startY: 50,
+      startY: titleY + 14,
       theme: 'grid',
       headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 8, halign: 'center' },
       styles: { fontSize: 8, cellPadding: 1.5, textColor: [0, 0, 0] },
@@ -580,11 +587,20 @@ export const StockLaporanView: React.FC = () => {
     doc.text('Pengawas Keuangan', 105, sigY, { align: 'center' });
     doc.text('Kepala SPPG', 175, sigY, { align: 'center' });
 
+    const sigs = resolveActiveSignaturesFromTemplate(config);
+    const kepalaSppgName =
+      sigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
+      config.profile.penanggungJawabNama ||
+      'SRI ROHAYU, S. Pd';
+    const pengawasName =
+      sigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
+      'Muhammad Fadil, S. E';
+
     sigY += 22;
     doc.setFont('helvetica', 'bold');
     doc.text('(Qoidul Muttaqin, M. E)', 35, sigY, { align: 'center' });
-    doc.text('(Muhammad Fadil, S. E)', 105, sigY, { align: 'center' });
-    doc.text('(SRI ROHAYU, S. Pd)', 175, sigY, { align: 'center' });
+    doc.text(`(${pengawasName})`, 105, sigY, { align: 'center' });
+    doc.text(`(${kepalaSppgName.toUpperCase()})`, 175, sigY, { align: 'center' });
 
     doc.save(`Laporan_Stock_Opname_${startDate}_sd_${endDate}.pdf`);
   };

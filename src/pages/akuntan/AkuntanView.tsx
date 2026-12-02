@@ -4543,7 +4543,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => generateSlipGajiPdf(rec, 'KARYAWAN')}
+                              onClick={() => generateSlipGajiPdf(rec, 'KARYAWAN', docTemplateConfig)}
                               className="px-2 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer"
                               title="Cetak Slip Gaji PDF"
                             >
@@ -6651,7 +6651,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <div className="flex items-center gap-2 pt-2">
                     <button
                       type="button"
-                      onClick={() => generateSlipGajiPdf(item, isKaryawan ? 'KARYAWAN' : 'STAF')}
+                      onClick={() => generateSlipGajiPdf(item, isKaryawan ? 'KARYAWAN' : 'STAF', docTemplateConfig)}
                       className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                     >
                       <Download className="w-4 h-4" />

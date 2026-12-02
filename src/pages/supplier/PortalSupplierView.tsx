@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import * as Icons from 'lucide-react';
 import { PurchaseOrderDocument, POItem } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
+import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 
 interface PortalSupplierViewProps {
   currentPath?: string;
@@ -1069,7 +1070,13 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       {/* ========================================================================= */}
       {activeTab === 'manifest' && (
         <div className="space-y-6">
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <GlobalReportHeader
+            documentTypeId="po-harian"
+            title="MANIFEST TERPADU BELANJAAN PASAR / DISTRIBUTOR"
+            showMetaGrid={false}
+            className="hidden print:block mb-4"
+          />
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
             <div>
               <h2 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Icons.ShoppingCart className="w-5 h-5 text-emerald-600" />
@@ -1326,9 +1333,15 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       {/* MODAL: CETAK SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN (PDF READY) */}
       {/* ========================================================================= */}
       {selectedGroupToPrint && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-4xl overflow-hidden p-6 md:p-8 space-y-6">
-            <div className="flex items-center justify-between border-b pb-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-4xl overflow-hidden p-6 md:p-8 space-y-6 print:p-0 print:shadow-none print:rounded-none print:max-w-none">
+            <GlobalReportHeader
+              documentTypeId="po-harian"
+              title="SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN"
+              showMetaGrid={false}
+              className="mb-3"
+            />
+            <div className="flex items-center justify-between border-b pb-4 print:hidden">
               <div className="flex items-center gap-3">
                 <Icons.Truck className="w-8 h-8 text-emerald-600" />
                 <div>

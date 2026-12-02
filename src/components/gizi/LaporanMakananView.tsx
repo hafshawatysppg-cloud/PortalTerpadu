@@ -25,6 +25,8 @@ import {
   printLaporanMakananA4
 } from '../../utils/laporanMakananPdfHelper';
 import { safeParseJson } from '../../lib/safeJson';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { GlobalReportHeader } from '../document/GlobalReportHeader';
 
 interface LaporanMakananViewProps {
   currentPath: string;
@@ -62,6 +64,7 @@ const formatSuhu = (val: number | null | undefined): string => {
 };
 
 export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNavigate }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [pengolahanRecords, setPengolahanRecords] = useState<DailySuhuPengolahanRecord[]>([]);
   const [omprengRecords, setOmprengRecords] = useState<DailySuhuOmprengRecord[]>([]);
 
@@ -181,7 +184,8 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
         omprengRecords: filteredOmpreng,
         startDate,
         endDate,
-        sections
+        sections,
+        templateConfig: docTemplateConfig,
       });
       showToast('Menyiapkan dokumen Print Out Laporan Makanan...');
     } finally {
@@ -201,7 +205,8 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
         omprengRecords: filteredOmpreng,
         startDate,
         endDate,
-        sections
+        sections,
+        templateConfig: docTemplateConfig,
       });
       showToast('Laporan Monitoring Suhu Makanan (.pdf) berhasil diunduh!');
     } catch (e) {
@@ -571,24 +576,7 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
       {/* Preview Paper Header */}
       <div className="bg-white rounded-3xl border border-slate-300 p-5 sm:p-8 shadow-sm space-y-6 text-black">
         {/* Official Kop Surat Preview */}
-        <div className="flex items-center gap-4 border-b-2 border-black pb-3 font-serif">
-          <img
-            src="/badan-gizi-nasional-seeklogo.png"
-            alt="Logo Badan Gizi Nasional"
-            className="w-14 h-14 object-contain shrink-0"
-          />
-          <div>
-            <h2 className="text-sm sm:text-base font-bold uppercase tracking-wide">
-              BADAN GIZI NASIONAL <span className="italic font-semibold">(NATIONAL NUTRITION AGENCY)</span>
-            </h2>
-            <p className="text-xs sm:text-sm font-bold uppercase">
-              SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN &bull; YAYASAN HAFSHAWATY ZAINUL HASAN
-            </p>
-            <p className="text-[11px] text-slate-700">
-              Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo
-            </p>
-          </div>
-        </div>
+        <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
 
         <div className="text-center font-serif space-y-1">
           <h3 className="text-base font-bold uppercase tracking-wider">

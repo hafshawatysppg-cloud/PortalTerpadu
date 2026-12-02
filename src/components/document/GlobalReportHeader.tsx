@@ -5,6 +5,9 @@ export interface GlobalReportHeaderProps {
   documentTypeId?: string;
   title?: string;
   subTitle?: string;
+  defaultTitle?: string;
+  defaultSubTitle?: string;
+  showLogo?: boolean;
   documentNumber?: string;
   documentDate?: string;
   showMetaGrid?: boolean;
@@ -18,6 +21,9 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
   documentTypeId,
   title,
   subTitle,
+  defaultTitle,
+  defaultSubTitle,
+  showLogo,
   documentNumber,
   documentDate,
   showMetaGrid = true,
@@ -36,8 +42,9 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
     return null;
   }
 
-  const effectiveTitle = title || docTypeConfig?.customTitle;
-  const effectiveSubTitle = subTitle || docTypeConfig?.customSubTitle;
+  const effectiveTitle = title || defaultTitle || docTypeConfig?.customTitle;
+  const effectiveSubTitle = subTitle || defaultSubTitle || docTypeConfig?.customSubTitle;
+  const canShowLogo = showLogo !== undefined ? (showLogo && letterhead.showLogo) : letterhead.showLogo;
 
   // Build full address string if not overridden
   const fullAddress = letterhead.alamatLengkap || 
@@ -54,7 +61,7 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
     letterhead.textAlign === 'right' ? 'text-right' : 'text-center';
 
   return (
-    <header className={`w-full text-slate-900 select-none ${className}`}>
+    <header className={`global-report-header w-full text-slate-900 select-none ${className}`}>
       {/* KOP SURAT RESMI */}
       <div 
         className={`flex items-center pb-3 ${
@@ -70,7 +77,7 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
         }}
       >
         {/* LOGO RESMI */}
-        {letterhead.showLogo && (
+        {canShowLogo && (
           <div className="shrink-0 flex items-center justify-center">
             <img
               src={(!letterhead.logoUrl || letterhead.logoUrl === '/badan_gizi_logo.jpg') ? '/badan-gizi-nasional-seeklogo.png' : letterhead.logoUrl}

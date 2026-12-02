@@ -1,5 +1,14 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  buildMasterKopHtml,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from './akuntanDocGenerator';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface OrganoleptikPrintRow {
   no: number;
@@ -20,6 +29,7 @@ export interface OrganoleptikPrintData {
   tanggalFormatted: string;
   waktuPemeriksaan: string;
   rows: OrganoleptikPrintRow[];
+  templateConfig?: MasterDocumentTemplateConfig;
 }
 
 const loadImageAsBase64 = async (url: string): Promise<string> => {
@@ -63,8 +73,17 @@ const escapeHtml = (str: string): string =>
  * and prints it via hidden iframe so no parent page UI/sidebar/tabs leak into print out.
  */
 export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<void> => {
-  const logoDataUrl = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-  const logoSrc = logoDataUrl || `${window.location.origin}/badan-gizi-nasional-seeklogo.png`;
+  const config = await resolveMasterDocumentTemplateConfig(data.templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+  const kopHtml = buildMasterKopHtml(config, logoSrc);
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
 
   const displayRows =
     data.rows.length > 0
@@ -278,15 +297,7 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
 </head>
 <body>
   <div class="sheet">
-    <div class="kop-surat">
-      <img src="${logoSrc}" alt="Logo Badan Gizi Nasional" class="kop-logo" />
-      <div class="kop-text">
-        <h1>BADAN GIZI NASIONAL <span>(NATIONAL NUTRITION AGENCY)</span></h1>
-        <p class="sub1">SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN</p>
-        <p class="sub2">YAYASAN HAFSHAWATY ZAINUL HASAN</p>
-        <p class="addr">Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo</p>
-      </div>
-    </div>
+    ${kopHtml}
 
     <h2 class="doc-title">CHECKLIST UJI ORGANOLEPTIK</h2>
 
@@ -382,7 +393,7 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
     <div class="signatures-bottom">
       <p class="sig-label">Kepala SPPG</p>
       <div class="sig-space"></div>
-      <p class="sig-name">Sri Rohayu, S.Pd</p>
+      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
     </div>
   </div>
 </body>
@@ -430,6 +441,15 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
  * Downloads the exact A4 Checklist Uji Organoleptik as a Times New Roman PDF file.
  */
 export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Promise<void> => {
+  const config = await resolveMasterDocumentTemplateConfig(data.templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kepalaSppgName =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Sri Rohayu, S.Pd';
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -440,49 +460,22 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   const marginX = 18;
   const contentWidth = pageWidth - marginX * 2;
 
-  // 1. Kop Surat + Logo BGN
-  try {
-    const logoBase64 = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-    if (logoBase64) {
-      doc.addImage(logoBase64, 'PNG', marginX, 12, 18, 18);
-    }
-  } catch {
-    // Continue without logo if blocked
-  }
-
-  const textStartX = marginX + 22;
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('times', 'bold');
-  doc.setFontSize(12);
-  doc.text('BADAN GIZI NASIONAL ', textStartX, 16);
-  const bgnWidth = doc.getTextWidth('BADAN GIZI NASIONAL ');
-  doc.setFont('times', 'bolditalic');
-  doc.text('(NATIONAL NUTRITION AGENCY)', textStartX + bgnWidth, 16);
-
-  doc.setFont('times', 'bold');
-  doc.setFontSize(10);
-  doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN', textStartX, 20.5);
-
-  doc.setFont('times', 'bold');
-  doc.setFontSize(9);
-  doc.text('YAYASAN HAFSHAWATY ZAINUL HASAN', textStartX, 24.5);
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(8);
-  doc.text('Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo', textStartX, 28.5);
-
-  // Divider line
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.6);
-  doc.line(marginX, 32.5, pageWidth - marginX, 32.5);
+  // 1. Kop Surat dari Master Template Dokumen
+  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: marginX,
+    marginRight: marginX,
+    topY: 11
+  });
 
   // 2. Judul
+  const titleY = afterKopY + 2;
+  doc.setTextColor(0, 0, 0);
   doc.setFont('times', 'bold');
   doc.setFontSize(11.5);
-  doc.text('CHECKLIST UJI ORGANOLEPTIK', pageWidth / 2, 39.5, { align: 'center' });
+  doc.text('CHECKLIST UJI ORGANOLEPTIK', pageWidth / 2, titleY, { align: 'center' });
 
   // 3. Identitas Pemeriksaan
-  let y = 46;
+  let y = titleY + 6.5;
   const labelX = marginX;
   const colonX = marginX + 43;
   const valX = marginX + 46;
@@ -667,7 +660,7 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   const bottomSy = sy + 27;
   doc.text('Kepala SPPG', pageWidth / 2, bottomSy, { align: 'center' });
   doc.setFont('times', 'bold');
-  doc.text('Sri Rohayu, S.Pd', pageWidth / 2, bottomSy + 18, { align: 'center' });
+  doc.text(kepalaSppgName, pageWidth / 2, bottomSy + 18, { align: 'center' });
 
   const fileDate = data.tanggalPemeriksaan || new Date().toISOString().split('T')[0];
   doc.save(`Checklist_Uji_Organoleptik_${fileDate}.pdf`);

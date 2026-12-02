@@ -37,6 +37,8 @@ import {
   compressImageToJpeg,
   isSafeImageSrc,
 } from '../../utils/imageCompression';
+import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { GlobalReportFooter } from '../document/GlobalReportFooter';
 
 interface SuhuMasukOmprengViewProps {
   currentPath: string;
@@ -1511,7 +1513,13 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
           </div>
 
           {/* TABEL SUHU MASUK OMPRENG: EXACT FORMAT FROM IMAGE 1 */}
-          <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-xs border border-slate-300 overflow-x-auto text-black">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-xs border border-slate-300 overflow-x-auto text-black print:border-none print:shadow-none print:p-0 print:overflow-visible">
+            <GlobalReportHeader
+              documentTypeId="laporan-menu"
+              title="TABEL REKAPITULASI SUHU MAKANAN SAAT MASUK OMPRENG"
+              showMetaGrid={false}
+              className="hidden print:block mb-4"
+            />
             <table className="w-full border-collapse border border-black text-center text-xs font-serif min-w-[900px]">
               <thead>
                 {/* Header Row 1 */}
@@ -1674,6 +1682,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
                 )}
               </tbody>
             </table>
+            <GlobalReportFooter documentTypeId="laporan-menu" className="hidden print:block mt-4" />
           </div>
         </div>
       )}
@@ -1796,7 +1805,12 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
 
           {/* DOKUMENTASI SHEET: EXACT LAYOUT FROM IMAGE 2 */}
           {currentDokumentasiRecord ? (
-            <div className="bg-white text-black p-4 sm:p-8 rounded-2xl shadow-sm border border-black max-w-5xl mx-auto font-serif">
+            <div className="bg-white text-black p-4 sm:p-8 rounded-2xl shadow-sm border border-black max-w-5xl mx-auto font-serif print:border-none print:shadow-none print:p-0 print:max-w-none">
+              <GlobalReportHeader
+                documentTypeId="laporan-menu"
+                showMetaGrid={false}
+                className="hidden print:block mb-4"
+              />
               {/* Judul Utama Persis Gambar 2 */}
               <h2 className="text-center font-bold text-sm sm:text-base uppercase tracking-wider mb-2">
                 DOKUMENTASI SUHU MASUK OMPRENG BAHAN PANGAN
@@ -1891,6 +1905,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
                   })}
                 </tbody>
               </table>
+              <GlobalReportFooter documentTypeId="laporan-menu" className="hidden print:block mt-4" />
             </div>
           ) : (
             <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200">

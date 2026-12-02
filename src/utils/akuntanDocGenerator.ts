@@ -86,48 +86,42 @@ export function formatRupiah(val: number): string {
 /**
  * GENERATE SLIP GAJI PDF
  */
-export function generateSlipGajiPdf(
+export async function generateSlipGajiPdf(
   record: GajiKaryawanRecord | GajiStafRecord,
-  tipe: 'KARYAWAN' | 'STAF'
+  tipe: 'KARYAWAN' | 'STAF',
+  templateConfig?: MasterDocumentTemplateConfig
 ) {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4'
   });
 
-  // Header Banner
-  doc.setFillColor(13, 148, 136); // Teal-600
-  doc.rect(0, 0, 210, 24, 'F');
+  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: 14,
+    marginRight: 14,
+    topY: 10
+  });
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(13);
-  doc.setFont('helvetica', 'bold');
-  doc.text('BADAN GIZI NASIONAL - SPPG', 14, 10);
-
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
-    `SATUAN PELAYANAN PROGRAM GIZI | SLIP GAJI RESMI ${tipe}`,
-    14,
-    17
-  );
-
+  const infoY = afterKopY + 1;
   // Document Info Box
   doc.setTextColor(30, 41, 59);
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text('BUKTI PEMBAYARAN PENGHASILAN (SLIP GAJI)', 14, 32);
+  doc.text(`BUKTI PEMBAYARAN PENGHASILAN (SLIP GAJI ${tipe})`, 14, infoY);
 
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Nomor Slip  : ${record.nomorSlip}`, 14, 38);
-  doc.text(`Periode      : ${record.periode}`, 14, 43);
-  doc.text(`Tanggal Bayar: ${record.tanggalBayar}`, 14, 48);
+  doc.text(`Nomor Slip  : ${record.nomorSlip}`, 14, infoY + 6);
+  doc.text(`Periode      : ${record.periode}`, 14, infoY + 11);
+  doc.text(`Tanggal Bayar: ${record.tanggalBayar}`, 14, infoY + 16);
 
-  doc.text(`Nama Lengkap : ${record.nama}`, 120, 38);
-  doc.text(`NIK / ID      : ${record.nik}`, 120, 43);
-  doc.text(`Jabatan       : ${record.jabatan}`, 120, 48);
+  doc.text(`Nama Lengkap : ${record.nama}`, 120, infoY + 6);
+  doc.text(`NIK / ID      : ${record.nik}`, 120, infoY + 11);
+  doc.text(`Jabatan       : ${record.jabatan}`, 120, infoY + 16);
 
   // Income & Deduction breakdown table
   const earnings: any[] = [];
@@ -188,7 +182,7 @@ export function generateSlipGajiPdf(
   ]);
 
   autoTable(doc, {
-    startY: 54,
+    startY: infoY + 21,
     head: [
       [
         { content: 'PENERIMAAN (EARNINGS)', colSpan: 2, styles: { halign: 'center', fillColor: [13, 148, 136] } },
@@ -222,7 +216,7 @@ export function generateSlipGajiPdf(
     margin: { left: 14, right: 14 }
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY || 130;
+  const finalY = (doc as any).lastAutoTable?.finalY || infoY + 95;
 
   // Take Home Pay Box
   doc.setFillColor(236, 253, 245); // emerald-50

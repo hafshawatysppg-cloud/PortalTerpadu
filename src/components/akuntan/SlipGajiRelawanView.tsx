@@ -49,6 +49,8 @@ import {
   printAllSlipGajiDirectly,
   printSlipGajiDirectly
 } from '../../utils/slipGajiPrintHelper';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { GlobalReportHeader } from '../document/GlobalReportHeader';
 
 interface SlipGajiPeriodeItem {
   petugasId: string;
@@ -120,6 +122,12 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   externalSyncTrigger = 0,
   onLockStateChange
 }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
+  const kotaSurat = useMemo(() => {
+    const raw = String(docTemplateConfig.profile?.kabupaten || '').trim();
+    if (!raw) return 'Probolinggo';
+    return raw.replace(/^Kab\.?\s+/i, '').trim() || 'Probolinggo';
+  }, [docTemplateConfig.profile?.kabupaten]);
   const initialRefDate = defaultDate || new Date().toISOString().split('T')[0];
 
   const [startDate, setStartDate] = useState<string>(() => getMondayOfWeek(initialRefDate));
@@ -856,7 +864,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   const handlePrintSingle = async () => {
     if (!selectedSlipData || !selectedItem) return;
     const issuedSeq = assignedSeqMap[selectedItem.petugasId] ?? baseSeqNum + selectedIndex;
-    printSlipGajiDirectly(selectedSlipData);
+    await printSlipGajiDirectly(selectedSlipData, docTemplateConfig);
     await advanceAfterSingleIssue(selectedItem, issuedSeq);
   };
 
@@ -865,7 +873,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
       onToast?.('Tidak ada data karyawan pada daftar terfilter untuk dicetak.', 'error');
       return;
     }
-    printAllSlipGajiDirectly(allBatchSlips);
+    await printAllSlipGajiDirectly(allBatchSlips, docTemplateConfig);
     await advanceAfterBatchIssue(allBatchSlips);
   };
 
@@ -874,7 +882,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     const issuedSeq = assignedSeqMap[selectedItem.petugasId] ?? baseSeqNum + selectedIndex;
     setDownloadingPdf(true);
     try {
-      await downloadSlipGajiOfficialPdf(selectedSlipData);
+      await downloadSlipGajiOfficialPdf(selectedSlipData, docTemplateConfig);
       onToast?.(`PDF Slip Gaji ${selectedSlipData.nama} berhasil diunduh.`);
       await advanceAfterSingleIssue(selectedItem, issuedSeq);
     } catch (err: any) {
@@ -891,7 +899,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     }
     setDownloadingPdf(true);
     try {
-      await downloadAllSlipGajiOfficialPdf(allBatchSlips);
+      await downloadAllSlipGajiOfficialPdf(allBatchSlips, docTemplateConfig);
       if (!autoIncrementAfterPrint) {
         onToast?.(`PDF Gabungan ${allBatchSlips.length} Slip Gaji berhasil diunduh.`);
       }
@@ -1426,40 +1434,12 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
                 className="bg-white text-black mx-auto shadow-lg border border-slate-200 px-8 sm:px-14 py-10 sm:py-12 min-w-[620px] max-w-[780px]"
                 style={{ fontFamily: "'Times New Roman', Times, serif" }}
               >
-                {/* KOP SURAT */}
-                <div className="flex items-center gap-4 pb-2">
-                  <img
-                    src="/badan-gizi-nasional-seeklogo.png"
-                    alt="Logo Badan Gizi Nasional"
-                    className="w-16 h-16 object-contain shrink-0"
-                  />
-                  <div className="leading-snug">
-                    <div
-                      className="font-bold uppercase tracking-wide"
-                      style={{ fontSize: '16.5px', color: '#1b365d' }}
-                    >
-                      BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)
-                    </div>
-                    <div
-                      className="uppercase"
-                      style={{ fontSize: '15px', color: '#1b365d' }}
-                    >
-                      SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN
-                    </div>
-                    <div
-                      className="uppercase"
-                      style={{ fontSize: '14px', color: '#1b365d' }}
-                    >
-                      YAYASAN HAFSHAWATY ZAINUL HASAN
-                    </div>
-                    <div className="text-gray-900 mt-0.5" style={{ fontSize: '12px' }}>
-                      Dusun Krajan RT/RW 003/004, Desa Temenggungan, Kec. Krejengan, Kab. Probolinggo
-                    </div>
-                  </div>
-                </div>
-
-                {/* Garis Ganda Kop Surat */}
-                <div className="border-t-[3px] border-b border-gray-900 h-[5px] mb-6" />
+                {/* KOP SURAT MASTER TEMPLATE */}
+                <GlobalReportHeader
+                  documentTypeId="slip-gaji"
+                  showMetaGrid={false}
+                  className="mb-4"
+                />
 
                 {/* Judul & Nomor Surat */}
                 <div className="text-center font-bold underline uppercase text-[14.5px]">
@@ -1538,7 +1518,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
                         <div className="font-bold">{selectedSlipData.nama}</div>
                       </td>
                       <td className="w-[42%] align-top">
-                        <div>Probolinggo, {formatTanggalIndoLong(selectedSlipData.tanggalCetak)}</div>
+                        <div>{kotaSurat}, {formatTanggalIndoLong(selectedSlipData.tanggalCetak)}</div>
                         <div>Pengawas Keuangan</div>
                         <div className="h-16" />
                         <div className="font-bold">{selectedSlipData.pengawasKeuangan}</div>

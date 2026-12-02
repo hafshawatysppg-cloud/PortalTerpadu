@@ -32,7 +32,6 @@ import {
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-const logoImg = '/badan-gizi-nasional-seeklogo.png';
 import { BarangDatang, JenisBarangDatang, KualitasProdukBarangDatang } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { DAFTAR_SATUAN_BARANG } from '../../constants/satuanBarang';
@@ -48,6 +47,16 @@ import {
   compressImageToJpeg,
   isSafeImageSrc,
 } from '../../utils/imageCompression';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  buildMasterKopHtml,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from '../../utils/akuntanDocGenerator';
 
 interface BarangDatangViewProps {
   currentPath?: string;
@@ -151,6 +160,15 @@ function compressImage(file: File, maxWidth = 1280, maxHeight = 1280, quality = 
 
 export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath, onNavigate }) => {
   const { user } = useAuth();
+  const { config: docTemplateConfig } = useDocumentTemplate();
+  const templateSigs = useMemo(() => resolveActiveSignaturesFromTemplate(docTemplateConfig), [docTemplateConfig]);
+  const masterKepalaSppgName =
+    templateSigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
+    docTemplateConfig.profile.penanggungJawabNama ||
+    'Sri Rohayu, S. Pd';
+  const masterKeuanganName =
+    templateSigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
+    'Muhammad Fadil, S. Akun';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -770,7 +788,21 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   };
 
   // Generator HTML Mandiri untuk Print Out Tab Baru (100% Anti-Gagal & Sesuai Format PDF)
-  const generatePrintHtml = (itemsData: BarangDatang[], tanggalStr: string) => {
+  const generatePrintHtml = async (itemsData: BarangDatang[], tanggalStr: string) => {
+    const config = await resolveMasterDocumentTemplateConfig(docTemplateConfig);
+    const logoSrc =
+      (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+      `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+    const kopHtml = buildMasterKopHtml(config, logoSrc);
+    const sigs = resolveActiveSignaturesFromTemplate(config);
+    const kepalaName =
+      sigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
+      config.profile.penanggungJawabNama ||
+      'Sri Rohayu, S. Pd';
+    const keuanganName =
+      sigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
+      'Muhammad Fadil, S. Akun';
+
     const dateDetail = formatTanggalIndo(tanggalStr);
     const judul = getJudulFormulir();
     const labelJenis = getLabelJenis();
@@ -956,16 +988,10 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
         </style>
       </head>
       <body>
-        <div class="header-container">
-          <div class="logo-box">
-            <img src="${logoImg}" alt="Badan Gizi Nasional Logo" />
-          </div>
-          <div class="header-titles">
-            <h1 class="title-main">${judul}</h1>
-            <h2 class="title-sub">UNIT PELAYANAN GIZI NASIONAL</h2>
-            <h3 class="title-unit">SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN</h3>
-          </div>
-        </div>
+        ${kopHtml}
+        <h1 style="text-align:center;font-size:15px;font-weight:800;letter-spacing:0.5px;margin:6px 0 14px 0;text-transform:uppercase;text-decoration:underline;">
+          ${judul}
+        </h1>
 
         <table class="meta-table">
           <tr>
@@ -1013,7 +1039,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
             <div class="signature-box">
               <div>Penata Layanan Operasional<br/>Keuangan</div>
               <div class="signature-space"></div>
-              <div class="signature-name">Muhammad Fadil, S. Akun</div>
+              <div class="signature-name">${keuanganName}</div>
             </div>
           </div>
           <div class="signature-center">
@@ -1023,7 +1049,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                 <path d="M10 35C25 15 35 45 45 20C55 5 60 40 75 25C85 15 90 30 95 20" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
-            <div class="signature-name">Sri Rohayu, S. Pd</div>
+            <div class="signature-name">${kepalaName}</div>
           </div>
         </div>
 
@@ -1054,13 +1080,25 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       setIsGeneratingPdf(true);
       setSuccessToast('Sedang memproses dokumen PDF resmi & memuat foto dokumentasi...');
 
+      const config = await resolveMasterDocumentTemplateConfig(docTemplateConfig);
+      const sigs = resolveActiveSignaturesFromTemplate(config);
+      const kepalaName =
+        sigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
+        config.profile.penanggungJawabNama ||
+        'Sri Rohayu, S. Pd';
+      const keuanganName =
+        sigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
+        'Muhammad Fadil, S. Akun';
+
       const dateDetail = formatTanggalIndo(filterTanggal);
       const judul = getJudulFormulir();
       const labelJenis = getLabelJenis();
       const namaPJ = user?.nama || user?.username || 'Qoidul Muttaqin';
 
-      // Preload Logo BGN ke Base64
-      const logoBase64 = await loadImageAsBase64(logoImg);
+      // Preload Logo Resmi dari Master Template ke DataURL
+      const logoDataUrl = await loadImageAsPngDataUrl(
+        resolveLetterheadLogoUrl(config.letterhead.logoUrl)
+      );
 
       // Preload seluruh foto dokumentasi barang masuk ke Base64
       const preloadedPhotos: Record<number, string> = {};
@@ -1078,53 +1116,51 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       const doc = new jsPDF('portrait', 'mm', 'a4');
       const pageWidth = doc.internal.pageSize.getWidth();
 
-      // 1. Gambar Logo BGN di kiri atas (jika ada)
-      if (logoBase64) {
-        doc.addImage(logoBase64, 'JPEG', 14, 10, 22, 22);
-      }
+      // 1. Kop Resmi dari Master Template Dokumen
+      const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+        marginLeft: 14,
+        marginRight: 14,
+        topY: 10
+      });
 
-      // 2. Judul Formulir di Tengah (Center Aligned)
+      // 2. Judul Formulir di Tengah
+      const titleY = afterKopY + 3.5;
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
+      doc.setFontSize(12);
       doc.setTextColor(0, 0, 0);
-      doc.text(judul, pageWidth / 2, 16, { align: 'center' });
-
-      doc.setFontSize(11);
-      doc.text('UNIT PELAYANAN GIZI NASIONAL', pageWidth / 2, 22, { align: 'center' });
-
-      doc.setFontSize(11.5);
-      doc.text('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN', pageWidth / 2, 28, { align: 'center' });
+      doc.text(judul, pageWidth / 2, titleY, { align: 'center' });
 
       // 3. Metadata Tanggal, Penanggung Jawab, Jenis (Kiri)
+      const metaY = titleY + 7;
       doc.setFontSize(9.5);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(0, 0, 0);
 
       // Baris Tanggal
-      doc.text('TANGGAL', 14, 38);
-      doc.text(':', 56, 38);
+      doc.text('TANGGAL', 14, metaY);
+      doc.text(':', 56, metaY);
       doc.setFont('helvetica', 'normal');
-      doc.text(`${dateDetail.hari}, ${dateDetail.formatted}`, 60, 38);
+      doc.text(`${dateDetail.hari}, ${dateDetail.formatted}`, 60, metaY);
 
       // Baris Penanggung Jawab
       doc.setFont('helvetica', 'bold');
-      doc.text('PENANGGUNG JAWAB', 14, 44);
-      doc.text(':', 56, 44);
+      doc.text('PENANGGUNG JAWAB', 14, metaY + 6);
+      doc.text(':', 56, metaY + 6);
       doc.setFont('helvetica', 'normal');
-      doc.text(namaPJ, 60, 44);
+      doc.text(namaPJ, 60, metaY + 6);
 
       // Baris Jenis
       doc.setFont('helvetica', 'bold');
-      doc.text('JENIS', 14, 50);
-      doc.text(':', 56, 50);
+      doc.text('JENIS', 14, metaY + 12);
+      doc.text(':', 56, metaY + 12);
 
       // Kotak Badge Biru untuk Jenis
       doc.setFillColor(43, 108, 176); // #2B6CB0
-      doc.roundedRect(60, 46.5, 48, 5.5, 0.5, 0.5, 'F');
+      doc.roundedRect(60, metaY + 8.5, 48, 5.5, 0.5, 0.5, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.text(labelJenis, 84, 50.5, { align: 'center' });
+      doc.text(labelJenis, 84, metaY + 12.5, { align: 'center' });
 
       // 4. Tabel Data Barang Masuk
       const tableHead = [['NO', 'NAMA BARANG', 'JUMLAH\nMASUK', 'SATUAN', 'KUALITAS\nPRODUK', 'DOKUMENTASI', 'KET']];
@@ -1141,7 +1177,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       autoTable(doc, {
         head: tableHead,
         body: tableBody,
-        startY: 55,
+        startY: metaY + 17,
         theme: 'plain',
         headStyles: {
           fillColor: [43, 108, 176], // Biru BGN persis PDF
@@ -1211,9 +1247,9 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       // Jika sisa halaman tidak cukup untuk tanda tangan (butuh ~50mm), tambahkan halaman baru
       if (lastY + 52 > pageHeight) {
         doc.addPage();
-        drawSignatures(doc, 20, namaPJ);
+        drawSignatures(doc, 20, namaPJ, keuanganName, kepalaName);
       } else {
-        drawSignatures(doc, lastY + 8, namaPJ);
+        drawSignatures(doc, lastY + 8, namaPJ, keuanganName, kepalaName);
       }
 
       doc.save(`Formulir_Pemeriksaan_Bahan_Baku_Operasional_${filterTanggal}.pdf`);
@@ -1227,7 +1263,13 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   };
 
   // Helper untuk menggambar tanda tangan 3 pihak di PDF
-  const drawSignatures = (doc: jsPDF, startY: number, namaPJ: string) => {
+  const drawSignatures = (
+    doc: jsPDF,
+    startY: number,
+    namaPJ: string,
+    keuanganName: string,
+    kepalaName: string
+  ) => {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(0, 0, 0);
@@ -1244,7 +1286,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
     const yName1 = yRow1 + 22;
     doc.setFont('helvetica', 'bold');
     doc.text(namaPJ, 50, yName1, { align: 'center' });
-    doc.text('Muhammad Fadil, S. Akun', 160, yName1, { align: 'center' });
+    doc.text(keuanganName, 160, yName1, { align: 'center' });
 
     // Baris 2: Kepala SPPG (Tengah Bawah)
     const yRow2 = yName1 + 8;
@@ -1258,11 +1300,11 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
     const yName2 = yRow2 + 18;
     doc.setFont('helvetica', 'bold');
-    doc.text('Sri Rohayu, S. Pd', 105, yName2, { align: 'center' });
+    doc.text(kepalaName, 105, yName2, { align: 'center' });
   };
 
   // Handler Buka Lembar Cetak di Tab Baru (Metode 100% Anti-Gagal Tanpa Hambatan Iframe)
-  const handleOpenPrintTab = () => {
+  const handleOpenPrintTab = async () => {
     if (!filterTanggal) {
       setErrorToast('Silakan pilih tanggal pada filter tanggal terlebih dahulu.');
       return;
@@ -1272,7 +1314,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       return;
     }
     try {
-      const html = generatePrintHtml(filteredItems, filterTanggal);
+      const html = await generatePrintHtml(filteredItems, filterTanggal);
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const blobUrl = URL.createObjectURL(blob);
       const newWin = window.open(blobUrl, '_blank');
@@ -3206,7 +3248,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       {/* MODAL PRATINJAU CETAK RESMI BGN & PEMECAH MASALAH PRINT SANDBOX */}
       {/* ========================================================================= */}
       {isPrintModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:p-0">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:p-0 print-modal-root">
           {/* Modal Header & Actions Floating Toolbar */}
           <div className="fixed top-4 right-4 z-50 flex items-center gap-2 print:hidden">
             <button
@@ -3251,23 +3293,13 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
           {/* Kontainer Lembar A4 Portrait Pratinjau */}
           <div className="w-full max-w-4xl my-8 bg-white text-slate-950 p-8 sm:p-12 rounded-2xl shadow-2xl font-sans print:m-0 print:p-0 print:w-full print:max-w-none print:shadow-none print:rounded-none">
-            {/* Header Instansi Resmi */}
-            <div className="relative text-center mb-6 min-h-[85px]">
-              <div className="absolute left-0 top-0 w-20 h-20">
-                <img src={logoImg} alt="Badan Gizi Nasional Logo" className="w-full h-full object-contain" />
-              </div>
-              <div className="px-20 space-y-1">
-                <h1 className="text-base sm:text-lg font-black tracking-wide uppercase text-slate-900">
-                  {getJudulFormulir()}
-                </h1>
-                <h2 className="text-sm sm:text-base font-extrabold uppercase text-slate-800">
-                  UNIT PELAYANAN GIZI NASIONAL
-                </h2>
-                <h3 className="text-xs sm:text-sm font-extrabold uppercase text-slate-700">
-                  SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN
-                </h3>
-              </div>
-            </div>
+            {/* Header Instansi Resmi dari Master Template Dokumen */}
+            <GlobalReportHeader
+              documentTypeId="barang-masuk"
+              title={getJudulFormulir()}
+              showMetaGrid={false}
+              className="mb-4"
+            />
 
             {/* Metadata Dokumen */}
             <div className="mb-4 text-xs font-semibold text-slate-800 space-y-1">
@@ -3368,7 +3400,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                     Penata Layanan Operasional<br />Keuangan
                   </div>
                   <div className="h-16 flex items-center justify-center"></div>
-                  <div className="font-extrabold text-slate-900">Muhammad Fadil, S. Akun</div>
+                  <div className="font-extrabold text-slate-900">{masterKeuanganName}</div>
                 </div>
               </div>
 
@@ -3379,7 +3411,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                     <path d="M10 35C25 15 35 45 45 20C55 5 60 40 75 25C85 15 90 30 95 20" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
-                <div className="font-extrabold text-slate-900">Sri Rohayu, S. Pd</div>
+                <div className="font-extrabold text-slate-900">{masterKepalaSppgName}</div>
               </div>
             </div>
           </div>
@@ -3391,23 +3423,13 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       {/* KONTEN CETAK RESMI FORMAT A4 (DIBACA SAAT BROWSER PRINT / CTRL+P) */}
       {/* ========================================================================= */}
       <div className="hidden print:block text-slate-900 bg-white p-6 font-sans">
-        {/* Kop Formulir Resmi BGN */}
-        <div className="relative text-center mb-6 min-h-[80px]">
-          <div className="absolute left-0 top-0 w-20 h-20">
-            <img src={logoImg} alt="Logo BGN" className="w-full h-full object-contain" />
-          </div>
-          <div className="px-20 space-y-1">
-            <h1 className="text-base font-black uppercase tracking-wide">
-              {getJudulFormulir()}
-            </h1>
-            <h2 className="text-sm font-extrabold uppercase">
-              UNIT PELAYANAN GIZI NASIONAL
-            </h2>
-            <h3 className="text-xs font-extrabold uppercase">
-              SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN
-            </h3>
-          </div>
-        </div>
+        {/* Kop Formulir Resmi dari Master Template Dokumen */}
+        <GlobalReportHeader
+          documentTypeId="barang-masuk"
+          title={getJudulFormulir()}
+          showMetaGrid={false}
+          className="mb-4"
+        />
 
         {/* Metadata */}
         <div className="mb-4 text-xs font-semibold text-slate-800 space-y-1">
@@ -3500,7 +3522,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                 Penata Layanan Operasional<br />Keuangan
               </div>
               <div className="h-16"></div>
-              <div className="font-extrabold text-slate-900">Muhammad Fadil, S. Akun</div>
+              <div className="font-extrabold text-slate-900">{masterKeuanganName}</div>
             </div>
           </div>
 
@@ -3511,7 +3533,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                 <path d="M10 35C25 15 35 45 45 20C55 5 60 40 75 25C85 15 90 30 95 20" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </div>
-            <div className="font-extrabold text-slate-900">Sri Rohayu, S. Pd</div>
+            <div className="font-extrabold text-slate-900">{masterKepalaSppgName}</div>
           </div>
         </div>
       </div>

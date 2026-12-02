@@ -54,6 +54,7 @@ import {
   round1,
 } from '../../utils/nutritionCalculator';
 import { TkpiManagerModal, fetchTkpiDatabase } from './TkpiManagerModal';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 
 export interface SiklusIngredientRow {
   id: string;
@@ -128,6 +129,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   activeDateFilter,
   onDateFilterChange
 }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   // Date state: prioritize active date filter if provided, otherwise default to '2026-10-26'
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     if (activeDateFilter) return activeDateFilter;
@@ -809,7 +811,8 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     await exportSiklusMenuRangeToPdf(resolvedEntriesForExport, {
       startDate: rangeStartDate || undefined,
       endDate: rangeEndDate || undefined,
-      dateFilter: !rangeStartDate && !rangeEndDate ? selectedDate : undefined
+      dateFilter: !rangeStartDate && !rangeEndDate ? selectedDate : undefined,
+      templateConfig: docTemplateConfig,
     });
     triggerToast(`Laporan AKG Siklus Menu (${resolvedEntriesForExport.length} hari) berhasil diekspor ke PDF (.pdf)!`);
   };
@@ -822,7 +825,8 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     await printSiklusMenuA4(resolvedEntriesForExport, {
       startDate: rangeStartDate || undefined,
       endDate: rangeEndDate || undefined,
-      dateFilter: !rangeStartDate && !rangeEndDate ? selectedDate : undefined
+      dateFilter: !rangeStartDate && !rangeEndDate ? selectedDate : undefined,
+      templateConfig: docTemplateConfig,
     });
     triggerToast(`Menyiapkan Print Out A4 Siklus Menu (${resolvedEntriesForExport.length} hari)...`);
   };

@@ -51,6 +51,7 @@ import {
 } from '../../lib/firestoreOperationalStore';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 
 export type { MasterMenuRecord };
 export { initialMasterMenuRecords };
@@ -61,6 +62,7 @@ interface GiziViewProps {
 }
 
 export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterPeriod, setFilterPeriod] = useState('Semua');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
@@ -239,7 +241,8 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
     await exportMasterMenuToPdf(filteredMasterMenus, {
       startDate: masterStartDate || undefined,
       endDate: masterEndDate || undefined,
-      searchTerm
+      searchTerm,
+      templateConfig: docTemplateConfig,
     });
     triggerToast(`Berhasil mengekspor ${filteredMasterMenus.length} data Master Menu ke PDF (.pdf)!`);
     setIsExportMenuOpen(false);
@@ -253,7 +256,8 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
     await printMasterMenuA4(filteredMasterMenus, {
       startDate: masterStartDate || undefined,
       endDate: masterEndDate || undefined,
-      searchTerm
+      searchTerm,
+      templateConfig: docTemplateConfig,
     });
     triggerToast(`Menyiapkan Print Out ${filteredMasterMenus.length} data Master Menu...`);
     setIsExportMenuOpen(false);

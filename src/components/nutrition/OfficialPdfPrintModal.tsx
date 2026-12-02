@@ -61,7 +61,7 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm flex justify-center p-2 sm:p-4 print:p-0 print:bg-white">
+    <div className="print-modal-root fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm flex justify-center p-2 sm:p-4 print:p-0 print:bg-white">
       <div className="bg-white dark:bg-slate-900 w-full max-w-5xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col my-auto max-h-[96vh] overflow-hidden print:border-none print:shadow-none print:max-w-none print:max-h-none print:rounded-none">
         
         {/* Modal Header Actions (Hidden when printing) */}

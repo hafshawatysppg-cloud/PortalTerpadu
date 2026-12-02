@@ -1523,7 +1523,7 @@ export const LaporanBbmView: React.FC = () => {
       {/* MODAL 4: PRINT & PDF REPORT VIEW */}
       {/* ======================================= */}
       {isPrintModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="print-modal-root fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white text-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl p-8 space-y-6 overflow-hidden my-8">
             {/* Header Instansi dari Master Template Dokumen */}
             <GlobalReportHeader

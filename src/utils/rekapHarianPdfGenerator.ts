@@ -1,34 +1,14 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { getKategoriConfig, inferKategoriFromText } from '../components/common/GroupFormModal';
-
-// Helper to convert image URL to base64 for jsPDF
-const loadImageAsBase64 = async (url: string): Promise<string> => {
-  if (!url) return '';
-  if (url.startsWith('data:image/')) return url;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || img.width;
-        canvas.height = img.naturalHeight || img.height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0);
-          resolve(canvas.toDataURL('image/png'));
-        } else {
-          resolve('');
-        }
-      } catch {
-        resolve('');
-      }
-    };
-    img.onerror = () => resolve('');
-    img.src = url;
-  });
-};
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  drawMasterKopResmiPdf,
+  resolveActiveSignaturesFromTemplate
+} from './akuntanDocGenerator';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface RekapPdfItem {
   id?: string;
@@ -58,6 +38,7 @@ export interface ExportRekapHarianPdfParams {
   records: RekapPdfItem[];
   userName?: string;
   autoPrint?: boolean;
+  templateConfig?: MasterDocumentTemplateConfig;
 }
 
 /**
@@ -70,8 +51,19 @@ export const generateRekapHarianPdf = async ({
   statusDoc = 'FINAL',
   records,
   userName = 'Petugas SPPG',
-  autoPrint = false
+  autoPrint = false,
+  templateConfig
 }: ExportRekapHarianPdfParams): Promise<void> => {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
+  const kotaLabel = String(config.profile.kabupaten || 'Probolinggo').replace(/^Kab\.?\s+/i, '').trim() || 'Probolinggo';
+  const penanggungJawab =
+    resolveActiveSignaturesFromTemplate(config).find((s) =>
+      String(s.jabatan || '').toLowerCase().includes('kepala')
+    )?.nama ||
+    config.profile.penanggungJawabNama ||
+    'Kepala SPPG';
+
   // Initialize Landscape A4 Document (297mm x 210mm)
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -83,55 +75,20 @@ export const generateRekapHarianPdf = async ({
   const pageHeight = 210;
   const marginX = 14;
 
-  // 1. KOP SURAT RESMI BADAN GIZI NASIONAL
-  // Load Logo BGN Resmi
-  try {
-    const logoBase64 = await loadImageAsBase64('/badan-gizi-nasional-seeklogo.png');
-    if (logoBase64) {
-      // Width 24mm, height 24mm
-      doc.addImage(logoBase64, 'PNG', marginX, 10, 24, 24);
-    }
-  } catch (err) {
-    console.warn('Gagal memuat logo BGN untuk PDF:', err);
-  }
-
-  // Teks Kop Surat
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42); // slate-900
-  doc.text('BADAN GIZI NASIONAL REPUBLIK INDONESIA', marginX + 28, 16);
-
-  doc.setFontSize(12);
-  doc.setTextColor(13, 148, 136); // teal-600 / bgn emerald
-  doc.text('SATUAN PELAYANAN PROGRAM GIZI (SPPG) KABUPATEN PROBOLINGGO', marginX + 28, 22);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105); // slate-600
-  doc.text(
-    'Alamat: Jl. Raya Kraksaan No. 45, Kraksaan, Kab. Probolinggo, Jawa Timur 67282 | Telp: (0335) 841234 | Email: sppg.probolinggo@bgn.go.id',
-    marginX + 28,
-    27
-  );
-  doc.text(
-    'Program Makan Bergizi Gratis (MBG) Nasional - Pemenuhan Gizi Anak Sekolah & Kelompok Sasaran 3B',
-    marginX + 28,
-    31
-  );
-
-  // Garis Pembatas Kop Surat (Ganda)
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.8);
-  doc.line(marginX, 36, pageWidth - marginX, 36);
-
-  doc.setLineWidth(0.2);
-  doc.line(marginX, 37.2, pageWidth - marginX, 37.2);
+  // 1. KOP SURAT RESMI DARI MASTER TEMPLATE DOKUMEN
+  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    marginLeft: marginX,
+    marginRight: marginX,
+    topY: 9,
+    compact: true
+  });
 
   // 2. JUDUL DOKUMEN & METADATA
+  const titleY = afterKopY + 2;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text('LAPORAN RINCIAN REKAPITULASI PENERIMA MANFAAT PROGRAM MAKAN BERGIZI', pageWidth / 2, 44, {
+  doc.text('LAPORAN RINCIAN REKAPITULASI PENERIMA MANFAAT PROGRAM MAKAN BERGIZI', pageWidth / 2, titleY, {
     align: 'center'
   });
 
@@ -153,28 +110,30 @@ export const generateRekapHarianPdf = async ({
   }
 
   // Box Informasi Metadata
+  const metaY = titleY + 4;
   doc.setFillColor(248, 250, 252); // slate-50
   doc.setDrawColor(226, 232, 240); // slate-200
-  doc.roundedRect(marginX, 48, pageWidth - marginX * 2, 12, 2, 2, 'FD');
+  doc.roundedRect(marginX, metaY, pageWidth - marginX * 2, 12, 2, 2, 'FD');
 
+  const metaTextY = metaY + 7.5;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Hari & Tanggal:`, marginX + 4, 55.5);
+  doc.text(`Hari & Tanggal:`, marginX + 4, metaTextY);
   doc.setFont('helvetica', 'normal');
-  doc.text(`${formattedDate} (${tanggal})`, marginX + 30, 55.5);
+  doc.text(`${formattedDate} (${tanggal})`, marginX + 30, metaTextY);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(`Status Dokumen:`, marginX + 115, 55.5);
+  doc.text(`Status Dokumen:`, marginX + 115, metaTextY);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(statusDoc === 'FINAL' ? 16 : 180, statusDoc === 'FINAL' ? 120 : 100, statusDoc === 'FINAL' ? 50 : 20);
-  doc.text(`${statusDoc}`, marginX + 144, 55.5);
+  doc.text(`${statusDoc}`, marginX + 144, metaTextY);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.text(`Petugas SPPG:`, marginX + 185, 55.5);
+  doc.text(`Petugas SPPG:`, marginX + 185, metaTextY);
   doc.setFont('helvetica', 'normal');
-  doc.text(`${userName}`, marginX + 210, 55.5);
+  doc.text(`${userName}`, marginX + 210, metaTextY);
 
   // 3. MENYUSUN DATA TABEL BREAKDOWN KELAS & GENDER (L & P)
   let grandTotalL = 0;
@@ -291,7 +250,7 @@ export const generateRekapHarianPdf = async ({
 
   // Render autoTable
   autoTable(doc, {
-    startY: 64,
+    startY: metaY + 15,
     head: [[
       'NO',
       'LEMBAGA / SATUAN PENDIDIKAN',
@@ -371,16 +330,19 @@ export const generateRekapHarianPdf = async ({
   doc.text(`Nama: ${userName}`, leftColX, finalY + 28);
 
   // Kolom Kanan
-  doc.text(`Kraksaan, ${formattedDate || tanggal}`, rightColX, finalY);
+  doc.text(`${kotaLabel}, ${formattedDate || tanggal}`, rightColX, finalY);
   doc.text('Penanggung Jawab Satuan Pelayanan (SPPG)', rightColX, finalY + 4.5);
-  doc.text('( .................................................... )', rightColX, finalY + 24);
-  doc.text('NIP / ID: SPPG-PRB-001', rightColX, finalY + 28);
+  doc.setFont('helvetica', 'bold');
+  doc.text(penanggungJawab, rightColX, finalY + 24);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`NIP / ID: ${config.profile.penanggungJawabNip || 'SPPG'}`, rightColX, finalY + 28);
 
   // Footer Dokumen Resmi
+  const footerNote = config.footer?.customDocumentNote || 'Dokumen resmi Sistem Informasi SPPG Badan Gizi Nasional';
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
   doc.text(
-    `Dokumen resmi Sistem Informasi SPPG Badan Gizi Nasional | Dicetak pada: ${new Date().toLocaleString('id-ID')} WIB | Halaman ${doc.getNumberOfPages()} dari ${doc.getNumberOfPages()}`,
+    `${footerNote} | Dicetak pada: ${new Date().toLocaleString('id-ID')} WIB | Halaman ${doc.getNumberOfPages()} dari ${doc.getNumberOfPages()}`,
     pageWidth / 2,
     pageHeight - 6,
     { align: 'center' }

@@ -33,6 +33,8 @@ import { downloadBastDocx } from '../../utils/bastDocxGenerator';
 import { printBastDocumentDirectly, printAllBastDocumentsDirectly } from '../../utils/bastPrintHelper';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { resolveDivisiDistribusiName } from '../../utils/divisiDistribusiHelper';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { resolveLetterheadLogoUrl } from '../../utils/akuntanDocGenerator';
 
 interface BastSubViewProps {
   initialDate?: string;
@@ -52,6 +54,7 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
   onShowToast,
   openConfirmModal
 }) => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const [selectedDate, setSelectedDate] = useState<string>(
     initialDate || new Date().toISOString().split('T')[0]
   );
@@ -416,30 +419,30 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
       namaPetugasDistribusi: masterDistribusiSignerName || 'Abdus Salam',
       telponPetugasDistribusi: '085212581665',
       namaTimDistribusi: 'Tim Distribusi SPPG Hafshawaty 001 Genggong',
-      namaKepalaSppg: 'Sri Rohayu, S.Pd.',
-      jabatanKepalaSppg: 'Kepala SPPG Probolinggo Krejengan Temenggungan',
+      namaKepalaSppg: docTemplateConfig.profile.penanggungJawabNama || 'Sri Rohayu, S.Pd.',
+      jabatanKepalaSppg: docTemplateConfig.profile.penanggungJawabJabatan || 'Kepala SPPG Probolinggo Krejengan Temenggungan',
       status: 'SIAP_DICETAK'
     });
   };
 
   // Print Document Trigger: Pops up the browser print dialog immediately with complete content!
-  const handlePrintDocument = (doc?: BastDocument) => {
+  const handlePrintDocument = async (doc?: BastDocument) => {
     const target = doc || previewDoc;
     if (!target) return;
     const synced = withSyncedDistribusiName(target);
     onShowToast(`Membuka kotak dialog cetak ${synced.nomorBast}...`, 'success');
-    printBastDocumentDirectly(synced);
+    await printBastDocumentDirectly(synced, false, docTemplateConfig);
   };
 
   // Print All BAST Documents simultaneously (Batch Print Out All)
-  const handlePrintAll = () => {
+  const handlePrintAll = async () => {
     if (filteredBast.length === 0) {
       onShowToast('Tidak ada dokumen BAST yang siap dicetak untuk filter saat ini', 'error');
       return;
     }
     const syncedList = filteredBast.map(withSyncedDistribusiName);
     onShowToast(`Membuka kotak dialog cetak untuk seluruh ${syncedList.length} dokumen BAST sekaligus...`, 'success');
-    printAllBastDocumentsDirectly(syncedList);
+    await printAllBastDocumentsDirectly(syncedList, false, docTemplateConfig);
   };
 
   // Download Word (.docx)
@@ -1107,7 +1110,7 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
       {/* 5. MODAL: PRATINJAU DOKUMEN BAST (HIGH FIDELITY TO PDF)   */}
       {/* ========================================================= */}
       {previewDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static">
+        <div className="print-modal-root fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static">
           <div className="bg-white w-full max-w-4xl rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] print:max-h-none print:shadow-none print:border-none print:w-full print:rounded-none">
             {/* Modal Header (Hidden on Print) */}
             <div className="p-4 md:p-5 bg-slate-900 text-white flex items-center justify-between print:hidden">
@@ -1209,26 +1212,31 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
                       {/* BAGIAN A: BERITA ACARA PENERIMAAN PAKET MAKANAN         */}
                       {/* ========================================================= */}
                       <div className="space-y-3">
-                        {/* Header dengan Logo di Kiri & Judul Terpusat */}
-                        <div className="relative flex items-center justify-center min-h-[58px]">
-                          <div className="absolute left-0 top-0">
-                            <img
-                              src="/badan-gizi-nasional-seeklogo.png"
-                              alt="Logo Badan Gizi Nasional"
-                              className="w-14 h-14 object-contain"
-                              onError={(e) => {
-                                (e.target as HTMLElement).style.display = 'none';
-                              }}
-                            />
-                          </div>
+                        {/* Header dengan Logo Master Template & Judul Terpusat */}
+                        <div className="relative flex items-center justify-center min-h-[54px]">
+                          {docTemplateConfig.letterhead.showLogo !== false && (
+                            <div className="absolute left-0 top-0">
+                              <img
+                                src={resolveLetterheadLogoUrl(docTemplateConfig.letterhead.logoUrl)}
+                                alt="Logo Instansi"
+                                className="w-12 h-12 object-contain"
+                                onError={(e) => {
+                                  (e.target as HTMLElement).style.display = 'none';
+                                }}
+                              />
+                            </div>
+                          )}
                           <div className="text-center px-14">
-                            <h2 className="text-[13pt] font-bold underline uppercase tracking-wide leading-tight">
+                            <p className="text-[8.5pt] font-bold uppercase tracking-wide text-slate-900 leading-tight mb-0.5">
+                              {docTemplateConfig.letterhead.namaInstansi || docTemplateConfig.profile.namaInstansi} • {docTemplateConfig.letterhead.namaSppg || docTemplateConfig.profile.namaSppg}
+                            </p>
+                            <h2 className="text-[12.5pt] font-bold underline uppercase tracking-wide leading-tight">
                               BERITA ACARA PENERIMAAN PAKET MAKANAN
                             </h2>
-                            <h3 className="text-[12pt] font-bold underline uppercase tracking-wide leading-tight mt-0.5">
+                            <h3 className="text-[11.5pt] font-bold underline uppercase tracking-wide leading-tight mt-0.5">
                               PROGRAM MAKAN BERGIZI
                             </h3>
-                            <p className="text-[11pt] font-normal leading-tight mt-0.5">
+                            <p className="text-[10.5pt] font-normal leading-tight mt-0.5">
                               Nomor: {previewDoc.nomorBast}
                             </p>
                           </div>
@@ -1307,13 +1315,10 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
                             </div>
                             <div>
                               <div className="font-bold underline leading-tight">
-                                {previewDoc.namaKepalaSppg || 'Sri Rohayu, S.Pd.'}
+                                {previewDoc.namaKepalaSppg || docTemplateConfig.profile.penanggungJawabNama || 'Sri Rohayu, S.Pd.'}
                               </div>
                               <div className="leading-tight text-[9.5pt]">
-                                Kepala SPPG Probolinggo
-                              </div>
-                              <div className="leading-tight text-[9.5pt]">
-                                Krejengan Temenggungan
+                                {previewDoc.jabatanKepalaSppg || docTemplateConfig.profile.penanggungJawabJabatan || 'Kepala SPPG'}
                               </div>
                             </div>
                           </div>
@@ -1324,26 +1329,31 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
                       {/* BAGIAN B: BERITA ACARA PENYERAHAN ALAT MAKAN             */}
                       {/* ========================================================= */}
                       <div className="space-y-3 pt-2">
-                        {/* Header dengan Logo di Kiri & Judul Terpusat */}
-                        <div className="relative flex items-center justify-center min-h-[58px]">
-                          <div className="absolute left-0 top-0">
-                            <img
-                              src="/badan-gizi-nasional-seeklogo.png"
-                              alt="Logo Badan Gizi Nasional"
-                              className="w-14 h-14 object-contain"
-                              onError={(e) => {
-                                (e.target as HTMLElement).style.display = 'none';
-                              }}
-                            />
-                          </div>
+                        {/* Header dengan Logo Master Template & Judul Terpusat */}
+                        <div className="relative flex items-center justify-center min-h-[54px]">
+                          {docTemplateConfig.letterhead.showLogo !== false && (
+                            <div className="absolute left-0 top-0">
+                              <img
+                                src={resolveLetterheadLogoUrl(docTemplateConfig.letterhead.logoUrl)}
+                                alt="Logo Instansi"
+                                className="w-12 h-12 object-contain"
+                                onError={(e) => {
+                                  (e.target as HTMLElement).style.display = 'none';
+                                }}
+                              />
+                            </div>
+                          )}
                           <div className="text-center px-14">
-                            <h2 className="text-[13pt] font-bold underline uppercase tracking-wide leading-tight">
+                            <p className="text-[8.5pt] font-bold uppercase tracking-wide text-slate-900 leading-tight mb-0.5">
+                              {docTemplateConfig.letterhead.namaInstansi || docTemplateConfig.profile.namaInstansi} • {docTemplateConfig.letterhead.namaSppg || docTemplateConfig.profile.namaSppg}
+                            </p>
+                            <h2 className="text-[12.5pt] font-bold underline uppercase tracking-wide leading-tight">
                               BERITA ACARA PENYERAHAN ALAT MAKAN
                             </h2>
-                            <h3 className="text-[12pt] font-bold underline uppercase tracking-wide leading-tight mt-0.5">
+                            <h3 className="text-[11.5pt] font-bold underline uppercase tracking-wide leading-tight mt-0.5">
                               PROGRAM MAKAN BERGIZI
                             </h3>
-                            <p className="text-[11pt] font-normal leading-tight mt-0.5">
+                            <p className="text-[10.5pt] font-normal leading-tight mt-0.5">
                               Nomor: {previewDoc.nomorBast}
                             </p>
                           </div>
@@ -1432,13 +1442,10 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
                             </div>
                             <div>
                               <div className="font-bold underline leading-tight">
-                                {previewDoc.namaKepalaSppg || 'Sri Rohayu, S.Pd.'}
+                                {previewDoc.namaKepalaSppg || docTemplateConfig.profile.penanggungJawabNama || 'Sri Rohayu, S.Pd.'}
                               </div>
                               <div className="leading-tight text-[9.5pt]">
-                                Kepala SPPG Probolinggo
-                              </div>
-                              <div className="leading-tight text-[9.5pt]">
-                                Krejengan Temenggungan
+                                {previewDoc.jabatanKepalaSppg || docTemplateConfig.profile.penanggungJawabJabatan || 'Kepala SPPG'}
                               </div>
                             </div>
                           </div>

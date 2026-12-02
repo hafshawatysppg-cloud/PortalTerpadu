@@ -1,4 +1,11 @@
 import { BastDocument } from '../types';
+import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
+import { DEFAULT_MASTER_TEMPLATE_CONFIG } from '../contexts/DocumentTemplateContext';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl
+} from './akuntanDocGenerator';
 
 /**
  * Returns raw SVG markup string for Sri Rohayu, S.Pd.'s signature
@@ -67,38 +74,46 @@ const BAST_PRINT_CSS = `
   }
   .header-box {
     position: relative;
-    min-height: 54px;
+    min-height: 48px;
     text-align: center;
-    margin-bottom: 6px;
+    margin-bottom: 5px;
     padding: 0 54px;
   }
   .header-logo {
     position: absolute;
     left: 0;
     top: 0;
-    width: 52px;
-    height: 52px;
+    width: 48px;
+    height: 48px;
     object-fit: contain;
   }
+  .header-instansi {
+    font-size: 8.5pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    color: #0f172a;
+    margin: 0 0 1px 0;
+    line-height: 1.15;
+  }
   .header-title-1 {
-    font-size: 12.5pt;
+    font-size: 12pt;
     font-weight: bold;
     text-decoration: underline;
     text-transform: uppercase;
     margin: 0;
-    line-height: 1.2;
+    line-height: 1.18;
   }
   .header-title-2 {
-    font-size: 11.5pt;
+    font-size: 11pt;
     font-weight: bold;
     text-decoration: underline;
     text-transform: uppercase;
-    margin: 2px 0 0 0;
-    line-height: 1.2;
+    margin: 1.5px 0 0 0;
+    line-height: 1.18;
   }
   .header-nomor {
-    font-size: 10.5pt;
-    margin: 2px 0 0 0;
+    font-size: 10pt;
+    margin: 1.5px 0 0 0;
   }
   .narrative-p {
     text-align: justify;
@@ -182,21 +197,31 @@ const BAST_PRINT_CSS = `
 /**
  * Renders the HTML markup for a single BAST sheet
  */
-export function renderBastSheet(bast: BastDocument, _showSignature: boolean = false): string {
+export function renderBastSheet(
+  bast: BastDocument,
+  _showSignature: boolean = false,
+  templateConfig?: MasterDocumentTemplateConfig,
+  logoSrcOverride?: string
+): string {
+  const effectiveConfig = templateConfig || DEFAULT_MASTER_TEMPLATE_CONFIG;
+  const lh = effectiveConfig.letterhead;
+  const profile = effectiveConfig.profile;
+  const logoSrc = logoSrcOverride || resolveLetterheadLogoUrl(lh.logoUrl);
+  const showLogo = lh.showLogo !== false;
+  const sppgLabel = lh.namaSppg || profile.namaSppg || bast.namaSppg;
+  const instansiLabel = lh.namaInstansi || profile.namaInstansi || 'BADAN GIZI NASIONAL';
+  const kepalaSppgNama = bast.namaKepalaSppg || profile.penanggungJawabNama || 'Sri Rohayu, S.Pd.';
+
   const cleanDate = bast.hariTanggalFormatted.includes(',')
     ? bast.hariTanggalFormatted.split(',')[1].trim()
     : bast.hariTanggalFormatted;
-
-  const cleanWaktu = bast.waktuPenerimaan && bast.waktuPenerimaan !== '07:30 WIB' && bast.waktuPenerimaan !== 'Jam 07:30 WIB' && !bast.waktuPenerimaan.includes('…………')
-    ? bast.waktuPenerimaan.replace(/^Jam\s*/i, '').trim()
-    : '................ WIB';
 
   // TTD Kepala SPPG Probolinggo Krejengan Temenggungan
   const signatureSpace = `
     <div style="height: 54px; display: flex; align-items: center; justify-content: flex-start; margin: 2px 0;">
       <img
         src="/assets/aistudio/Untitled_design__4__71e57967.png"
-        alt="TTD Kepala SPPG Probolinggo Krejengan Temenggungan"
+        alt="TTD Kepala SPPG"
         style="max-height: 52px; max-width: 150px; width: auto; object-fit: contain; mix-blend-mode: multiply;"
       />
     </div>
@@ -206,6 +231,10 @@ export function renderBastSheet(bast: BastDocument, _showSignature: boolean = fa
     ? ` <span style="font-size: 9pt; font-weight: normal; color: #1e293b;">(NPSN: ${bast.npsn})</span>`
     : '';
 
+  const logoImgTag = showLogo
+    ? `<img src="${logoSrc}" alt="Logo Instansi" class="header-logo" onerror="this.style.display='none'" />`
+    : '';
+
   return `
     <div class="sheet">
       <!-- ========================================================= -->
@@ -213,14 +242,15 @@ export function renderBastSheet(bast: BastDocument, _showSignature: boolean = fa
       <!-- ========================================================= -->
       <div class="section">
         <div class="header-box">
-          <img src="/badan-gizi-nasional-seeklogo.png" alt="Logo Badan Gizi Nasional" class="header-logo" onerror="this.style.display='none'" />
+          ${logoImgTag}
+          <div class="header-instansi">${instansiLabel} • ${sppgLabel}</div>
           <div class="header-title-1">BERITA ACARA PENERIMAAN PAKET MAKANAN</div>
           <div class="header-title-2">PROGRAM MAKAN BERGIZI</div>
           <div class="header-nomor">Nomor: ${bast.nomorBast}</div>
         </div>
 
         <div class="narrative-p">
-          Pada Hari <strong>${bast.hari}</strong> Tanggal <strong>${cleanDate}</strong> Jam <u>................ WIB</u> Telah Diterima Paket Makanan Bergizi Gratis (MBG) Sejumlah : <strong>${bast.jumlahPaketMakanan}</strong> dalam keadaan baik dan layak dikonsumsi dari ${bast.namaSppg}.
+          Pada Hari <strong>${bast.hari}</strong> Tanggal <strong>${cleanDate}</strong> Jam <u>................ WIB</u> Telah Diterima Paket Makanan Bergizi Gratis (MBG) Sejumlah : <strong>${bast.jumlahPaketMakanan}</strong> dalam keadaan baik dan layak dikonsumsi dari ${bast.namaSppg || sppgLabel}.
         </div>
 
         <!-- Yang Menyerahkan (Atas) -->
@@ -267,9 +297,8 @@ export function renderBastSheet(bast: BastDocument, _showSignature: boolean = fa
                 ${signatureSpace}
               </div>
               <div>
-                <div class="mengetahui-name">${bast.namaKepalaSppg || 'Sri Rohayu, S.Pd.'}</div>
-                <div class="mengetahui-job">Kepala SPPG Probolinggo</div>
-                <div class="mengetahui-job">Krejengan Temenggungan</div>
+                <div class="mengetahui-name">${kepalaSppgNama}</div>
+                <div class="mengetahui-job">${bast.jabatanKepalaSppg || profile.penanggungJawabJabatan || 'Kepala SPPG'}</div>
               </div>
             </div>
           </div>
@@ -283,14 +312,15 @@ export function renderBastSheet(bast: BastDocument, _showSignature: boolean = fa
       <!-- ========================================================= -->
       <div class="section">
         <div class="header-box">
-          <img src="/badan-gizi-nasional-seeklogo.png" alt="Logo Badan Gizi Nasional" class="header-logo" onerror="this.style.display='none'" />
+          ${logoImgTag}
+          <div class="header-instansi">${instansiLabel} • ${sppgLabel}</div>
           <div class="header-title-1">BERITA ACARA PENYERAHAN ALAT MAKAN</div>
           <div class="header-title-2">PROGRAM MAKAN BERGIZI</div>
           <div class="header-nomor">Nomor: ${bast.nomorBast}</div>
         </div>
 
         <div class="narrative-p">
-          Pada Hari <strong>${bast.hari}</strong> Tanggal <strong>${cleanDate}</strong> Jam <u>................ WIB</u> Telah Diterima Kembali Alat Makan Sejumlah : <strong>${bast.jumlahAlatMakan || bast.jumlahPaketMakanan}</strong> Paket Alat Makan Bergizi Dari ${bast.namaSppg}.
+          Pada Hari <strong>${bast.hari}</strong> Tanggal <strong>${cleanDate}</strong> Jam <u>................ WIB</u> Telah Diterima Kembali Alat Makan Sejumlah : <strong>${bast.jumlahAlatMakan || bast.jumlahPaketMakanan}</strong> Paket Alat Makan Bergizi Dari ${bast.namaSppg || sppgLabel}.
         </div>
 
         <!-- Yang Menyerahkan (diisi oleh Lembaga) (Atas) -->
@@ -341,9 +371,8 @@ export function renderBastSheet(bast: BastDocument, _showSignature: boolean = fa
                 ${signatureSpace}
               </div>
               <div>
-                <div class="mengetahui-name">${bast.namaKepalaSppg || 'Sri Rohayu, S.Pd.'}</div>
-                <div class="mengetahui-job">Kepala SPPG Probolinggo</div>
-                <div class="mengetahui-job">Krejengan Temenggungan</div>
+                <div class="mengetahui-name">${kepalaSppgNama}</div>
+                <div class="mengetahui-job">${bast.jabatanKepalaSppg || profile.penanggungJawabJabatan || 'Kepala SPPG'}</div>
               </div>
             </div>
           </div>
@@ -356,7 +385,12 @@ export function renderBastSheet(bast: BastDocument, _showSignature: boolean = fa
 /**
  * Generates an isolated, pristine HTML document for direct browser printing of a single BAST.
  */
-export function generateBastPrintHtml(bast: BastDocument, showSignature: boolean = false): string {
+export function generateBastPrintHtml(
+  bast: BastDocument,
+  showSignature: boolean = false,
+  templateConfig?: MasterDocumentTemplateConfig,
+  logoSrcOverride?: string
+): string {
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -367,7 +401,7 @@ export function generateBastPrintHtml(bast: BastDocument, showSignature: boolean
   </style>
 </head>
 <body>
-  ${renderBastSheet(bast, showSignature)}
+  ${renderBastSheet(bast, showSignature, templateConfig, logoSrcOverride)}
 </body>
 </html>`;
 }
@@ -376,8 +410,13 @@ export function generateBastPrintHtml(bast: BastDocument, showSignature: boolean
  * Generates an isolated HTML document containing all provided BAST documents,
  * each partitioned on its own exact A4 page using CSS page breaks.
  */
-export function generateMultipleBastPrintHtml(basts: BastDocument[], showSignature: boolean = false): string {
-  const sheets = basts.map(b => renderBastSheet(b, showSignature)).join('\n');
+export function generateMultipleBastPrintHtml(
+  basts: BastDocument[],
+  showSignature: boolean = false,
+  templateConfig?: MasterDocumentTemplateConfig,
+  logoSrcOverride?: string
+): string {
+  const sheets = basts.map((b) => renderBastSheet(b, showSignature, templateConfig, logoSrcOverride)).join('\n');
   const title = basts.length > 0 ? `BAST Kolektif (${basts.length} Dokumen - ${basts[0].tanggal})` : 'Cetak Kolektif BAST';
 
   return `<!DOCTYPE html>
@@ -448,7 +487,16 @@ function waitForIframeImagesAndPrint(iframe: HTMLIFrameElement, cleanupDelayMs: 
 /**
  * Triggers the browser's native print dialog immediately using a hidden iframe for a single BAST.
  */
-export function printBastDocumentDirectly(bast: BastDocument, showSignature: boolean = false): void {
+export async function printBastDocumentDirectly(
+  bast: BastDocument,
+  showSignature: boolean = false,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
+
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -460,7 +508,7 @@ export function printBastDocumentDirectly(bast: BastDocument, showSignature: boo
   iframe.style.pointerEvents = 'none';
   document.body.appendChild(iframe);
 
-  const html = generateBastPrintHtml(bast, showSignature);
+  const html = generateBastPrintHtml(bast, showSignature, config, logoSrc);
   const frameDoc = iframe.contentWindow?.document;
   if (!frameDoc) {
     window.print();
@@ -477,8 +525,17 @@ export function printBastDocumentDirectly(bast: BastDocument, showSignature: boo
 /**
  * Triggers the browser's native print dialog immediately to print ALL provided BAST documents sequentially.
  */
-export function printAllBastDocumentsDirectly(basts: BastDocument[], showSignature: boolean = false): void {
+export async function printAllBastDocumentsDirectly(
+  basts: BastDocument[],
+  showSignature: boolean = false,
+  templateConfig?: MasterDocumentTemplateConfig
+): Promise<void> {
   if (!basts || basts.length === 0) return;
+
+  const config = await resolveMasterDocumentTemplateConfig(templateConfig);
+  const logoSrc =
+    (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
+    `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
 
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
@@ -491,7 +548,7 @@ export function printAllBastDocumentsDirectly(basts: BastDocument[], showSignatu
   iframe.style.pointerEvents = 'none';
   document.body.appendChild(iframe);
 
-  const html = generateMultipleBastPrintHtml(basts, showSignature);
+  const html = generateMultipleBastPrintHtml(basts, showSignature, config, logoSrc);
   const frameDoc = iframe.contentWindow?.document;
   if (!frameDoc) {
     window.print();

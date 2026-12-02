@@ -9,8 +9,16 @@ import autoTable from 'jspdf-autotable';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import {
+  resolveMasterDocumentTemplateConfig,
+  resolveLetterheadLogoUrl,
+  loadImageAsPngDataUrl,
+  drawMasterKopResmiPdf
+} from '../../utils/akuntanDocGenerator';
 
 export const HistoryBarangMasukView: React.FC = () => {
+  const { config: docTemplateConfig } = useDocumentTemplate();
   const { data: realtimeMovements } = useFirestoreRealtime<StockMovement>('stockMovements');
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,12 +104,26 @@ export const HistoryBarangMasukView: React.FC = () => {
     XLSX.writeFile(workbook, `History_Barang_Masuk_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const exportPDF = () => {
+  const exportPDF = async () => {
+    const config = await resolveMasterDocumentTemplateConfig(docTemplateConfig);
+    const logoDataUrl = await loadImageAsPngDataUrl(
+      resolveLetterheadLogoUrl(config.letterhead.logoUrl)
+    );
     const doc = new jsPDF('landscape');
-    doc.setFontSize(14);
-    doc.text('RIWAYAT TRANSAKSI BARANG MASUK (INBOUND LOG)', 14, 15);
+    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: 14,
+      marginRight: 14,
+      topY: 10
+    });
+    const titleY = afterKopY + 3;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(15, 23, 42);
+    doc.text('RIWAYAT TRANSAKSI BARANG MASUK (INBOUND LOG)', 14, titleY);
+    doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Item: ${filtered.length}`, 14, 22);
+    doc.setTextColor(51, 65, 85);
+    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Item: ${filtered.length}`, 14, titleY + 5.5);
 
     const tableColumn = ['No', 'Tgl Barang Masuk', 'Ref Nota', 'Supplier', 'Barang', 'Jumlah', 'Total Nilai (Rp)', 'Petugas'];
     const tableRows = filtered.map((m, idx) => [
@@ -118,7 +140,7 @@ export const HistoryBarangMasukView: React.FC = () => {
     autoTable(doc, {
       head: [tableColumn],
       body: tableRows,
-      startY: 28,
+      startY: titleY + 10,
       theme: 'grid',
       styles: { fontSize: 8 }
     });

@@ -1513,39 +1513,13 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
             {/* Print View Component Container */}
             {pdfPrintRecord ? (
               <div className="p-8 bg-white border border-slate-300 rounded-2xl shadow-sm text-slate-900 max-w-4xl mx-auto space-y-6 print:p-0 print:border-none print:shadow-none">
-                {/* PDF Header */}
-                <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
-                  <div className="flex items-center gap-4">
-                    <img
-                      src="/badan-gizi-nasional-seeklogo.png"
-                      alt="Logo SPPG"
-                      className="w-16 h-16 object-contain"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
-                    <div>
-                      <h2 className="text-xl font-extrabold tracking-tight uppercase">
-                        BADAN GIZI NASIONAL RI
-                      </h2>
-                      <h3 className="text-sm font-bold text-slate-700">
-                        SATUAN PELAYANAN PROGRAM GIZI (SPPG)
-                      </h3>
-                      <p className="text-[10px] text-slate-500">
-                        Jl. Raya Dapur Central No. 1, Jakarta • Telp: (021) 8899-0000 • Website: sppg.bgn.go.id
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-right space-y-1">
-                    <span className="px-3 py-1 bg-blue-100 text-blue-900 font-bold text-xs rounded-full inline-block">
-                      DOKUMEN RESMI SPPG
-                    </span>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                      REF: {pdfPrintRecord.id}
-                    </div>
-                  </div>
-                </div>
+                {/* PDF Header Resmi dari Master Template Dokumen */}
+                <GlobalReportHeader
+                  documentTypeId="tugas-divisi"
+                  documentNumber={pdfPrintRecord.id}
+                  documentDate={pdfPrintRecord.tanggal}
+                  showMetaGrid={false}
+                />
 
                 {/* PDF Title */}
                 <div className="text-center space-y-1">
@@ -1641,11 +1615,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
                 </div>
 
                 {/* Footer */}
-                <div className="pt-4 border-t border-slate-200 text-center text-[10px] text-slate-400 flex items-center justify-between">
-                  <span>Diproduksi oleh SPPG • Badan Gizi Nasional RI</span>
-                  <span>Halaman 1 dari 1</span>
-                  <span>Tanggal Cetak: {new Date().toLocaleDateString('id-ID')}</span>
-                </div>
+                <GlobalReportFooter documentTypeId="tugas-divisi" />
               </div>
             ) : (
               <div className="py-12 text-center text-slate-400 space-y-2">
@@ -2127,9 +2097,9 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
       {/* PDF PRINT PREVIEW MODAL */}
       {isPdfModalOpen && pdfPrintRecords.length > 0 && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 print:hidden">
               <div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                   {pdfPrintRecords.length === 1 

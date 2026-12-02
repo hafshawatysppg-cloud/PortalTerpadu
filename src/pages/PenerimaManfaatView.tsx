@@ -68,6 +68,8 @@ import {
 import { calculateAutoPortion, calculateDailyRecordsPortion } from '../utils/portionHelper';
 import { BastSubView } from '../components/penerima/BastSubView';
 import { generateRekapHarianPdf } from '../utils/rekapHarianPdfGenerator';
+import { useDocumentTemplate } from '../contexts/DocumentTemplateContext';
+import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 
 // Authentic stylized cursive signature for Sri Rohayu, S.Pd. (Kepala SPPG Probolinggo)
 const SriRohayuSignature: React.FC<{ className?: string }> = ({ className = 'h-12 w-auto' }) => (
@@ -111,6 +113,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
   };
 
   const [activeTab, setActiveTab] = useState<'hari-ini' | 'bast' | 'rekap-harian' | 'rekap-bulanan' | 'kelompok'>(getSubTabFromPath(currentPath));
+  const { config: docTemplateConfig } = useDocumentTemplate();
 
   useEffect(() => {
     setActiveTab(getSubTabFromPath(currentPath));
@@ -2218,47 +2221,23 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
           
           {/* KOP SURAT & HEADER DOKUMEN RESMI (HANYA MUNCUL SAAT CETAK / PRINT PDF MEDIA PRINT) */}
           <div className="hidden print:block print-official-header">
-            {/* Kop Surat Resmi BGN & SPPG */}
-            <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3 mb-3">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-full border-2 border-slate-900 flex items-center justify-center font-black text-[9px] text-center p-1 bg-slate-50 leading-tight">
-                  BADAN GIZI
-                  <br />
-                  NASIONAL
-                </div>
-                <div>
-                  <h2 className="text-base font-extrabold tracking-tight uppercase text-slate-900">
-                    BADAN GIZI NASIONAL REPUBLIK INDONESIA
-                  </h2>
-                  <h3 className="text-sm font-black uppercase text-slate-900 tracking-wide">
-                    SATUAN PELAYANAN PROGRAM GIZI (SPPG) HAFSHAWATY 001 GENGGONG
-                  </h3>
-                  <p className="text-[10px] text-slate-600 mt-0.5">
-                    Jl. Raya Genggong, Pajarakan, Kab. Probolinggo, Jawa Timur 67281 • Pos Pengaduan: 0812-3456-7890 • Email: sppg.hafshawaty001@bgn.go.id
-                  </p>
-                </div>
-              </div>
-              <div className="text-right text-[10px] text-slate-600 font-mono">
-                <div>KODE SPPG: <strong>SPPG-JTM-001</strong></div>
-                <div>WILAYAH: <strong>PROBOLINGGO</strong></div>
-              </div>
-            </div>
-
-            {/* Judul Dokumen & Metadata Cetak */}
-            <div className="text-center my-3">
-              <h2 className="text-base font-black uppercase text-slate-900 tracking-wider">
-                LAPORAN RESMI REKAPITULASI PENERIMA MANFAAT & DISTRIBUSI PORSI HARIAN
-              </h2>
-              <div className="text-xs font-semibold text-slate-700 mt-1 flex items-center justify-center gap-4">
-                <span>Hari / Tanggal: <strong>{formattedPrintDate}</strong></span>
-                <span>•</span>
-                <span>Nomor Dokumen: <strong className="font-mono">SPPG/HAF-001/LPM/{selectedDate.replace(/-/g, '')}</strong></span>
-                <span>•</span>
-                <span>Status: <strong className={dailySummary?.statusLock === 'FINAL' ? 'text-emerald-800 font-bold' : 'text-amber-800 font-bold'}>
-                  {dailySummary?.statusLock === 'FINAL' ? 'DOKUMEN RESMI FINAL / TERVERIFIKASI' : 'DRAF PERENCANAAN DISTRIBUSI'}
-                </strong></span>
-              </div>
-            </div>
+            <GlobalReportHeader
+              documentTypeId="penerima-manfaat"
+              title="LAPORAN RESMI REKAPITULASI PENERIMA MANFAAT & DISTRIBUSI PORSI HARIAN"
+              documentNumber={`SPPG/HAF-001/LPM/${selectedDate.replace(/-/g, '')}`}
+              documentDate={formattedPrintDate}
+              metadata={[
+                {
+                  label: 'Status Dokumen',
+                  value: dailySummary?.statusLock === 'FINAL' ? 'DOKUMEN RESMI FINAL / TERVERIFIKASI' : 'DRAF PERENCANAAN DISTRIBUSI'
+                },
+                {
+                  label: 'Wilayah Layanan',
+                  value: docTemplateConfig.profile.kabupaten || 'Probolinggo'
+                }
+              ]}
+              className="mb-3"
+            />
 
             {/* Ringkasan Rekapitulasi Cetak / Official Print Summary Box */}
             <div className="border border-slate-300 rounded-lg p-2.5 my-3 bg-slate-50/50 text-[10pt]">
@@ -4723,7 +4702,8 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                         statusDoc: detailModalRekap.status,
                         records: activeDetailRecs,
                         userName: user?.nama || 'Petugas SPPG',
-                        autoPrint: false
+                        autoPrint: false,
+                        templateConfig: docTemplateConfig
                       });
                       showToast('Laporan PDF Rincian Rekapitulasi berhasil diunduh');
                     } catch (err) {
@@ -4749,7 +4729,8 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                         statusDoc: detailModalRekap.status,
                         records: activeDetailRecs,
                         userName: user?.nama || 'Petugas SPPG',
-                        autoPrint: true
+                        autoPrint: true,
+                        templateConfig: docTemplateConfig
                       });
                       showToast('Menyiapkan cetakan PDF resmi...');
                     } catch (err) {
@@ -5156,7 +5137,8 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                         statusDoc: detailModalRekap.status,
                         records: activeDetailRecs,
                         userName: user?.nama || 'Petugas SPPG',
-                        autoPrint: false
+                        autoPrint: false,
+                        templateConfig: docTemplateConfig
                       });
                       showToast('Laporan PDF Rincian Rekapitulasi berhasil diexport');
                     } catch (err) {
@@ -5182,7 +5164,8 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                         statusDoc: detailModalRekap.status,
                         records: activeDetailRecs,
                         userName: user?.nama || 'Petugas SPPG',
-                        autoPrint: true
+                        autoPrint: true,
+                        templateConfig: docTemplateConfig
                       });
                       showToast('Membuka dialog cetak PDF resmi...');
                     } catch (err) {
