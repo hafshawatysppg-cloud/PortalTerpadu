@@ -562,13 +562,16 @@ export async function runStockTransaction(params: {
   else if (jenis === 'Keluar') newStock = currentStock - qty;
   else if (jenis === 'Stock Awal' || jenis === 'Penyesuaian Opname') newStock = qty;
 
-  const unitPrice = typeof hargaSatuan === 'number' ? hargaSatuan : Number(itemData.hargaSatuan) || 0;
+  const unitPrice = typeof hargaSatuan === 'number' && !isNaN(hargaSatuan)
+    ? Math.max(0, hargaSatuan)
+    : (jenis === 'Masuk' ? 0 : (Number(itemData.hargaSatuan) || 0));
   const effectiveDelta =
     jenis === 'Stock Awal' || jenis === 'Penyesuaian Opname' ? Math.abs(qty - currentStock) : qty;
 
   const updatedBarang: MasterBarang = {
     ...itemData,
     stokSekarang: newStock,
+    hargaSatuan: jenis === 'Masuk' ? unitPrice : (Number(itemData.hargaSatuan) || 0),
     updatedAt: nowIso,
   };
 

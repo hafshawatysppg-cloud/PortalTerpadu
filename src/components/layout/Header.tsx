@@ -16,6 +16,7 @@ import { NotificationDropdown } from '../common/NotificationDropdown';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import { FirebaseSetupGuide } from '../common/FirebaseSetupGuide';
 import { isSafeImageSrc } from '../../utils/imageCompression';
+import { canRoleAccessPath } from '../../utils/rolePermissions';
 
 const logoImg = '/badan-gizi-nasional-seeklogo.png';
 
@@ -26,6 +27,7 @@ interface HeaderProps {
   darkMode?: boolean;
   onToggleDarkMode?: () => void;
   onOpenSearch?: () => void;
+  checkAccess?: (path: string) => boolean;
 }
 
 interface TopPillItem {
@@ -159,8 +161,9 @@ export const Header: React.FC<HeaderProps> = ({
   darkMode = false,
   onToggleDarkMode = () => {},
   onOpenSearch,
+  checkAccess,
 }) => {
-  const { user, notifications, logout, settings } = useAuth();
+  const { user, notifications, logout, settings, currentRolePermission } = useAuth();
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -168,7 +171,15 @@ export const Header: React.FC<HeaderProps> = ({
   const [mysqlStatus, setMysqlStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
 
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
-  const visibleTopItems = user?.role === 'Admin Penuh' ? ADMIN_PENUH_TOP_ITEMS : TOP_PILL_ITEMS;
+  const visibleTopItems = React.useMemo(() => {
+    const baseItems = user?.role === 'Admin Penuh' ? ADMIN_PENUH_TOP_ITEMS : TOP_PILL_ITEMS;
+    if (!user) return baseItems;
+    return baseItems.filter((item) =>
+      checkAccess
+        ? checkAccess(item.path)
+        : canRoleAccessPath(currentRolePermission, user.role, item.path)
+    );
+  }, [user, checkAccess, currentRolePermission]);
 
   useEffect(() => {
     let active = true;

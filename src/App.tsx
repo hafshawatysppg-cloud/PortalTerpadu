@@ -44,6 +44,7 @@ import { PetugasView } from './pages/petugas/PetugasView';
 import { GiziView } from './pages/gizi/GiziView';
 import { AkuntanView } from './pages/akuntan/AkuntanView';
 import { FIRESTORE_UPGRADE_URL, subscribeFirebaseErrorToast } from './lib/firestoreHelper';
+import { canRoleAccessPath } from './utils/rolePermissions';
 
 export const normalizeRoutePath = (rawPath: string): string => {
   if (!rawPath) return '/';
@@ -69,7 +70,7 @@ const mapMonitoringSuhuToGiziPath = (path: string): string => {
 };
 
 const PortalMain: React.FC = () => {
-  const { user, isAuthLoading } = useAuth();
+  const { user, isAuthLoading, currentRolePermission } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -186,67 +187,10 @@ const PortalMain: React.FC = () => {
       return false;
     }
 
-    const role = user.role;
-
-    if (path.startsWith('/portal-supplier')) return true;
-    if (role === 'Admin Penuh' || role === 'Super Admin' || role === 'Admin') return true;
-    if (path === '/' || path === '/dashboard') return true;
-
-    if (role === 'Staff Kantor' || role === 'Akuntan') {
-      return (
-        path.startsWith('/e-surat') ||
-        path.startsWith('/esurat') ||
-        path.startsWith('/stock') ||
-        path.startsWith('/tugas-divisi') ||
-        path.startsWith('/menu-harian') ||
-        path.startsWith('/food-waste') ||
-        path.startsWith('/petugas') ||
-        path.startsWith('/sdm') ||
-        path.startsWith('/jadwal') ||
-        path.startsWith('/gizi') ||
-        path.startsWith('/master-menu') ||
-        path.startsWith('/siklus-menu') ||
-        path.startsWith('/food-cost') ||
-        path.startsWith('/organoleptik') ||
-        path.startsWith('/monitoring-suhu') ||
-        path.startsWith('/akuntan') ||
-        path.startsWith('/barang-datang') ||
-        path.startsWith('/laporan-distribusi') ||
-        path.startsWith('/penerima-manfaat')
-      );
-    }
-
-    if (role === 'Distribusi') {
-      return (
-        path.startsWith('/bbm') ||
-        path.startsWith('/laporan-distribusi') ||
-        path.startsWith('/tugas-divisi') ||
-        path.startsWith('/menu-harian') ||
-        path.startsWith('/food-waste') ||
-        path.startsWith('/petugas') ||
-        path.startsWith('/sdm') ||
-        path.startsWith('/jadwal')
-      );
-    }
-
-    if (path.startsWith('/e-surat') || path.startsWith('/esurat') || path.startsWith('/stock')) {
-      return ['Operator', 'Supervisor', 'Manager', 'Staff'].includes(role);
-    }
-    if (path.startsWith('/bbm')) {
-      return ['Supervisor', 'Manager'].includes(role);
-    }
-    if (path.startsWith('/admin')) {
-      return false;
-    }
-
-    return true;
+    return canRoleAccessPath(currentRolePermission, user.role, path);
   };
 
   const guardRoute = (element: React.ReactNode): React.ReactNode => {
-    if (currentPath.startsWith('/akuntan')) {
-      return element;
-    }
-
     if (!checkAccess(currentPath)) {
       if (!user) {
         return (
@@ -351,6 +295,7 @@ const PortalMain: React.FC = () => {
         darkMode={darkMode}
         onToggleDarkMode={toggleDarkMode}
         onOpenSearch={() => setIsSearchOpen(true)}
+        checkAccess={checkAccess}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden relative print:overflow-visible print:h-auto">

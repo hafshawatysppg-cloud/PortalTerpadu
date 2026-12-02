@@ -3,9 +3,11 @@ import * as Icons from 'lucide-react';
 import { PurchaseOrderDocument, POItem, POSupplier, POShipTo, RABPlan } from '../../types';
 import { PurchaseOrderPrintModal } from './PurchaseOrderPrintModal';
 import {
+  getAkuntanConfigsSnapshot,
   getOpLainnyaSnapshot,
   getRabBahanBakuSnapshot,
-  getRabOpBarangSnapshot
+  getRabOpBarangSnapshot,
+  subscribeOperationalSlice
 } from '../../lib/firestoreOperationalStore';
 
 interface PurchaseOrderViewProps {
@@ -70,9 +72,19 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
   const [historyViewMode, setHistoryViewMode] = useState<'gabungan' | 'tabel'>('gabungan');
   const [expandedDateKeys, setExpandedDateKeys] = useState<Record<string, boolean>>({});
 
-  // Load Saved RABs and POs on Mount
+  // Load Saved RABs and POs on Mount + subscribe to RAB slices
   useEffect(() => {
     fetchSavedRABsAndPOs();
+    const refreshFromStore = () => {
+      void runPOAggregation(startDate);
+    };
+    const unsubs = [
+      subscribeOperationalSlice('rabBahanBaku', refreshFromStore),
+      subscribeOperationalSlice('rabOpBarang', refreshFromStore),
+      subscribeOperationalSlice('opLainnya', refreshFromStore),
+      subscribeOperationalSlice('akuntanConfigs', refreshFromStore)
+    ];
+    return () => unsubs.forEach((u) => u());
   }, []);
 
   const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -107,9 +119,10 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
   const runPOAggregation = async (baseDate: string, customDates?: string[]) => {
     setLoading(true);
     try {
+      const cfg = getAkuntanConfigsSnapshot();
       const localRabBahanBaku: any[] = getRabBahanBakuSnapshot();
-      const localRabOpBarang: any[] = getRabOpBarangSnapshot();
-      const localOpLainnya: any[] = getOpLainnyaSnapshot();
+      const localRabOpBarang: any[] = cfg.rabOpBarangConfigured ? getRabOpBarangSnapshot() : [];
+      const localOpLainnya: any[] = cfg.opLainnyaConfigured ? getOpLainnyaSnapshot() : [];
 
       const res = await fetch('/api/v1/nutrition-plans/po/aggregate', {
         method: 'POST',
@@ -117,9 +130,9 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
         body: JSON.stringify({
           startDate: baseDate,
           dates: customDates && customDates.length > 0 ? customDates : undefined,
-          rabBahanBaku: localRabBahanBaku.length > 0 ? localRabBahanBaku : undefined,
-          rabOpBarang: localRabOpBarang.length > 0 ? localRabOpBarang : undefined,
-          operasionalLainnya: localOpLainnya.length > 0 ? localOpLainnya : undefined
+          rabBahanBaku: localRabBahanBaku,
+          rabOpBarang: localRabOpBarang,
+          operasionalLainnya: localOpLainnya
         })
       });
       const json = await res.json();
@@ -906,8 +919,8 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                     <button
                       type="button"
                       onClick={() => handleSaveSinglePO(currentDailyPO)}
-                      disabled={loading}
-                      className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                      disabled={loading || !currentDailyPO.items || currentDailyPO.items.length === 0}
+                      className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icons.Save className="w-4 h-4" />
                       <span>Simpan PO</span>
@@ -916,7 +929,8 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                     <button
                       type="button"
                       onClick={() => handleSendWA(currentDailyPO)}
-                      className="px-3.5 py-1.5 bg-green-600 hover:bg-green-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                      disabled={!currentDailyPO.items || currentDailyPO.items.length === 0}
+                      className="px-3.5 py-1.5 bg-green-600 hover:bg-green-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icons.Send className="w-4 h-4" />
                       <span>Kirim WA</span>
@@ -925,7 +939,8 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                     <button
                       type="button"
                       onClick={() => handleOpenPrintSingle(currentDailyPO)}
-                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                      disabled={!currentDailyPO.items || currentDailyPO.items.length === 0}
+                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icons.Printer className="w-4 h-4" />
                       <span>Cetak PDF</span>
@@ -937,7 +952,8 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                         setConfirmingPO(currentDailyPO);
                         setSupplierPortalOpen(true);
                       }}
-                      className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                      disabled={!currentDailyPO.items || currentDailyPO.items.length === 0}
+                      className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icons.CheckCircle2 className="w-4 h-4" />
                       <span>Portal Konfirmasi Supplier</span>
@@ -1068,35 +1084,51 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
-                      {currentDailyPO.items && currentDailyPO.items.map((item, itemIdx) => (
-                        <tr key={itemIdx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2 px-3 text-center font-bold text-slate-400">{itemIdx + 1}</td>
-                          <td className="py-2 px-4 font-bold text-slate-900 dark:text-slate-100">{item.details}</td>
-                          <td className="py-2 px-3 text-center">
-                            <input
-                              type="number"
-                              step="any"
-                              value={item.qty}
-                              onChange={(e) => handleUpdateDailyItem(poTypeTab, selectedDayIndex, itemIdx, 'qty', Number(e.target.value))}
-                              className="w-20 px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-center font-bold text-slate-900 dark:text-slate-100"
-                            />
-                          </td>
-                          <td className="py-2 px-3 text-center font-bold text-slate-600 dark:text-slate-400">
-                            {item.unit}
-                          </td>
-                          <td className="py-2 px-4 text-right">
-                            <input
-                              type="number"
-                              value={item.unitPrice}
-                              onChange={(e) => handleUpdateDailyItem(poTypeTab, selectedDayIndex, itemIdx, 'unitPrice', Number(e.target.value))}
-                              className="w-28 px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-right font-bold text-slate-900 dark:text-slate-100"
-                            />
-                          </td>
-                          <td className="py-2 px-4 text-right font-black text-slate-900 dark:text-slate-100">
-                            Rp{item.totalPrice.toLocaleString('id-ID')}
+                      {!currentDailyPO.items || currentDailyPO.items.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 px-4 text-center">
+                            <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-2">
+                              <Icons.PackageOpen className="w-8 h-8 text-slate-400" />
+                              <div className="font-bold text-slate-700 dark:text-slate-200 text-sm">
+                                Purchase Order ({currentDailyPO.poType}) Kosong untuk Tanggal {formatDateIndo(currentDailyPO.date)}
+                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                Belum ada item pemesanan pada <strong>{currentDailyPO.poType === 'Bahan Baku' ? 'RAB Bahan Baku' : 'RAB Operasional'}</strong> untuk tanggal ini. Silakan input RAB terlebih dahulu atau pilih tanggal lain.
+                              </p>
+                            </div>
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        currentDailyPO.items.map((item, itemIdx) => (
+                          <tr key={itemIdx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                            <td className="py-2 px-3 text-center font-bold text-slate-400">{itemIdx + 1}</td>
+                            <td className="py-2 px-4 font-bold text-slate-900 dark:text-slate-100">{item.details}</td>
+                            <td className="py-2 px-3 text-center">
+                              <input
+                                type="number"
+                                step="any"
+                                value={item.qty}
+                                onChange={(e) => handleUpdateDailyItem(poTypeTab, selectedDayIndex, itemIdx, 'qty', Number(e.target.value))}
+                                className="w-20 px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-center font-bold text-slate-900 dark:text-slate-100"
+                              />
+                            </td>
+                            <td className="py-2 px-3 text-center font-bold text-slate-600 dark:text-slate-400">
+                              {item.unit}
+                            </td>
+                            <td className="py-2 px-4 text-right">
+                              <input
+                                type="number"
+                                value={item.unitPrice}
+                                onChange={(e) => handleUpdateDailyItem(poTypeTab, selectedDayIndex, itemIdx, 'unitPrice', Number(e.target.value))}
+                                className="w-28 px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-right font-bold text-slate-900 dark:text-slate-100"
+                              />
+                            </td>
+                            <td className="py-2 px-4 text-right font-black text-slate-900 dark:text-slate-100">
+                              Rp{item.totalPrice.toLocaleString('id-ID')}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                     <tfoot>
                       <tr className="bg-slate-100 dark:bg-slate-800 font-black text-xs border-t-2 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">

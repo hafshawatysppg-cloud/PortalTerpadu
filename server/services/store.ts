@@ -77,6 +77,7 @@ import {
 } from '../../src/utils/divisiDistribusiHelper';
 import { getDefaultJamKerjaByJabatan, isLegacyDefaultJamKerja } from '../../src/utils/jamKerjaHelper';
 import { resolveJabatanAndDivisiFromMaster } from '../../src/utils/masterDivisiJabatanHelper';
+import { normalizeRolePermission } from '../../src/utils/rolePermissions';
 
 const runtimeJwtSecret = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET) {
@@ -253,178 +254,58 @@ export const initialUsers: User[] = [
   }
 ];
 
-export const initialRoles: RolePermission[] = [
+export const initialRoles: RolePermission[] = ([
   {
     role: 'Admin Penuh',
     description: 'Akses penuh tanpa batas ke seluruh fitur aplikasi, master data, user management, dan cloud settings.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: true,
-      masterData: true,
-      userManagement: true,
-      dynamicMenu: true,
-      activityLogs: true,
-      settings: true,
-      apiDocs: true
-    },
     actions: { canCreate: true, canEdit: true, canDelete: true, canApprove: true, canExport: true }
   },
   {
     role: 'Staff Kantor',
-    description: 'Mengakses Menu Dashboard Utama, e-Surat Digital, dan Stock Opname.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: false,
-      masterData: false,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: false,
-      settings: false,
-      apiDocs: false
-    },
+    description: 'Mengakses modul operasional kantor SPPG, e-Surat, Gizi, Akuntan, Purchase Order, dan Stock Opname.',
     actions: { canCreate: true, canEdit: true, canDelete: false, canApprove: false, canExport: true }
   },
   {
     role: 'Distribusi',
-    description: 'Mengakses Dashboard Utama dan Laporan BBM Kendaraan.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: false,
-      stockOpname: false,
-      bbm: true,
-      masterData: false,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: false,
-      settings: false,
-      apiDocs: false
-    },
+    description: 'Mengakses Dashboard Utama, Laporan Distribusi, Tugas Divisi, dan Laporan BBM Kendaraan.',
     actions: { canCreate: true, canEdit: true, canDelete: false, canApprove: false, canExport: true }
   },
   {
     role: 'Super Admin',
     description: 'Akses penuh tanpa batas ke seluruh modul, master data, audit logs, dan konfigurasi portal.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: true,
-      masterData: true,
-      userManagement: true,
-      dynamicMenu: true,
-      activityLogs: true,
-      settings: true,
-      apiDocs: true
-    },
     actions: { canCreate: true, canEdit: true, canDelete: true, canApprove: true, canExport: true }
   },
   {
     role: 'Admin',
     description: 'Akses pengelolaan operasional, master data, e-Surat, dan Stock Opname.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: true,
-      masterData: true,
-      userManagement: true,
-      dynamicMenu: false,
-      activityLogs: true,
-      settings: false,
-      apiDocs: true
-    },
     actions: { canCreate: true, canEdit: true, canDelete: false, canApprove: true, canExport: true }
   },
   {
     role: 'Operator',
-    description: 'Akses entri data surat masuk/keluar, transaksi stok masuk/keluar, dan fisik opname.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: false,
-      masterData: false,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: false,
-      settings: false,
-      apiDocs: false
-    },
+    description: 'Akses entri data surat masuk/keluar, transaksi stok masuk/keluar, dan kedatangan barang.',
     actions: { canCreate: true, canEdit: true, canDelete: false, canApprove: false, canExport: true }
   },
   {
     role: 'Supervisor',
-    description: 'Pengawasan, verifikasi surat, disposisi, dan persetujuan stok penyesuaian.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: true,
-      masterData: true,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: true,
-      settings: false,
-      apiDocs: false
-    },
+    description: 'Pengawasan, verifikasi operasional, disposisi, dan persetujuan transaksi.',
     actions: { canCreate: true, canEdit: true, canDelete: false, canApprove: true, canExport: true }
   },
   {
     role: 'Manager',
     description: 'Akses laporan, persetujuan level tinggi, analisis aktivitas, dan dashboard eksekutif.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: true,
-      masterData: true,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: true,
-      settings: false,
-      apiDocs: true
-    },
     actions: { canCreate: false, canEdit: true, canDelete: false, canApprove: true, canExport: true }
   },
   {
     role: 'Staff',
     description: 'Menerima disposisi surat, mengajukan permintaan barang, dan melihat status dokumen.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: true,
-      stockOpname: true,
-      bbm: false,
-      masterData: false,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: false,
-      settings: false,
-      apiDocs: false
-    },
     actions: { canCreate: true, canEdit: false, canDelete: false, canApprove: false, canExport: false }
   },
   {
     role: 'Viewer',
     description: 'Hanya dapat melihat ringkasan dashboard dan laporan publik tanpa hak modifikasi.',
-    modulesAccess: {
-      dashboard: true,
-      esurat: false,
-      stockOpname: false,
-      bbm: false,
-      masterData: false,
-      userManagement: false,
-      dynamicMenu: false,
-      activityLogs: false,
-      settings: false,
-      apiDocs: false
-    },
     actions: { canCreate: false, canEdit: false, canDelete: false, canApprove: false, canExport: true }
   }
-];
+] as Array<Partial<RolePermission> & { role: RolePermission['role'] }>).map(normalizeRolePermission);
 
 export const initialMenus: MenuItem[] = [
   {
@@ -1048,52 +929,7 @@ export const initialLaporanBbm: LaporanBbm[] = [
   }
 ];
 
-export const initialDrivers: DriverStaff[] = [
-  {
-    id: 'DRV-001',
-    nama: 'Joko Susilo',
-    telepon: '0812-3456-7891',
-    noSim: '92817263541',
-    kendaraan: 'Armada Box A - L300 Pendingin',
-    platNomor: 'N 8412 PQ',
-    foto: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=300',
-    status: 'Aktif',
-    catatan: 'Driver senior rute sekolah Pajarakan & Kraksaan'
-  },
-  {
-    id: 'DRV-002',
-    nama: 'Bambang Supriadi',
-    telepon: '0813-9876-5432',
-    noSim: '81726354910',
-    kendaraan: 'Armada Box B - Grand Max',
-    platNomor: 'N 1982 WX',
-    foto: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300',
-    status: 'Aktif',
-    catatan: 'Driver spesialis rute Posyandu Balita & Ibu Hamil'
-  },
-  {
-    id: 'DRV-003',
-    nama: 'Herman Pratama',
-    telepon: '0852-1122-3344',
-    noSim: '71625349102',
-    kendaraan: 'Armada Box C - Isuzu Traga',
-    platNomor: 'N 3109 AZ',
-    foto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300',
-    status: 'Tugas',
-    catatan: 'Driver rute Pesantren & SMA Hafshawaty'
-  },
-  {
-    id: 'DRV-004',
-    nama: 'Agus Hermawan',
-    telepon: '0821-4455-6677',
-    noSim: '61524379801',
-    kendaraan: 'Armada Pickup D - Carry',
-    platNomor: 'N 7721 KL',
-    foto: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=300',
-    status: 'Aktif',
-    catatan: 'Driver cadangan operasional dapur SPPG'
-  }
-];
+export const initialDrivers: DriverStaff[] = [];
 
 export const initialDistributionReports: DistributionReport[] = [
   {
@@ -2420,7 +2256,7 @@ class EnterpriseDataStore {
   public opnameSessions: StockOpnameSession[] = [...initialStockOpnameSessions];
   public kendaraan: MasterKendaraan[] = [...initialKendaraan];
   public laporanBbm: LaporanBbm[] = [...initialLaporanBbm];
-  public drivers: DriverStaff[] = [...initialDrivers];
+  public drivers: DriverStaff[] = [];
   public distributionReports: DistributionReport[] = [...initialDistributionReports];
   public notifications: NotificationItem[] = [...initialNotifications];
   public activityLogs: ActivityLog[] = [...initialActivityLogs];
@@ -2754,14 +2590,10 @@ class EnterpriseDataStore {
       bobotPersen: totalBiayaBahanBaku > 0 ? Number(((it.subtotal / totalBiayaBahanBaku) * 100).toFixed(1)) : 0
     }));
 
-    // 4. Build Biaya Operasional (Empty if no planning activity)
-    const defaultOperasionalItems: RABBiayaItem[] = [
-      { id: 'OPS-01', namaItem: 'Gas LPG 50 Kg / 12 Kg Dapur Industri SPPG', kategori: 'OPERASIONAL', volume: 2, satuan: 'Tabung', hargaSatuan: 850000, subtotal: 1700000, keterangan: 'Bahan bakar memasak kapasitas besar' },
-      { id: 'OPS-02', namaItem: 'Listrik, Air Bersih & Sanitasi Dapur', kategori: 'OPERASIONAL', volume: 1, satuan: 'Hari', hargaSatuan: 650000, subtotal: 650000, keterangan: 'Utilitas dapur dan kebersihan standar HACCP' },
-      { id: 'OPS-03', namaItem: 'Insentif & Upah Juru Masak / Tim Dapur (15 Orang)', kategori: 'OPERASIONAL', volume: 15, satuan: 'Orang/Hari', hargaSatuan: 175000, subtotal: 2625000, keterangan: 'Tenaga persiapan, pengolahan, dan pemorsian' }
-    ];
-
-    const biayaOperasionalItems = customData?.biayaOperasionalItems ?? (existingPlan ? defaultOperasionalItems : []);
+    // 4. Build Biaya Operasional (Empty unless explicitly inputted by admin/akuntan)
+    const biayaOperasionalItems: RABBiayaItem[] = Array.isArray(customData?.biayaOperasionalItems)
+      ? customData.biayaOperasionalItems
+      : [];
     const biayaKemasanDistribusiItems: RABBiayaItem[] = []; // Kemasan & BBM Distribusi Dihapus
 
     const totalBiayaOperasional = biayaOperasionalItems.reduce((acc, it) => acc + it.subtotal, 0);
@@ -2971,29 +2803,10 @@ class EnterpriseDataStore {
     };
 
     const rabs = dates.map(d => this.getOrCreateRABForDate(d));
-
-    // Standar Sinkronisasi Pos Anggaran RAB Akuntan SPPG
-    const defaultRabBahanBaku = [
-      { namaBarang: 'Beras Premium Ramos (Steamer)', satuan: 'Kg', totalKebutuhanKg: 291.6, hargaSatuan: 14500, totalAnggaran: 4228200 },
-      { namaBarang: 'Daging Ayam Broiler Fillet & Daging Sapi Segar', satuan: 'Kg', totalKebutuhanKg: 189.5, hargaSatuan: 46000, totalAnggaran: 8717000 },
-      { namaBarang: 'Tempe Daun Kedelai & Tahu Segar', satuan: 'Kg', totalKebutuhanKg: 145.8, hargaSatuan: 18000, totalAnggaran: 2624400 },
-      { namaBarang: 'Sayuran Campur (Wortel, Buncis & Jagung Manis)', satuan: 'Kg', totalKebutuhanKg: 175.0, hargaSatuan: 20000, totalAnggaran: 3500000 },
-      { namaBarang: 'Buah Semangka Merah / Pisang Cavendish', satuan: 'Kg', totalKebutuhanKg: 291.6, hargaSatuan: 24000, totalAnggaran: 6998400 },
-      { namaBarang: 'Minyak Goreng Sawit & Bumbu Dapur Rempah Alami', satuan: 'Kg', totalKebutuhanKg: 72.9, hargaSatuan: 27000, totalAnggaran: 1968000 }
-    ];
-
-    const defaultRabOpBarang = [
-      { namaBarang: 'Gas LPG 50 Kg & 12 Kg Dapur Sentral', satuan: 'Tabung', jumlah: 4, hargaSatuan: 485000, totalAnggaran: 1940000 },
-      { namaBarang: 'Plastik Wrap Roll & Paper Lunch Box Food Grade', satuan: 'Pcs', jumlah: 2916, hargaSatuan: 1250, totalAnggaran: 3645000 },
-      { namaBarang: 'Perlengkapan Kerja APD, Hairnet & Sabun Sanitasi', satuan: 'Paket', jumlah: 1, hargaSatuan: 1850000, totalAnggaran: 1850000 },
-      { namaBarang: 'Perawatan Box Termal & Ice Gel Pendingin Armada', satuan: 'Paket', jumlah: 1, hargaSatuan: 1313000, totalAnggaran: 1313000 }
-    ];
-
-    const defaultOperasionalLainnya = [
-      { namaPengeluaran: 'Tagihan Listrik PLN 3 Phase Dapur Pengolahan', satuan: 'Bulan', biayaSatuan: 2450000, jumlahBiaya: 2450000 },
-      { namaPengeluaran: 'Paket Internet Fiber Optic Dedicated Portal Terpadu', satuan: 'Bulan', biayaSatuan: 750000, jumlahBiaya: 750000 },
-      { namaPengeluaran: 'Uji Laboratorium Sampel Pangan & Mikrobiologi E.Coli', satuan: 'Sampel', biayaSatuan: 1200000, jumlahBiaya: 1200000 }
-    ];
+    const extractIsoDate = (val?: string): string => {
+      const m = String(val || '').match(/\d{4}-\d{2}-\d{2}/);
+      return m ? m[0] : '';
+    };
 
     // Array 5 PO Harian Bahan Baku & 5 PO Harian Operasional
     const dailyPOBahanBaku: PurchaseOrderDocument[] = [];
@@ -3010,19 +2823,26 @@ class EnterpriseDataStore {
       const dayPorsi = pB + pK;
       overallPorsiTotal += dayPorsi;
 
-      // 1. Sinkronisasi Item Bahan Baku Harian
-      const sourceBahanBaku = (syncData?.rabBahanBaku && syncData.rabBahanBaku.length > 0)
-        ? syncData.rabBahanBaku
-        : ((r.itemsBahanBaku && r.itemsBahanBaku.length > 0) ? r.itemsBahanBaku : defaultRabBahanBaku);
+      // 1. Sinkronisasi Item Bahan Baku Harian sesuai tanggal d (kosong [] bila RAB Bahan Baku tanggal d kosong)
+      let sourceBahanBaku: any[] = [];
+      if (syncData && Array.isArray(syncData.rabBahanBaku)) {
+        sourceBahanBaku = syncData.rabBahanBaku.filter((item: any) => {
+          const tgl = extractIsoDate(item.tanggalPelaksanaan || item.tanggal || item.periode);
+          return tgl === d;
+        });
+      }
+      if (sourceBahanBaku.length === 0 && r.itemsBahanBaku && r.itemsBahanBaku.length > 0) {
+        sourceBahanBaku = r.itemsBahanBaku;
+      }
 
       const itemsBahan: POItem[] = sourceBahanBaku.map((item: any, iIdx: number) => {
         const name = item.namaBarang || item.namaBahan || 'Bahan Baku';
         const key = name.trim().toLowerCase();
         const masterMatch = this.masterBahanPangan.find(m => m.namaBahan.toLowerCase() === key);
         const unit = item.satuan || masterMatch?.satuanPembelian || 'Kg';
-        const price = item.hargaSatuan || masterMatch?.hargaDasarPerKg || 0;
+        const price = Number(item.hargaSatuan ?? masterMatch?.hargaDasarPerKg ?? 0);
         const qty = item.pembulatan !== undefined ? item.pembulatan : (item.totalKebutuhanKg !== undefined ? item.totalKebutuhanKg : (item.kebutuhanKg !== undefined ? item.kebutuhanKg : (item.jumlah !== undefined ? item.jumlah : 1)));
-        const total = item.totalAnggaran || Math.round(Number(qty) * price);
+        const total = item.totalAnggaran !== undefined ? Number(item.totalAnggaran) : Math.round(Number(qty) * price);
         return {
           no: iIdx + 1,
           details: name,
@@ -3066,7 +2886,7 @@ class EnterpriseDataStore {
         porsiBesar: pB,
         porsiKecil: pK,
         totalPorsi: dayPorsi,
-        menuSummary: r.namaMenu || 'MENU PANGAN SPPG HARIAN',
+        menuSummary: itemsBahan.length > 0 ? (r.namaMenu || 'MENU PANGAN SPPG HARIAN') : '-',
         supplier: defaultSupplier,
         shipTo: defaultShipTo,
         pemesan: 'Muhammad Fadil, S. Akun',
@@ -3081,34 +2901,46 @@ class EnterpriseDataStore {
       };
       dailyPOBahanBaku.push(dailyPOBahanDoc);
 
-      // 2. Sinkronisasi Item Operasional Harian: Gabungkan Rab Op. Barang & Operasional Lainnya
-      const sourceOpBarang = (syncData?.rabOpBarang && syncData.rabOpBarang.length > 0)
-        ? syncData.rabOpBarang
-        : defaultRabOpBarang;
+      // 2. Sinkronisasi Item Operasional Harian sesuai tanggal d (kosong [] bila RAB Operasional tanggal d kosong)
+      let sourceOpBarang: any[] = [];
+      if (syncData && Array.isArray(syncData.rabOpBarang)) {
+        sourceOpBarang = syncData.rabOpBarang.filter((item: any) => {
+          const tgl = extractIsoDate(item.tanggalPelaksanaan || item.tanggal || item.periode);
+          return tgl === d;
+        });
+      } else if (r.biayaOperasionalItems && r.biayaOperasionalItems.length > 0) {
+        sourceOpBarang = r.biayaOperasionalItems;
+      }
 
-      const sourceOpLainnya = (syncData?.operasionalLainnya && syncData.operasionalLainnya.length > 0)
-        ? syncData.operasionalLainnya
-        : defaultOperasionalLainnya;
+      let sourceOpLainnya: any[] = [];
+      if (syncData && Array.isArray(syncData.operasionalLainnya)) {
+        sourceOpLainnya = syncData.operasionalLainnya.filter((item: any) => {
+          const tgl = extractIsoDate(item.tanggalTransaksi || item.tanggal || item.periode);
+          return tgl === d;
+        });
+      }
 
       const itemsOpBarang: POItem[] = sourceOpBarang.map((item: any) => ({
         no: 0,
         details: item.namaBarang || item.namaItem || 'Operasional Barang Dapur',
         qty: Math.round((Number(item.jumlah || item.volume || 1)) * 100) / 100,
         unit: item.satuan || 'Paket',
-        unitPrice: item.hargaSatuan || 0,
-        totalPrice: item.totalAnggaran || Math.round((Number(item.jumlah || item.volume || 1)) * (item.hargaSatuan || 0)),
+        unitPrice: Number(item.hargaSatuan || 0),
+        totalPrice: item.totalAnggaran !== undefined
+          ? Number(item.totalAnggaran)
+          : Math.round((Number(item.jumlah || item.volume || 1)) * (Number(item.hargaSatuan || 0))),
         category: 'Operasional'
       }));
 
       const itemsOpLainnya: POItem[] = sourceOpLainnya.map((item: any) => {
-        const price = item.biayaSatuan !== undefined ? item.biayaSatuan : (item.jumlahBiaya || 0);
+        const price = Number(item.biayaSatuan !== undefined ? item.biayaSatuan : (item.jumlahBiaya || 0));
         return {
           no: 0,
           details: item.namaPengeluaran || item.keterangan || 'Operasional Lainnya (Utilitas/Lab)',
           qty: 1,
           unit: item.satuan || item.kategori || 'Bulan',
           unitPrice: price,
-          totalPrice: item.jumlahBiaya || price,
+          totalPrice: Number(item.jumlahBiaya !== undefined ? item.jumlahBiaya : price),
           category: 'Operasional'
         };
       });
@@ -3139,7 +2971,7 @@ class EnterpriseDataStore {
         porsiBesar: pB,
         porsiKecil: pK,
         totalPorsi: dayPorsi,
-        menuSummary: `PENGADAAN BARANG & OPERASIONAL LAINNYA (${d})`,
+        menuSummary: itemsOps.length > 0 ? `PENGADAAN BARANG & OPERASIONAL LAINNYA (${d})` : '-',
         supplier: defaultSupplier,
         shipTo: defaultShipTo,
         pemesan: 'Muhammad Fadil, S. Akun',
@@ -3191,7 +3023,7 @@ class EnterpriseDataStore {
       porsiBesar: dailyPOOperasional.reduce((s, d) => s + d.porsiBesar, 0),
       porsiKecil: dailyPOOperasional.reduce((s, d) => s + d.porsiKecil, 0),
       totalPorsi: overallPorsiTotal,
-      menuSummary: 'OPERASIONAL DAPUR PERIODE 5 HARI (SISTEM HARIAN)',
+      menuSummary: overallOpsTotal > 0 ? 'OPERASIONAL DAPUR PERIODE 5 HARI (SISTEM HARIAN)' : '-',
       supplier: defaultSupplier,
       shipTo: defaultShipTo,
       pemesan: 'Muhammad Fadil, S. Akun',
@@ -3219,41 +3051,7 @@ class EnterpriseDataStore {
   }
 
   public ensureInitialPOs() {
-    if (this.purchaseOrders.length === 0) {
-      const todayStr = new Date().toISOString().split('T')[0];
-      const aggregated = this.aggregatePeriodPO(todayStr);
-      const allDaily = [...aggregated.dailyPOBahanBaku, ...aggregated.dailyPOOperasional];
-      allDaily.forEach((po, idx) => {
-        if (idx === 0 || idx === 5) {
-          po.status = 'Dikonfirmasi Admin';
-          po.adminConfirmation = {
-            isConfirmed: true,
-            confirmedAt: new Date(Date.now() - 3600000).toISOString(),
-            confirmedBy: 'SRI ROHAYU, S. Pd',
-            notes: 'PO telah diverifikasi dan dikonfirmasi Admin SPPG untuk segera dibelanjakan oleh Supplier.'
-          };
-        } else if (idx === 1 || idx === 6) {
-          po.status = 'Diproses Belanja';
-          po.adminConfirmation = {
-            isConfirmed: true,
-            confirmedAt: new Date(Date.now() - 7200000).toISOString(),
-            confirmedBy: 'SRI ROHAYU, S. Pd',
-            notes: 'Disetujui belanja pasar subuh.'
-          };
-          po.supplierShoppingStatus = {
-            isAccepted: true,
-            acceptedAt: new Date(Date.now() - 5400000).toISOString(),
-            acceptedBy: 'Budi Santoso (Koperasi Zantara)',
-            isShopping: true,
-            shoppingStartedAt: new Date(Date.now() - 1800000).toISOString(),
-            checkedItemIndexes: [0, 1, 2]
-          };
-        } else {
-          po.status = 'Draft';
-        }
-        this.purchaseOrders.push(po);
-      });
-    }
+    // Jangan membuat PO otomatis ketika admin belum menerbitkan atau belum ada input RAB.
   }
 
   public getAllPO(): PurchaseOrderDocument[] {
@@ -4454,6 +4252,103 @@ class EnterpriseDataStore {
     return this.petugasList.length < prevLen;
   }
 
+  public getSyncedDrivers(): DriverStaff[] {
+    const petugasRows = this.getPetugasList();
+    const isDriverJabatan = (p: Petugas): boolean => {
+      const normJab = String(p.jabatan || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      return normJab === 'divisi distribusi' || normJab === 'ketua divisi distribusi';
+    };
+
+    const matchingPetugas = petugasRows.filter(isDriverJabatan);
+    const metaByPetugasId = new Map<string, DriverStaff>();
+    const metaByDriverId = new Map<string, DriverStaff>();
+    const metaByName = new Map<string, DriverStaff>();
+
+    for (const d of this.drivers || []) {
+      if (d.petugasId) metaByPetugasId.set(String(d.petugasId), d);
+      if (d.id) metaByDriverId.set(String(d.id), d);
+      if (d.nama) metaByName.set(String(d.nama).trim().toLowerCase(), d);
+    }
+
+    const mapped = matchingPetugas.map((p): DriverStaff => {
+      const derivedId = `DRV-${p.id}`;
+      const existing =
+        metaByPetugasId.get(p.id) ||
+        metaByDriverId.get(derivedId) ||
+        metaByDriverId.get(p.id) ||
+        metaByName.get(String(p.nama || '').trim().toLowerCase());
+
+      const isKetua = String(p.jabatan || '').trim().toLowerCase() === 'ketua divisi distribusi';
+      const mappedStatus: DriverStaff['status'] =
+        p.status === 'Nonaktif'
+          ? 'Nonaktif'
+          : existing?.status === 'Tugas'
+          ? 'Tugas'
+          : 'Aktif';
+
+      return {
+        id: existing?.id && !existing.id.startsWith('DRV-00') ? existing.id : derivedId,
+        petugasId: p.id,
+        idPetugas: p.idPetugas,
+        jabatan: p.jabatan || (isKetua ? 'Ketua Divisi Distribusi' : 'Divisi Distribusi'),
+        nama: p.nama,
+        telepon: p.telepon && p.telepon !== '-' ? p.telepon : (existing?.telepon || '-'),
+        noSim: existing?.noSim || '-',
+        kendaraan: existing?.kendaraan || 'Armada Distribusi SPPG',
+        platNomor: existing?.platNomor || '-',
+        foto: existing?.foto || '',
+        status: mappedStatus,
+        catatan: existing?.catatan || p.keterangan || '',
+        createdAt: existing?.createdAt || p.createdAt || new Date().toISOString()
+      };
+    });
+
+    // Urutkan: Ketua Divisi Distribusi tampil lebih dulu, lalu berdasarkan nama/nomor petugas
+    return mapped.sort((a, b) => {
+      const aKetua = String(a.jabatan || '').toLowerCase() === 'ketua divisi distribusi' ? 0 : 1;
+      const bKetua = String(b.jabatan || '').toLowerCase() === 'ketua divisi distribusi' ? 0 : 1;
+      if (aKetua !== bKetua) return aKetua - bKetua;
+      return String(a.nama || '').localeCompare(String(b.nama || ''), 'id');
+    });
+  }
+
+  public upsertSyncedDriverMetadata(id: string, updates: Partial<DriverStaff>): DriverStaff | null {
+    const synced = this.getSyncedDrivers();
+    const target = synced.find((d) => d.id === id || d.petugasId === id);
+    if (!target) {
+      const idx = this.drivers.findIndex((d) => d.id === id);
+      if (idx === -1) return null;
+      this.drivers[idx] = { ...this.drivers[idx], ...updates, id };
+      return this.drivers[idx];
+    }
+
+    const merged: DriverStaff = {
+      ...target,
+      telepon: updates.telepon !== undefined ? updates.telepon : target.telepon,
+      noSim: updates.noSim !== undefined ? updates.noSim : target.noSim,
+      kendaraan: updates.kendaraan !== undefined ? updates.kendaraan : target.kendaraan,
+      platNomor: updates.platNomor !== undefined ? updates.platNomor : target.platNomor,
+      foto: updates.foto !== undefined ? updates.foto : target.foto,
+      status: updates.status !== undefined ? updates.status : target.status,
+      catatan: updates.catatan !== undefined ? updates.catatan : target.catatan,
+      id: target.id,
+      petugasId: target.petugasId,
+      idPetugas: target.idPetugas,
+      jabatan: target.jabatan,
+      nama: target.nama
+    };
+
+    const existingIdx = this.drivers.findIndex(
+      (d) => d.id === merged.id || (merged.petugasId && d.petugasId === merged.petugasId)
+    );
+    if (existingIdx !== -1) {
+      this.drivers[existingIdx] = merged;
+    } else {
+      this.drivers.push(merged);
+    }
+    return merged;
+  }
+
   public getLokasiSppg(): PengaturanLokasiSppg {
     return {
       ...this.pengaturanLokasiSppg,
@@ -5234,11 +5129,16 @@ class EnterpriseDataStore {
     recordedDates: string[];
     jumlahHari: number;
     totalSasaran: number;
+    totalPorsiBesar: number;
+    totalPorsiKecil: number;
     rataRataSasaran: number;
     totalInsentif: number;
     detailHarian: Array<{
       tanggal: string;
       jumlahSasaran: number;
+      porsiBesar: number;
+      porsiKecil: number;
+      jumlahInstansi: number;
       tarifPerPm: number;
       nominalHarian: number;
     }>;
@@ -5257,24 +5157,50 @@ class EnterpriseDataStore {
     );
 
     const dailyPmMap = new Map<string, number>();
+    const dailyInstMap = new Map<string, Set<string>>();
     for (const r of validRecords) {
       const pm = Math.max(0, Number(r.totalPenerima || 0));
       if (pm <= 0) continue;
       dailyPmMap.set(r.tanggal, (dailyPmMap.get(r.tanggal) || 0) + pm);
+      const instSet = dailyInstMap.get(r.tanggal) || new Set<string>();
+      const instKey = String(r.locationId || r.namaInstansi || '').trim().toLowerCase();
+      if (instKey) instSet.add(instKey);
+      dailyInstMap.set(r.tanggal, instSet);
     }
 
     const recordedDates = Array.from(dailyPmMap.keys()).sort();
     let totalSasaran = 0;
+    let totalPorsiBesar = 0;
+    let totalPorsiKecil = 0;
     let totalInsentif = 0;
 
     const detailHarian = recordedDates.map((tanggal) => {
       const jumlahSasaran = Math.round(dailyPmMap.get(tanggal) || 0);
+      const dailySummary = this.getBeneficiarySummaryForDate(tanggal);
+      const rawPb = Number(dailySummary?.portionBreakdown?.porsiBesar || 0);
+      const rawPk = Number(dailySummary?.portionBreakdown?.porsiKecil || 0);
+      const rawSum = rawPb + rawPk;
+      let porsiBesar = rawPb;
+      let porsiKecil = rawPk;
+      if (rawSum > 0 && rawSum !== jumlahSasaran) {
+        porsiKecil = Math.round((rawPk / rawSum) * jumlahSasaran);
+        porsiBesar = Math.max(0, jumlahSasaran - porsiKecil);
+      } else if (rawSum === 0) {
+        porsiBesar = jumlahSasaran;
+        porsiKecil = 0;
+      }
+      const jumlahInstansi = dailyInstMap.get(tanggal)?.size || Number(dailySummary?.totalInstansi || 0);
       const nominalHarian = jumlahSasaran * tarifPerPm;
       totalSasaran += jumlahSasaran;
+      totalPorsiBesar += porsiBesar;
+      totalPorsiKecil += porsiKecil;
       totalInsentif += nominalHarian;
       return {
         tanggal,
         jumlahSasaran,
+        porsiBesar,
+        porsiKecil,
+        jumlahInstansi,
         tarifPerPm,
         nominalHarian
       };
@@ -5290,6 +5216,8 @@ class EnterpriseDataStore {
       recordedDates,
       jumlahHari,
       totalSasaran,
+      totalPorsiBesar,
+      totalPorsiKecil,
       rataRataSasaran,
       totalInsentif,
       detailHarian
@@ -5342,9 +5270,63 @@ class EnterpriseDataStore {
     return { deleted: target, removedSlips };
   }
 
+  private shiftIsoDate(dateStr: string, deltaDays: number): string {
+    const parts = dateStr.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+    const utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + deltaDays * 86_400_000;
+    const d = new Date(utc);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  }
+
+  private getOpenCarryOverMasukByKey(tanggal: string): Map<string, { jamShort: string; prevDate: string }> {
+    const prevDate = this.shiftIsoDate(tanggal, -1);
+    const prevScans = this.absensiPetugasRecords.filter(r => r.tanggal === prevDate);
+    const map = new Map<string, { masuk: string[]; hasPulang: boolean }>();
+
+    const petugasByCode = new Map<string, Petugas>();
+    const petugasByNama = new Map<string, Petugas>();
+    for (const p of this.petugasList) {
+      if (p.idPetugas) petugasByCode.set(p.idPetugas.trim().toUpperCase(), p);
+      if (p.nama) petugasByNama.set(p.nama.trim().toLowerCase(), p);
+    }
+
+    for (const rec of prevScans) {
+      const codeKey = String(rec.idPetugas || '').trim().toUpperCase();
+      const nameKey = String(rec.namaPetugas || '').trim().toLowerCase();
+      const matched =
+        (codeKey ? petugasByCode.get(codeKey) : undefined) ||
+        (nameKey ? petugasByNama.get(nameKey) : undefined);
+      const groupKey = matched ? `PTG:${matched.id}` : codeKey ? `CODE:${codeKey}` : `NAME:${nameKey}`;
+
+      let slot = map.get(groupKey);
+      if (!slot) {
+        slot = { masuk: [], hasPulang: false };
+        map.set(groupKey, slot);
+      }
+      const hhmm = String(rec.jamAbsen || '').slice(0, 5);
+      if (rec.jenisAbsen === 'PULANG') {
+        slot.hasPulang = true;
+      } else if (hhmm) {
+        slot.masuk.push(hhmm);
+      }
+    }
+
+    const result = new Map<string, { jamShort: string; prevDate: string }>();
+    for (const [k, v] of map.entries()) {
+      if (!v.hasPulang && v.masuk.length > 0) {
+        v.masuk.sort();
+        result.set(k, { jamShort: v.masuk[0], prevDate });
+      }
+    }
+    return result;
+  }
+
   private buildItemsFromFaceScans(tanggal: string): AbsensiPetugasItem[] {
     const scans = this.absensiPetugasRecords.filter(r => r.tanggal === tanggal);
     if (scans.length === 0) return [];
+
+    const carryOverMasukMap = this.getOpenCarryOverMasukByKey(tanggal);
 
     const petugasByCode = new Map<string, Petugas>();
     const petugasByNama = new Map<string, Petugas>();
@@ -5400,22 +5382,28 @@ class EnterpriseDataStore {
     }
 
     const items: AbsensiPetugasItem[] = [];
-    for (const entry of grouped.values()) {
+    for (const [groupKey, entry] of grouped.entries()) {
       entry.masukTimes.sort();
       entry.pulangTimes.sort();
+
+      // Simpan presensi hanya bagi petugas yang SUDAH menyelesaikan presensi PULANG
+      if (entry.pulangTimes.length === 0) {
+        continue;
+      }
+
       const p = entry.petugas;
+      const carryOver = entry.masukTimes.length === 0 ? carryOverMasukMap.get(groupKey) : undefined;
       const autoHours = getDefaultJamKerjaByJabatan(entry.jabatan, 'Hadir');
-      const jamMasuk = entry.masukTimes[0] || autoHours.jamMasuk;
-      const jamKeluar =
-        entry.pulangTimes.length > 0
-          ? entry.pulangTimes[entry.pulangTimes.length - 1]
-          : autoHours.jamKeluar;
+      const jamMasuk = entry.masukTimes[0] || carryOver?.jamShort || autoHours.jamMasuk;
+      const jamKeluar = entry.pulangTimes[entry.pulangTimes.length - 1];
 
       const ketParts: string[] = [];
-      if (entry.masukTimes[0]) ketParts.push(`Masuk ${entry.masukTimes[0]} WIB`);
-      if (entry.pulangTimes.length > 0) {
-        ketParts.push(`Pulang ${entry.pulangTimes[entry.pulangTimes.length - 1]} WIB`);
+      if (entry.masukTimes[0]) {
+        ketParts.push(`Masuk ${entry.masukTimes[0]} WIB`);
+      } else if (carryOver) {
+        ketParts.push(`Masuk lanjutan ${carryOver.prevDate} ${carryOver.jamShort} WIB`);
       }
+      ketParts.push(`Pulang ${jamKeluar} WIB`);
 
       items.push({
         petugasId: p?.id || `SCAN_${entry.idPetugas || Date.now()}`,
@@ -5427,10 +5415,7 @@ class EnterpriseDataStore {
         kehadiranHari: 1,
         jamMasuk,
         jamKeluar,
-        keterangan:
-          ketParts.length > 0
-            ? `Scan Wajah & GPS (${ketParts.join(', ')})`
-            : 'Scan Wajah & GPS'
+        keterangan: `Scan Wajah & GPS (${ketParts.join(', ')})`
       });
     }
 
@@ -5438,11 +5423,8 @@ class EnterpriseDataStore {
   }
 
   public syncFaceScanToRekapAbsensi(record: AbsensiWajahRecord): RekapAbsensiHarian | null {
-    const existingIdx = this.rekapAbsensiList.findIndex(a => a.tanggal === record.tanggal);
-    if (existingIdx === -1) return null;
-
-    const existing = this.rekapAbsensiList[existingIdx];
-    if (existing.statusRekap !== 'Selesai') {
+    // Hanya simpan ke rekap presensi setelah petugas menyelesaikan presensi PULANG
+    if (record.jenisAbsen !== 'PULANG') {
       return null;
     }
 
@@ -5452,78 +5434,84 @@ class EnterpriseDataStore {
       this.petugasList.find(p => (p.idPetugas || '').trim().toUpperCase() === codeUpper) ||
       this.petugasList.find(p => p.nama.trim().toLowerCase() === nameLower);
 
-    const jamShort = String(record.jamAbsen || '').slice(0, 5);
+    const groupKey = matchedPetugas
+      ? `PTG:${matchedPetugas.id}`
+      : codeUpper
+      ? `CODE:${codeUpper}`
+      : `NAME:${nameLower}`;
+
+    const jamKeluar = String(record.jamAbsen || '').slice(0, 5) || '15:00';
     const jabatan = matchedPetugas?.jabatan || record.jabatan || 'Staf Operasional';
     const autoHours = getDefaultJamKerjaByJabatan(jabatan, 'Hadir');
 
-    const itemIdx = existing.items.findIndex(
+    const todayMasukScan = this.absensiPetugasRecords.find(
+      r =>
+        r.tanggal === record.tanggal &&
+        r.jenisAbsen === 'MASUK' &&
+        (String(r.idPetugas || '').trim().toUpperCase() === codeUpper ||
+          String(r.namaPetugas || '').trim().toLowerCase() === nameLower)
+    );
+    const carryOver = !todayMasukScan ? this.getOpenCarryOverMasukByKey(record.tanggal).get(groupKey) : undefined;
+    const jamMasuk = todayMasukScan
+      ? String(todayMasukScan.jamAbsen || '').slice(0, 5)
+      : carryOver?.jamShort || autoHours.jamMasuk;
+
+    const ketText = todayMasukScan
+      ? `Scan Wajah & GPS (Masuk ${jamMasuk} WIB, Pulang ${jamKeluar} WIB)`
+      : carryOver
+      ? `Scan Wajah & GPS (Masuk lanjutan ${carryOver.prevDate} ${carryOver.jamShort} WIB, Pulang ${jamKeluar} WIB)`
+      : `Scan Wajah & GPS (Pulang ${jamKeluar} WIB)`;
+
+    const existing = this.rekapAbsensiList.find(a => a.tanggal === record.tanggal);
+    const baseItems: AbsensiPetugasItem[] = existing
+      ? [...existing.items]
+      : this.buildItemsFromFaceScans(record.tanggal);
+
+    const itemIdx = baseItems.findIndex(
       it =>
         (matchedPetugas && it.petugasId === matchedPetugas.id) ||
         it.namaPetugas.trim().toLowerCase() === nameLower
     );
 
-    const nextItems = [...existing.items];
+    const completedItem: AbsensiPetugasItem = {
+      petugasId: matchedPetugas?.id || `SCAN_${codeUpper || Date.now()}`,
+      nomorPetugas: matchedPetugas?.nomor || '-',
+      namaPetugas: matchedPetugas?.nama || record.namaPetugas,
+      jabatan,
+      besaranGaji: matchedPetugas?.besaranGaji ?? 0,
+      statusAbsensi: 'Hadir',
+      kehadiranHari: 1,
+      jamMasuk,
+      jamKeluar,
+      keterangan: ketText
+    };
+
     if (itemIdx !== -1) {
-      const prev = nextItems[itemIdx];
-      const nextMasuk =
-        record.jenisAbsen === 'MASUK' && jamShort
-          ? jamShort
-          : prev.jamMasuk && prev.jamMasuk !== '-'
-          ? prev.jamMasuk
-          : autoHours.jamMasuk;
-      const nextKeluar =
-        record.jenisAbsen === 'PULANG' && jamShort
-          ? jamShort
-          : prev.jamKeluar && prev.jamKeluar !== '-'
-          ? prev.jamKeluar
-          : autoHours.jamKeluar;
-      nextItems[itemIdx] = {
-        ...prev,
-        statusAbsensi: 'Hadir',
-        kehadiranHari: 1,
-        jamMasuk: nextMasuk,
-        jamKeluar: nextKeluar,
-        keterangan: `Scan Wajah & GPS (${record.jenisAbsen} ${jamShort} WIB)`
+      baseItems[itemIdx] = {
+        ...baseItems[itemIdx],
+        ...completedItem,
+        besaranGaji: baseItems[itemIdx].besaranGaji || completedItem.besaranGaji
       };
     } else {
-      nextItems.push({
-        petugasId: matchedPetugas?.id || `SCAN_${codeUpper || Date.now()}`,
-        nomorPetugas: matchedPetugas?.nomor || '-',
-        namaPetugas: matchedPetugas?.nama || record.namaPetugas,
-        jabatan,
-        besaranGaji: matchedPetugas?.besaranGaji ?? 0,
-        statusAbsensi: 'Hadir',
-        kehadiranHari: 1,
-        jamMasuk: record.jenisAbsen === 'MASUK' && jamShort ? jamShort : autoHours.jamMasuk,
-        jamKeluar: record.jenisAbsen === 'PULANG' && jamShort ? jamShort : autoHours.jamKeluar,
-        keterangan: `Scan Wajah & GPS (${record.jenisAbsen} ${jamShort} WIB)`
-      });
+      baseItems.push(completedItem);
     }
 
-    const sortedItems = nextItems.sort((a, b) =>
+    const sortedItems = baseItems.sort((a, b) =>
       this.comparePetugasNomor(a.nomorPetugas, b.nomorPetugas)
     );
-    const totalHadir = sortedItems.filter(i => i.statusAbsensi === 'Hadir').length;
-    const totalSetengahHari = sortedItems.filter(i => i.statusAbsensi === 'Setengah Hari').length;
-    const totalSakit = sortedItems.filter(i => i.statusAbsensi === 'Sakit').length;
-    const totalIzin = sortedItems.filter(i => i.statusAbsensi === 'Izin').length;
-    const totalAlpha = sortedItems.filter(i => i.statusAbsensi === 'Alpha').length;
 
-    const updated: RekapAbsensiHarian = {
-      ...existing,
-      items: sortedItems,
-      totalPetugas: sortedItems.length,
-      totalHadir,
-      totalSetengahHari,
-      totalSakit,
-      totalIzin,
-      totalAlpha,
-      totalMasuk: totalHadir + totalSetengahHari,
-      totalTidakMasuk: totalSakit + totalIzin + totalAlpha,
-      updatedAt: new Date().toISOString()
-    };
-    this.rekapAbsensiList[existingIdx] = updated;
-    return updated;
+    const saved = this.saveRekapAbsensi(
+      {
+        ...(existing || {}),
+        tanggal: record.tanggal,
+        items: sortedItems,
+        catatan: existing?.catatan || 'Rekap absensi otomatis dari Scan Wajah & GPS (Masuk & Pulang selesai)',
+        diverifikasiOleh: existing?.diverifikasiOleh || 'Scan Wajah & GPS Otomatis'
+      },
+      true
+    );
+
+    return saved.absensi;
   }
 
   public getRekapAbsensi(tanggal: string): RekapAbsensiHarian {

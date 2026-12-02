@@ -284,18 +284,21 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
   } = req.body;
 
   const customTanggal = tanggal || (jenis === 'Keluar' ? tanggalKeluar : tanggalMasuk) || tanggalMasuk || tanggalKeluar;
+  const txJenis = (jenis as any) || 'Masuk';
+  const hasNumericPrice = hargaSatuan !== undefined && hargaSatuan !== null && String(hargaSatuan).trim() !== '' && !isNaN(Number(hargaSatuan));
+  const resolvedPrice = hasNumericPrice ? Math.max(0, Number(hargaSatuan)) : (txJenis === 'Masuk' ? 0 : undefined);
 
   try {
     const result = await runStockTransaction({
       barangId,
-      jenis: (jenis as any) || 'Masuk',
+      jenis: txJenis,
       jumlah: Number(jumlah),
       referensiNota,
       keterangan,
       petugas: petugas || 'Petugas Logistik',
       sumberSupplier,
       penerimaTujuan,
-      hargaSatuan: typeof hargaSatuan === 'number' ? hargaSatuan : undefined,
+      hargaSatuan: resolvedPrice,
       tanggal: customTanggal
     });
 
@@ -364,7 +367,13 @@ router.post('/movements/bulk', async (req: Request, res: Response): Promise<void
     }
 
     let qty = Number(jumlah);
-    const rowPrice = typeof hargaSatuan === 'number' && !isNaN(hargaSatuan) && hargaSatuan > 0 ? Number(hargaSatuan) : undefined;
+    const hasPriceProvided =
+      hargaSatuan !== undefined &&
+      hargaSatuan !== null &&
+      String(hargaSatuan).trim() !== '' &&
+      !isNaN(Number(hargaSatuan)) &&
+      Number(hargaSatuan) >= 0;
+    const normalizedRowPrice = hasPriceProvided ? Number(hargaSatuan) : 0;
 
     // Create new item if it doesn't exist yet
     if (!item && namaBarang) {
@@ -378,7 +387,7 @@ router.post('/movements/bulk', async (req: Request, res: Response): Promise<void
         stokSekarang: 0,
         stokMinimal: 0,
         satuan: satuan || 'Pcs',
-        hargaSatuan: rowPrice || 10000,
+        hargaSatuan: typeJenis === 'Masuk' ? normalizedRowPrice : (hasPriceProvided ? normalizedRowPrice : 0),
         barcode: `899${Date.now().toString().slice(-8)}`,
         gudangId: 'GDG-01',
         gudangNama: lokasi || 'Gudang Utama',
@@ -386,8 +395,11 @@ router.post('/movements/bulk', async (req: Request, res: Response): Promise<void
       };
       dbStore.barang.unshift(item);
       await syncSaveDoc('barang', item.id, item, { name: opPetugas });
-    } else if (item && rowPrice && rowPrice !== item.hargaSatuan) {
-      item.hargaSatuan = rowPrice;
+    } else if (item && typeJenis === 'Masuk') {
+      item.hargaSatuan = normalizedRowPrice;
+      await syncSaveDoc('barang', item.id, item, { name: opPetugas });
+    } else if (item && hasPriceProvided && normalizedRowPrice !== item.hargaSatuan) {
+      item.hargaSatuan = normalizedRowPrice;
       await syncSaveDoc('barang', item.id, item, { name: opPetugas });
     }
 
@@ -409,7 +421,7 @@ router.post('/movements/bulk', async (req: Request, res: Response): Promise<void
         petugas: opPetugas,
         sumberSupplier: sumberSupplier || vendor || '',
         penerimaTujuan: row.penerimaTujuan || '',
-        hargaSatuan: rowPrice || item.hargaSatuan,
+        hargaSatuan: typeJenis === 'Masuk' ? normalizedRowPrice : (hasPriceProvided ? normalizedRowPrice : (Number(item.hargaSatuan) || 0)),
         tanggal: row.tanggal || customTanggal
       });
 

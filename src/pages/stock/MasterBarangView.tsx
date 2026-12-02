@@ -69,7 +69,7 @@ export const MasterBarangView: React.FC = () => {
     satuan: 'Kg',
     customSatuan: '',
     stokSekarang: 25,
-    hargaSatuan: 150000,
+    hargaSatuan: 0,
     sumberSupplier: '',
     keterangan: ''
   });
@@ -126,7 +126,7 @@ export const MasterBarangView: React.FC = () => {
           satuan: 'Kg',
           customSatuan: '',
           stokSekarang: 25, 
-          hargaSatuan: 150000,
+          hargaSatuan: 0,
           sumberSupplier: '',
           keterangan: ''
         });

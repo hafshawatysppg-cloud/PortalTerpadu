@@ -60,18 +60,10 @@ import {
   RekapGajiHarianSavedRecord
 } from '../../types/akuntan';
 import {
-  initialRabBahanBaku,
-  initialRabOperasionalBarang,
-  initialGajiKaryawan,
-  initialInsentifPicLembaga,
-  initialInsentifPicPosyandu,
-  initialGajiStaf,
-  initialOperasionalLainnya,
-  initialInsentifFasilitas,
-  initialRealisasiBahanBaku,
-  initialRealisasiOperasional,
   hitungInsentifPicPosyandu,
-  hitungInsentifPicSekolah
+  hitungInsentifPicSekolah,
+  initialInsentifFasilitas,
+  initialRealisasiBahanBaku
 } from '../../data/akuntanSeedData';
 import {
   formatRupiah,
@@ -88,7 +80,8 @@ import {
   printRekapFasilitasA4,
   downloadRekapFasilitasPdf,
   printBeritaAcaraFasilitasA4,
-  printKwitansiPicA5
+  printKwitansiPicA5,
+  RekapFasilitasPeriodeSummaryDoc
 } from '../../utils/akuntanDocGenerator';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { DashboardAkuntan } from '../../components/akuntan/DashboardAkuntan';
@@ -202,6 +195,44 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     hasPlanning: true
   });
 
+  // State Rentang Tanggal Rekap Insentif Fasilitas (sinkron dengan data Penerima Manfaat)
+  const [rekapFasilitasStartDate, setRekapFasilitasStartDate] = useState<string>(() => {
+    const init = getAkuntanConfigsSnapshot().selectedDate || '2026-11-01';
+    return `${init.slice(0, 7)}-01`;
+  });
+  const [rekapFasilitasEndDate, setRekapFasilitasEndDate] = useState<string>(() => {
+    return getAkuntanConfigsSnapshot().selectedDate || '2026-11-01';
+  });
+  const [rekapFasilitasPeriodeData, setRekapFasilitasPeriodeData] =
+    useState<RekapFasilitasPeriodeSummaryDoc | null>(null);
+  const [isLoadingRekapFasilitas, setIsLoadingRekapFasilitas] = useState<boolean>(false);
+  const prevSelectedDateForRekapRef = React.useRef<string>(selectedDate);
+
+  const fetchRekapFasilitasPeriode = React.useCallback(
+    async (start: string, end: string) => {
+      if (!start || !end) return;
+      setIsLoadingRekapFasilitas(true);
+      try {
+        const res = await fetch(
+          `/api/v1/penerima-manfaat/fasilitas-insentif/periode?startDate=${encodeURIComponent(
+            start
+          )}&endDate=${encodeURIComponent(end)}`
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && json?.data) {
+            setRekapFasilitasPeriodeData(json.data);
+          }
+        }
+      } catch (err) {
+        console.warn('[AkuntanView] Gagal memuat rekap insentif fasilitas periode:', err);
+      } finally {
+        setIsLoadingRekapFasilitas(false);
+      }
+    },
+    []
+  );
+
   // Tarik data valid dari menu Penerima Manfaat untuk menentukan klasifikasi porsi besar dan porsi kecil
   const fetchBeneficiaryForAkuntan = React.useCallback(async (targetDate: string) => {
     setIsLoadingBeneficiary(true);
@@ -291,10 +322,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     }
   };
 
-  // RAB Operasional Pengadaan Barang
+  const extractIsoDateText = React.useCallback((text?: string): string => {
+    const match = String(text || '').match(/\d{4}-\d{2}-\d{2}/);
+    return match ? match[0] : '';
+  }, []);
+
+  // RAB Operasional Pengadaan Barang (kosong [] bila belum ada inputan admin untuk tanggal aktif)
   const [rabOperasionalBarang, setRabOperasionalBarang] = useState<RabOperasionalBarangItem[]>(() => {
     const cfg = getAkuntanConfigsSnapshot();
-    return cfg.rabOpBarangConfigured ? getRabOpBarangSnapshot() : [];
+    if (!cfg.rabOpBarangConfigured) return [];
+    const target = cfg.selectedDate || '2026-11-01';
+    return getRabOpBarangSnapshot().filter((it) => {
+      const m = String(it.periode || '').match(/\d{4}-\d{2}-\d{2}/);
+      return m ? m[0] === target : false;
+    });
   });
 
   // State kunci data RAB Operasional Pengadaan Barang
@@ -304,10 +345,19 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
   const handleSimpanRabOpBarang = async () => {
     try {
+      const existingSnapshot = getRabOpBarangSnapshot();
+      const existingForDate = existingSnapshot.filter((it) => {
+        const d = extractIsoDateText(it.periode);
+        return !d || d === selectedDate;
+      });
+      const datedItems = rabOperasionalBarang.map((it) => ({
+        ...it,
+        periode: extractIsoDateText(it.periode) ? it.periode : `Harian (${selectedDate})`
+      }));
       await replaceAkuntanDocsForPredicate(
         'akuntan_rab_op_barang',
-        rabOperasionalBarang,
-        getRabOpBarangSnapshot()
+        datedItems,
+        existingForDate
       );
       await updateAkuntanConfigDoc({
         rabOpLocked: true,
@@ -935,7 +985,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
   const [operasionalLainnya, setOperasionalLainnya] = useState<OperasionalLainnyaItem[]>(() => {
     const cfg = getAkuntanConfigsSnapshot();
-    return cfg.opLainnyaConfigured ? normalizeOpLainnya(getOpLainnyaSnapshot()) : [];
+    if (!cfg.opLainnyaConfigured) return [];
+    const target = cfg.selectedDate || '2026-11-01';
+    return normalizeOpLainnya(
+      getOpLainnyaSnapshot().filter((it) => it.tanggalTransaksi === target)
+    );
   });
 
   // State kunci data Operasional Lainnya
@@ -945,10 +999,17 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
   const handleSimpanOperasionalLainnya = async () => {
     try {
+      const existingForDate = getOpLainnyaSnapshot().filter(
+        (it) => !it.tanggalTransaksi || it.tanggalTransaksi === selectedDate
+      );
+      const datedItems = operasionalLainnya.map((it) => ({
+        ...it,
+        tanggalTransaksi: it.tanggalTransaksi || selectedDate
+      }));
       await replaceAkuntanDocsForPredicate(
         'akuntan_op_lainnya',
-        operasionalLainnya,
-        getOpLainnyaSnapshot()
+        datedItems,
+        existingForDate
       );
       await updateAkuntanConfigDoc({
         opLainnyaLocked: true,
@@ -983,10 +1044,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     return live.length > 0 ? live : initialRealisasiBahanBaku;
   });
 
-  const [realisasiOperasional, setRealisasiOperasional] = useState<RealisasiOperasionalItem[]>(() => {
-    const live = getRealisasiOpSnapshot();
-    return live.length > 0 ? live : initialRealisasiOperasional;
-  });
+  const [realisasiOperasional, setRealisasiOperasional] = useState<RealisasiOperasionalItem[]>(() =>
+    getRealisasiOpSnapshot()
+  );
 
   // Per-date Lock State Maps untuk Realisasi Bahan Baku & Realisasi Operasional
   const [realisasiBbLockedMap, setRealisasiBbLockedMap] = useState<Record<string, boolean>>(
@@ -1242,7 +1302,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       setRealisasiOpLockedMap(cfg.realisasiOpLockedMap || {});
       setGajiKaryawanLockedMap(cfg.gajiKaryawanLockedMap || {});
       setRekapGajiHarianMap(cfg.rekapGajiHarianMap || {});
-      if (cfg.rabOpBarangConfigured) setRabOperasionalBarang(getRabOpBarangSnapshot());
+      if (cfg.rabOpBarangConfigured) {
+        setRabOperasionalBarang(
+          getRabOpBarangSnapshot().filter((it) => extractIsoDateText(it.periode) === selectedDate)
+        );
+      } else {
+        setRabOperasionalBarang([]);
+      }
       const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
       const savedForDate = cfg.rekapGajiHarianMap?.[selectedDate];
       if (lockedForDate && savedForDate) {
@@ -1259,18 +1325,30 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       }
       if (cfg.picLembagaConfigured) setInsentifPicLembaga(normalizePicSchools(getPicLembagaSnapshot()));
       if (cfg.picPosyanduConfigured) setInsentifPicPosyandu(normalizePicPosyandu(getPicPosyanduSnapshot()));
-      if (cfg.opLainnyaConfigured) setOperasionalLainnya(normalizeOpLainnya(getOpLainnyaSnapshot()));
+      if (cfg.opLainnyaConfigured) {
+        setOperasionalLainnya(
+          normalizeOpLainnya(
+            getOpLainnyaSnapshot().filter((it) => it.tanggalTransaksi === selectedDate)
+          )
+        );
+      } else {
+        setOperasionalLainnya([]);
+      }
     };
 
     const unsubs = [
       subscribeOperationalSlice('akuntanConfigs', syncConfig),
       subscribeOperationalSlice('rabBahanBaku', () => {
         const items = getRabBahanBakuSnapshot().filter((it) => it.tanggalPelaksanaan === selectedDate);
-        if (items.length > 0) setRabBahanBaku(items);
+        setRabBahanBaku(items);
       }),
       subscribeOperationalSlice('rabOpBarang', () => {
         if (getAkuntanConfigsSnapshot().rabOpBarangConfigured) {
-          setRabOperasionalBarang(getRabOpBarangSnapshot());
+          setRabOperasionalBarang(
+            getRabOpBarangSnapshot().filter((it) => extractIsoDateText(it.periode) === selectedDate)
+          );
+        } else {
+          setRabOperasionalBarang([]);
         }
       }),
       subscribeOperationalSlice('gajiKaryawan', () => {
@@ -1302,7 +1380,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       }),
       subscribeOperationalSlice('opLainnya', () => {
         if (getAkuntanConfigsSnapshot().opLainnyaConfigured) {
-          setOperasionalLainnya(normalizeOpLainnya(getOpLainnyaSnapshot()));
+          setOperasionalLainnya(
+            normalizeOpLainnya(
+              getOpLainnyaSnapshot().filter((it) => it.tanggalTransaksi === selectedDate)
+            )
+          );
+        } else {
+          setOperasionalLainnya([]);
         }
       }),
       subscribeOperationalSlice('insentifFasilitas', () => {
@@ -1314,16 +1398,27 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         if (live.length > 0) setRealisasiBahanBaku(live);
       }),
       subscribeOperationalSlice('realisasiOp', () => {
-        const live = getRealisasiOpSnapshot();
-        if (live.length > 0) setRealisasiOperasional(live);
+        setRealisasiOperasional(getRealisasiOpSnapshot());
       })
     ];
     return () => unsubs.forEach((u) => u());
-  }, [selectedDate, normalizeOpLainnya, normalizePicPosyandu, normalizePicSchools]);
+  }, [selectedDate, extractIsoDateText, normalizeOpLainnya, normalizePicPosyandu, normalizePicSchools]);
 
-  // Muat Rincian Petugas yang tersimpan untuk tanggal terpilih tanpa sinkronisasi otomatis
+  // Muat Rincian Petugas & RAB Operasional yang tersimpan untuk tanggal terpilih
   useEffect(() => {
     const cfg = getAkuntanConfigsSnapshot();
+    setRabOperasionalBarang(
+      cfg.rabOpBarangConfigured
+        ? getRabOpBarangSnapshot().filter((it) => extractIsoDateText(it.periode) === selectedDate)
+        : []
+    );
+    setOperasionalLainnya(
+      cfg.opLainnyaConfigured
+        ? normalizeOpLainnya(
+            getOpLainnyaSnapshot().filter((it) => it.tanggalTransaksi === selectedDate)
+          )
+        : []
+    );
     const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
     const savedForDate = cfg.rekapGajiHarianMap?.[selectedDate];
     if (lockedForDate && savedForDate) {
@@ -1340,7 +1435,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     } else {
       setGajiKaryawan([]);
     }
-  }, [selectedDate]);
+  }, [selectedDate, extractIsoDateText, normalizeOpLainnya]);
 
   // Selected item state for preview modals
   const [selectedSlipKaryawan, setSelectedSlipKaryawan] = useState<GajiKaryawanRecord | null>(null);
@@ -2153,29 +2248,31 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     }
   }, []);
 
-  // Sinkronisasi data Gaji Karyawan dengan data terbaru Daftar Petugas & Slip Gaji Harian (hanya dipicu klik admin, lalu langsung mengunci data)
+  // Sinkronisasi data Gaji Karyawan (Rincian Petugas) dengan Rekap Absensi Harian di menu Daftar Petugas
   const syncGajiKaryawanFromPetugas = React.useCallback(async (targetDate: string, isAuto: boolean = false) => {
-    if (isAuto) {
-      return;
-    }
-
     const cfg = getAkuntanConfigsSnapshot();
     const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[targetDate]);
 
     if (lockedForDate) {
-      triggerToast('Data Rincian Petugas tanggal ini sudah dikunci. Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang dari Daftar Petugas.');
+      if (!isAuto) {
+        triggerToast('Data Rincian Petugas tanggal ini sudah dikunci. Klik "Edit Data" terlebih dahulu untuk menyinkronkan ulang dari Rekap Absensi Harian.');
+      }
       return;
     }
 
-    setIsSyncingPetugas(true);
+    if (!isAuto) {
+      setIsSyncingPetugas(true);
+    }
     try {
       let currentDivList = masterSyncRef.current.effectiveDivisiList;
       let currentJabList = masterSyncRef.current.effectiveJabatanList;
       let currentPetList = masterSyncRef.current.effectivePetugasMasterList;
 
-      try {
-        await fetch('/api/petugas/sync-master-divisi', { method: 'POST' });
-      } catch (_) {}
+      if (!isAuto) {
+        try {
+          await fetch('/api/petugas/sync-master-divisi', { method: 'POST' });
+        } catch (_) {}
+      }
 
       const [divRows, jabRows, petRows, absensiRes, slipRes] = await Promise.all([
         fetchDivisiFallback(),
@@ -2199,221 +2296,196 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       }
 
       const slipJson = slipRes && slipRes.ok ? await slipRes.json().catch(() => null) : null;
-      let slips: any[] = slipJson?.success && Array.isArray(slipJson.data) ? slipJson.data : [];
+      const existingDailySlips: any[] = slipJson?.success && Array.isArray(slipJson.data) ? slipJson.data : [];
 
       const absensiJson = absensiRes && absensiRes.ok ? await absensiRes.json().catch(() => null) : null;
-      const savedAbsensi =
-        absensiJson?.success &&
-        absensiJson.data &&
-        absensiJson.data.statusRekap !== 'Draft' &&
-        Array.isArray(absensiJson.data.items)
-          ? absensiJson.data
-          : null;
-
-      if (savedAbsensi) {
-        const presentItems = savedAbsensi.items.filter(
-          (it: any) => it.statusAbsensi === 'Hadir' || it.statusAbsensi === 'Setengah Hari'
-        );
-        slips = presentItems.map((it: any, idx: number) => {
-          const matchedSlip = slips.find(
-            (s: any) =>
-              (it.petugasId && s.petugasId === it.petugasId) ||
-              (it.namaPetugas && String(s.namaPetugas || '').trim().toLowerCase() === String(it.namaPetugas).trim().toLowerCase())
-          );
-          const kehadiranHari =
-            it.kehadiranHari !== undefined
-              ? Number(it.kehadiranHari)
-              : it.statusAbsensi === 'Setengah Hari'
-              ? 0.5
-              : 1;
-          return {
-            ...(matchedSlip || {}),
-            id: matchedSlip?.id || generateUniqueDocId(`SLIP_${targetDate}`),
-            nomorSlip:
-              matchedSlip?.nomorSlip ||
-              `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-            tanggal: targetDate,
-            petugasId: it.petugasId,
-            nomorPetugas: it.nomorPetugas,
-            namaPetugas: it.namaPetugas,
-            jabatan: it.jabatan,
-            kehadiranHari,
-            tarifGajiPerHari: it.besaranGaji ?? matchedSlip?.tarifGajiPerHari ?? 120000,
-            tanggalBayar: targetDate
-          };
-        });
+      if (!absensiJson?.success || !absensiJson.data || !Array.isArray(absensiJson.data.items)) {
+        if (!isAuto) {
+          triggerToast('Gagal membaca data Rekap Absensi Harian dari menu Daftar Petugas.', 'error');
+        }
+        return;
       }
 
-      if (slips.length === 0 && !savedAbsensi) {
-        try {
-          const genRes = await fetch('/api/petugas/slip-gaji/batch-generate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tanggal: targetDate })
-          });
-          const genJson = await genRes.json();
-          if (genJson.success && Array.isArray(genJson.data) && genJson.data.length > 0) {
-            slips = genJson.data;
-          }
-        } catch (_) {}
-      }
+      const absensiItems: any[] = absensiJson.data.items;
+      const presentItems = absensiItems.filter(
+        (it: any) => it.statusAbsensi === 'Hadir' || it.statusAbsensi === 'Setengah Hari'
+      );
 
-      if (slips.length === 0 && !savedAbsensi && currentPetList.length > 0) {
-        const activePetugas = currentPetList.filter((p: any) => p.status === 'Aktif');
-        slips = (activePetugas.length > 0 ? activePetugas : currentPetList).map((p: any, idx: number) => {
-          const resolvedPet = resolveJabatanAndDivisiFromMaster({
-            rawJabatan: p.jabatan,
-            rawDivisi: p.divisi,
-            rawKodeDivisi: p.kodeDivisi,
-            divisiList: currentDivList,
-            jabatanList: currentJabList
-          });
-          return {
-            id: generateUniqueDocId(`SLIP_${targetDate}`),
-            nomorSlip: `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-            tanggal: targetDate,
-            petugasId: p.id,
-            nomorPetugas: p.nomor || `PTG-${String(idx + 1).padStart(2, '0')}`,
-            namaPetugas: p.nama,
-            jabatan: resolvedPet.jabatan,
-            divisi: resolvedPet.divisi,
-            kodeDivisi: resolvedPet.kodeDivisi,
-            kehadiranHari: 1,
-            tarifGajiPerHari: p.besaranGaji ?? 120000,
-            gajiPokokHarian: p.besaranGaji ?? 120000,
-            uangMakanHarian: 0,
-            uangTransportHarian: 0,
-            uangLemburHarian: 0,
-            bonusHarian: 0,
-            potonganHarian: 0,
-            totalPenghasilanKotor: p.besaranGaji ?? 120000,
-            totalGajiBersih: p.besaranGaji ?? 120000,
-            metodePembayaran: p.namaBank === 'Tunai' ? 'Tunai' : (p.namaBank || 'Transfer Bank'),
-            statusPembayaran: 'Lunas',
-            tanggalBayar: targetDate
-          };
-        });
-      }
+      const existingGaji = getGajiKaryawanSnapshot();
+      const existingForDate = existingGaji.filter(
+        (g) => g.tanggalBayar === targetDate || !g.tanggalBayar
+      );
 
-      if (slips.length > 0) {
-        const existingGaji = getGajiKaryawanSnapshot();
-        const mappedKaryawan: GajiKaryawanRecord[] = slips.map((s: any, idx: number) => {
-          const matchedPet = currentPetList.find(
-            (p) =>
-              (s.petugasId && p.id === s.petugasId) ||
-              (s.nomorPetugas && p.nomor === s.nomorPetugas) ||
-              (s.namaPetugas && p.nama.trim().toLowerCase() === String(s.namaPetugas).trim().toLowerCase())
-          );
-
-          const kehadiran = Number(s.kehadiranHari !== undefined ? s.kehadiranHari : 1);
-          const tarifHarian = Number(
-            matchedPet && matchedPet.besaranGaji !== undefined && matchedPet.besaranGaji !== null
-              ? matchedPet.besaranGaji
-              : s.tarifGajiPerHari ?? s.gajiPokokHarian ?? 120000
-          );
-          const gajiPokok = Math.round(kehadiran * tarifHarian);
-          const tunjanganHadir = Number((s.uangMakanHarian || 0) + (s.uangTransportHarian || 0));
-          const uangLembur = Number(s.uangLemburHarian || 0);
-          const bonusKinerja = Number(s.bonusHarian || 0);
-          const totalPotongan = Number(s.potonganHarian || 0);
-          const totalPenerimaan = gajiPokok + tunjanganHadir + uangLembur + bonusKinerja;
-          const gajiBersih = Math.max(0, totalPenerimaan - totalPotongan);
-          const existing = existingGaji.find(
-            (g) =>
-              g.tanggalBayar === targetDate &&
-              ((s.nomorSlip && g.nomorSlip === s.nomorSlip) ||
-                (matchedPet?.nama && g.nama.trim().toLowerCase() === matchedPet.nama.trim().toLowerCase()))
-          );
-
-          const resolvedMaster = resolveJabatanAndDivisiFromMaster({
-            rawJabatan: matchedPet?.jabatan || s.jabatan,
-            rawDivisi: matchedPet?.divisi || s.divisi,
-            rawKodeDivisi: matchedPet?.kodeDivisi || s.kodeDivisi,
-            petugasJabatan: matchedPet?.jabatan,
-            petugasDivisi: matchedPet?.divisi,
-            petugasKodeDivisi: matchedPet?.kodeDivisi,
-            divisiList: currentDivList,
-            jabatanList: currentJabList
-          });
-
-          const rawBank = matchedPet?.namaBank || s.metodePembayaran || '';
-          const rekeningBank =
-            rawBank === 'Tunai' ? 'Tunai (Kas Dapur)' : rawBank || 'Transfer Bank';
-
-          return {
-            id: existing?.id || s.id || generateUniqueDocId(`GK_${targetDate}`),
-            nomorSlip: s.nomorSlip || `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-            nik: matchedPet?.nomor || s.nomorPetugas || s.petugasId || `PTG-${String(idx + 1).padStart(2, '0')}`,
-            nama: matchedPet?.nama || s.namaPetugas || s.nama || `Petugas ${idx + 1}`,
-            jabatan: resolvedMaster.jabatan || s.jabatan || 'Staf Operasional',
-            divisi: resolvedMaster.divisi || s.divisi || resolvedMaster.jabatan || s.jabatan || 'Operasional SPPG',
-            kodeDivisi: resolvedMaster.kodeDivisi || s.kodeDivisi || '',
-            tipeGaji: 'Harian',
-            hariKerja: kehadiran,
-            kehadiranHari: kehadiran,
-            gajiPokok,
-            tunjanganHadir,
-            uangLembur,
-            bonusKinerja,
-            potonganBpjs: 0,
-            potonganAbsensi: totalPotongan,
-            totalPenerimaan,
-            totalPotongan,
-            gajiBersih,
-            periode: s.hariTanggalFormatted || `Harian (${targetDate})`,
-            tanggalBayar: targetDate,
-            statusBayar: s.statusPembayaran === 'Lunas' ? 'Lunas' : (s.statusPembayaran || 'Lunas'),
-            rekeningBank
-          };
-        });
-
-        const totalPokok = mappedKaryawan.reduce((sum, item) => sum + (item.gajiPokok || 0), 0);
-        const totalBersih = mappedKaryawan.reduce((sum, item) => sum + (item.gajiBersih || 0), 0);
-        const allPaid = mappedKaryawan.every(
-          (r) => r.statusBayar === 'Lunas' || r.statusBayar === 'Dibayar' || r.statusBayar === 'Sudah Dibayar'
-        );
-        const savedEntry: RekapGajiHarianSavedRecord = {
-          tanggal: targetDate,
-          totalKaryawanMasuk: mappedKaryawan.length,
-          totalGajiPokok: totalPokok,
-          totalGajiBersih: totalBersih,
-          statusPembayaran: allPaid ? 'Lunas / Siap Dicairkan' : 'Menunggu Verifikasi',
-          savedAt: new Date().toISOString(),
-          records: mappedKaryawan
-        };
-
+      if (presentItems.length === 0) {
+        if (existingForDate.length > 0) {
+          await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', [], existingForDate);
+        }
         const latestCfg = getAkuntanConfigsSnapshot();
-        const updatedLockedMap = { ...(latestCfg.gajiKaryawanLockedMap || {}), [targetDate]: true };
-        const updatedRekapMap = { ...(latestCfg.rekapGajiHarianMap || {}), [targetDate]: savedEntry };
+        const nextRekapMap = { ...(latestCfg.rekapGajiHarianMap || {}) };
+        if (nextRekapMap[targetDate] && !latestCfg.gajiKaryawanLockedMap?.[targetDate]) {
+          delete nextRekapMap[targetDate];
+          await updateAkuntanConfigDoc({ rekapGajiHarianMap: nextRekapMap });
+          setRekapGajiHarianMap(nextRekapMap);
+        }
+        setGajiKaryawan([]);
+        if (!isAuto) {
+          triggerToast(
+            `Rekap Absensi Harian tanggal ${targetDate} masih kosong atau belum ada petugas berstatus Hadir.`
+          );
+        }
+        return;
+      }
 
-        const existingForDate = existingGaji.filter(
-          (g) => g.tanggalBayar === targetDate || !g.tanggalBayar
+      const slips = presentItems.map((it: any, idx: number) => {
+        const matchedSlip = existingDailySlips.find(
+          (s: any) =>
+            (it.petugasId && s.petugasId === it.petugasId) ||
+            (it.namaPetugas &&
+              String(s.namaPetugas || '').trim().toLowerCase() ===
+                String(it.namaPetugas).trim().toLowerCase())
         );
-        await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedKaryawan, existingForDate);
-        await updateAkuntanConfigDoc({
-          gajiKaryawanConfigured: true,
-          gajiKaryawanLockedMap: updatedLockedMap,
-          rekapGajiHarianMap: updatedRekapMap
+        const kehadiranHari =
+          it.kehadiranHari !== undefined
+            ? Number(it.kehadiranHari)
+            : it.statusAbsensi === 'Setengah Hari'
+            ? 0.5
+            : 1;
+        return {
+          ...(matchedSlip || {}),
+          id: matchedSlip?.id || generateUniqueDocId(`SLIP_${targetDate}`),
+          nomorSlip:
+            matchedSlip?.nomorSlip ||
+            `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
+          tanggal: targetDate,
+          petugasId: it.petugasId,
+          nomorPetugas: it.nomorPetugas,
+          namaPetugas: it.namaPetugas,
+          jabatan: it.jabatan,
+          kehadiranHari,
+          tarifGajiPerHari: it.besaranGaji ?? matchedSlip?.tarifGajiPerHari ?? 120000,
+          tanggalBayar: targetDate
+        };
+      });
+
+      const mappedKaryawan: GajiKaryawanRecord[] = slips.map((s: any, idx: number) => {
+        const matchedPet = currentPetList.find(
+          (p) =>
+            (s.petugasId && p.id === s.petugasId) ||
+            (s.nomorPetugas && p.nomor === s.nomorPetugas) ||
+            (s.namaPetugas && p.nama.trim().toLowerCase() === String(s.namaPetugas).trim().toLowerCase())
+        );
+
+        const kehadiran = Number(s.kehadiranHari !== undefined ? s.kehadiranHari : 1);
+        const tarifHarian = Number(
+          matchedPet && matchedPet.besaranGaji !== undefined && matchedPet.besaranGaji !== null
+            ? matchedPet.besaranGaji
+            : s.tarifGajiPerHari ?? s.gajiPokokHarian ?? 120000
+        );
+        const gajiPokok = Math.round(kehadiran * tarifHarian);
+        const tunjanganHadir = Number((s.uangMakanHarian || 0) + (s.uangTransportHarian || 0));
+        const uangLembur = Number(s.uangLemburHarian || 0);
+        const bonusKinerja = Number(s.bonusHarian || 0);
+        const totalPotongan = Number(s.potonganHarian || 0);
+        const totalPenerimaan = gajiPokok + tunjanganHadir + uangLembur + bonusKinerja;
+        const gajiBersih = Math.max(0, totalPenerimaan - totalPotongan);
+        const existing = existingGaji.find(
+          (g) =>
+            g.tanggalBayar === targetDate &&
+            ((s.nomorSlip && g.nomorSlip === s.nomorSlip) ||
+              (s.namaPetugas && g.nama.trim().toLowerCase() === String(s.namaPetugas).trim().toLowerCase()) ||
+              (matchedPet?.nama && g.nama.trim().toLowerCase() === matchedPet.nama.trim().toLowerCase()))
+        );
+
+        const resolvedMaster = resolveJabatanAndDivisiFromMaster({
+          rawJabatan: matchedPet?.jabatan || s.jabatan,
+          rawDivisi: matchedPet?.divisi || s.divisi,
+          rawKodeDivisi: matchedPet?.kodeDivisi || s.kodeDivisi,
+          petugasJabatan: matchedPet?.jabatan,
+          petugasDivisi: matchedPet?.divisi,
+          petugasKodeDivisi: matchedPet?.kodeDivisi,
+          divisiList: currentDivList,
+          jabatanList: currentJabList
         });
-        setGajiKaryawan(mappedKaryawan);
-        setGajiKaryawanLockedMap(updatedLockedMap);
-        setRekapGajiHarianMap(updatedRekapMap);
+
+        const rawBank = matchedPet?.namaBank || s.metodePembayaran || '';
+        const rekeningBank =
+          rawBank === 'Tunai' ? 'Tunai (Kas Dapur)' : rawBank || 'Transfer Bank';
+
+        return {
+          id: existing?.id || s.id || generateUniqueDocId(`GK_${targetDate}`),
+          nomorSlip: s.nomorSlip || `SLIP/SPPG/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
+          nik: matchedPet?.nomor || s.nomorPetugas || s.petugasId || `PTG-${String(idx + 1).padStart(2, '0')}`,
+          nama: matchedPet?.nama || s.namaPetugas || s.nama || `Petugas ${idx + 1}`,
+          jabatan: resolvedMaster.jabatan || s.jabatan || 'Staf Operasional',
+          divisi: resolvedMaster.divisi || s.divisi || resolvedMaster.jabatan || s.jabatan || 'Operasional SPPG',
+          kodeDivisi: resolvedMaster.kodeDivisi || s.kodeDivisi || '',
+          tipeGaji: 'Harian',
+          hariKerja: kehadiran,
+          kehadiranHari: kehadiran,
+          gajiPokok,
+          tunjanganHadir,
+          uangLembur,
+          bonusKinerja,
+          potonganBpjs: 0,
+          potonganAbsensi: totalPotongan,
+          totalPenerimaan,
+          totalPotongan,
+          gajiBersih,
+          periode: s.hariTanggalFormatted || `Harian (${targetDate})`,
+          tanggalBayar: targetDate,
+          statusBayar: s.statusPembayaran === 'Lunas' ? 'Lunas' : (s.statusPembayaran || 'Lunas'),
+          rekeningBank
+        };
+      });
+
+      const totalPokok = mappedKaryawan.reduce((sum, item) => sum + (item.gajiPokok || 0), 0);
+      const totalBersih = mappedKaryawan.reduce((sum, item) => sum + (item.gajiBersih || 0), 0);
+      const allPaid = mappedKaryawan.every(
+        (r) => r.statusBayar === 'Lunas' || r.statusBayar === 'Dibayar' || r.statusBayar === 'Sudah Dibayar'
+      );
+      const savedEntry: RekapGajiHarianSavedRecord = {
+        tanggal: targetDate,
+        totalKaryawanMasuk: mappedKaryawan.length,
+        totalGajiPokok: totalPokok,
+        totalGajiBersih: totalBersih,
+        statusPembayaran: allPaid ? 'Lunas / Siap Dicairkan' : 'Menunggu Verifikasi',
+        savedAt: new Date().toISOString(),
+        records: mappedKaryawan
+      };
+
+      const latestCfg = getAkuntanConfigsSnapshot();
+      const updatedLockedMap = isAuto
+        ? { ...(latestCfg.gajiKaryawanLockedMap || {}) }
+        : { ...(latestCfg.gajiKaryawanLockedMap || {}), [targetDate]: true };
+      const updatedRekapMap = { ...(latestCfg.rekapGajiHarianMap || {}), [targetDate]: savedEntry };
+
+      await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', mappedKaryawan, existingForDate);
+      await updateAkuntanConfigDoc({
+        gajiKaryawanConfigured: true,
+        gajiKaryawanLockedMap: updatedLockedMap,
+        rekapGajiHarianMap: updatedRekapMap
+      });
+      setGajiKaryawan(mappedKaryawan);
+      setGajiKaryawanLockedMap(updatedLockedMap);
+      setRekapGajiHarianMap(updatedRekapMap);
+      if (!isAuto) {
         triggerToast(
-          `Berhasil menyinkronkan ${mappedKaryawan.length} rincian gaji dari data terbaru Daftar Petugas & mengunci data tanggal ${targetDate}!`
+          `Berhasil menyinkronkan ${mappedKaryawan.length} rincian petugas sesuai Rekap Absensi Harian tanggal ${targetDate} & mengunci data!`
         );
-      } else {
-        triggerToast('Data petugas / slip gaji harian belum tersedia di menu Daftar Petugas.');
       }
     } catch (err: any) {
       console.error('Error syncing slip gaji harian petugas:', err);
-      triggerToast(err?.message || 'Gagal menyinkronkan data slip gaji petugas.', 'error');
+      if (!isAuto) {
+        triggerToast(err?.message || 'Gagal menyinkronkan data slip gaji petugas.', 'error');
+      }
     } finally {
-      setIsSyncingPetugas(false);
+      if (!isAuto) {
+        setIsSyncingPetugas(false);
+      }
     }
   }, [fetchDivisiFallback, fetchJabatanFallback, fetchPetugasFallback]);
 
-  // Auto-sinkronisasi Food Cost & Realisasi saat tanggal aktif berubah atau tab realisasi dibuka
-  // Catatan: Rincian Petugas tidak pernah disinkronkan otomatis; hanya saat admin klik "Sinkronkan Slip Petugas".
+  // Auto-sinkronisasi Food Cost, Realisasi & Rincian Petugas (hanya tanggal yg belum dikunci) saat tanggal aktif berubah
   useEffect(() => {
     let active = true;
     const runAutoSync = async () => {
@@ -2423,9 +2495,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         handleTarikDataKedatanganBarang('Bahan Baku', true, selectedDate),
         handleTarikDataKedatanganBarang('Operasional', true, selectedDate)
       ]);
+      if (!active) return;
       const cfg = getAkuntanConfigsSnapshot();
       if (cfg.picLembagaConfigured || cfg.picPosyanduConfigured) {
         handleSyncPicDariPenerimaManfaat(selectedDate, false);
+      }
+      if (!cfg.gajiKaryawanLockedMap?.[selectedDate]) {
+        await syncGajiKaryawanFromPetugas(selectedDate, true);
       }
     };
     void runAutoSync();
@@ -2434,17 +2510,25 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       void handleTarikDataKedatanganBarang('Bahan Baku', true, selectedDate);
       void handleTarikDataKedatanganBarang('Operasional', true, selectedDate);
     });
+    const onAbsensiUpdated = () => {
+      if (!getAkuntanConfigsSnapshot().gajiKaryawanLockedMap?.[selectedDate]) {
+        void syncGajiKaryawanFromPetugas(selectedDate, true);
+      }
+    };
+    window.addEventListener('sppg-absensi-wajah-updated', onAbsensiUpdated);
 
     return () => {
       active = false;
       unsubBarangDatang();
+      window.removeEventListener('sppg-absensi-wajah-updated', onAbsensiUpdated);
     };
   }, [
     selectedDate,
     currentPath,
     syncRabBahanBakuWithFoodCost,
     handleTarikDataKedatanganBarang,
-    handleSyncPicDariPenerimaManfaat
+    handleSyncPicDariPenerimaManfaat,
+    syncGajiKaryawanFromPetugas
   ]);
 
   // Determine current route configuration
@@ -2628,6 +2712,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   }, [currentPath]);
 
   const HeaderIcon = routeMeta.icon;
+
+  // Sinkronkan default rentang Rekap Insentif ketika selectedDate berubah & muat data Penerima Manfaat
+  useEffect(() => {
+    if (prevSelectedDateForRekapRef.current !== selectedDate) {
+      prevSelectedDateForRekapRef.current = selectedDate;
+      setRekapFasilitasStartDate(`${selectedDate.slice(0, 7)}-01`);
+      setRekapFasilitasEndDate(selectedDate);
+    }
+  }, [selectedDate]);
+
+  useEffect(() => {
+    if (routeMeta.key !== 'rekap-fasilitas') return;
+    void fetchRekapFasilitasPeriode(rekapFasilitasStartDate, rekapFasilitasEndDate);
+  }, [routeMeta.key, rekapFasilitasStartDate, rekapFasilitasEndDate, fetchRekapFasilitasPeriode]);
 
   // Global calculations for KPIs terintegrasi dengan data valid Penerima Manfaat
   const paguBahanBakuValid = useMemo(() => {
@@ -3151,6 +3249,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   generateKwitansiExcel(insentifPicLembaga, 'PIC Lembaga Sekolah');
                 } else if (routeMeta.key.includes('pic-posyandu')) {
                   generateKwitansiExcel(insentifPicPosyandu, 'PIC Posyandu');
+                } else if (routeMeta.key === 'rekap-fasilitas') {
+                  generateBeritaAcaraFasilitasExcel(insentifFasilitas, {
+                    startDate: rekapFasilitasStartDate,
+                    endDate: rekapFasilitasEndDate,
+                    dailySummary: rekapFasilitasPeriodeData
+                  });
                 } else if (routeMeta.key.includes('fasilitas')) {
                   generateBeritaAcaraFasilitasExcel(insentifFasilitas);
                 } else {
@@ -4377,10 +4481,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             </div>
                             <div className="space-y-1">
                               <div className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-                                Rincian Petugas Belum Diatur
+                                Belum Ada Petugas Hadir di Rekap Absensi Harian ({selectedDate})
                               </div>
                               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                                Data rincian petugas masih kosong. Klik tombol di bawah untuk menyinkronkan slip gaji harian petugas dari menu Daftar Petugas.
+                                Data Rincian Petugas disinkronkan langsung dari <strong>Rekap Absensi Harian</strong> di menu <strong>Daftar Petugas</strong> (hanya petugas berstatus Hadir / Setengah Hari yang sudah menyelesaikan presensi).
                               </p>
                             </div>
                             <button
@@ -4390,7 +4494,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                               className="px-4 py-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-md shadow-teal-500/20 active:scale-95 transition-all disabled:opacity-50"
                             >
                               <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPetugas ? 'animate-spin' : ''}`} />
-                              <span>{isSyncingPetugas ? 'Menyinkronkan...' : '⚡ Sinkronkan Slip Petugas'}</span>
+                              <span>{isSyncingPetugas ? 'Menyinkronkan...' : '⚡ Sinkronkan dari Rekap Absensi'}</span>
                             </button>
                           </div>
                         </td>
@@ -5686,6 +5790,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   try {
                     await printRekapFasilitasA4(insentifFasilitas, {
                       selectedDate,
+                      ...(routeMeta.key === 'rekap-fasilitas'
+                        ? {
+                            startDate: rekapFasilitasStartDate,
+                            endDate: rekapFasilitasEndDate,
+                            dailySummary: rekapFasilitasPeriodeData
+                          }
+                        : {}),
                       beneficiaryInfo,
                       templateConfig: docTemplateConfig
                     });
@@ -5707,6 +5818,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   try {
                     await downloadRekapFasilitasPdf(insentifFasilitas, {
                       selectedDate,
+                      ...(routeMeta.key === 'rekap-fasilitas'
+                        ? {
+                            startDate: rekapFasilitasStartDate,
+                            endDate: rekapFasilitasEndDate,
+                            dailySummary: rekapFasilitasPeriodeData
+                          }
+                        : {}),
                       beneficiaryInfo,
                       templateConfig: docTemplateConfig
                     });
@@ -5725,7 +5843,17 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               </button>
               <button
                 type="button"
-                onClick={() => generateBeritaAcaraFasilitasExcel(insentifFasilitas)}
+                onClick={() => {
+                  if (routeMeta.key === 'rekap-fasilitas') {
+                    generateBeritaAcaraFasilitasExcel(insentifFasilitas, {
+                      startDate: rekapFasilitasStartDate,
+                      endDate: rekapFasilitasEndDate,
+                      dailySummary: rekapFasilitasPeriodeData
+                    });
+                  } else {
+                    generateBeritaAcaraFasilitasExcel(insentifFasilitas);
+                  }
+                }}
                 className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -5734,9 +5862,212 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             </div>
           </div>
 
-          {/* KONTEN SUBMENU: JIKA REKAP FASILITAS TAMPILKAN TABEL RINCIAN */}
-          {routeMeta.key === 'rekap-fasilitas' && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+          {/* KONTEN SUBMENU: JIKA REKAP FASILITAS TAMPILKAN FILTER RENTANG TANGGAL & REKAP HARIAN SINKRON PENERIMA MANFAAT */}
+          {routeMeta.key === 'rekap-fasilitas' && (() => {
+            const rangeDailyRows = rekapFasilitasPeriodeData?.detailHarian || [];
+            const rangeTotalPm = Number(rekapFasilitasPeriodeData?.totalSasaran || 0);
+            const rangeTotalPb = Number(rekapFasilitasPeriodeData?.totalPorsiBesar || 0);
+            const rangeTotalPk = Number(rekapFasilitasPeriodeData?.totalPorsiKecil || 0);
+            const rangeTotalInsentif = Number(rekapFasilitasPeriodeData?.totalInsentif || 0);
+            const rangeJumlahHari = Number(rekapFasilitasPeriodeData?.jumlahHari || 0);
+
+            const applyRangePreset = (preset: 'today' | 'week' | 'month') => {
+              const base = selectedDate || new Date().toISOString().split('T')[0];
+              if (preset === 'today') {
+                setRekapFasilitasStartDate(base);
+                setRekapFasilitasEndDate(base);
+              } else if (preset === 'week') {
+                const parts = base.split('-').map(Number);
+                const d = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
+                d.setUTCDate(d.getUTCDate() - 6);
+                setRekapFasilitasStartDate(d.toISOString().split('T')[0]);
+                setRekapFasilitasEndDate(base);
+              } else {
+                setRekapFasilitasStartDate(`${base.slice(0, 7)}-01`);
+                setRekapFasilitasEndDate(base);
+              }
+            };
+
+            const formatHariTanggalRekap = (iso: string) => {
+              const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+              if (!m) return iso;
+              const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+              return dt.toLocaleDateString('id-ID', {
+                timeZone: 'UTC',
+                weekday: 'long',
+                day: '2-digit',
+                month: 'long',
+                year: 'numeric'
+              });
+            };
+
+            return (
+              <div className="space-y-4">
+                {/* Bar Filter Rentang Tanggal + Preset */}
+                <div className="p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-300">
+                      <Calendar className="w-4 h-4 text-amber-600" />
+                      <span>Rentang Tanggal:</span>
+                    </div>
+                    <input
+                      type="date"
+                      value={rekapFasilitasStartDate}
+                      onChange={(e) => setRekapFasilitasStartDate(e.target.value)}
+                      className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100"
+                    />
+                    <span className="text-xs font-bold text-slate-500">s/d</span>
+                    <input
+                      type="date"
+                      value={rekapFasilitasEndDate}
+                      onChange={(e) => setRekapFasilitasEndDate(e.target.value)}
+                      className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100"
+                    />
+                    <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => applyRangePreset('today')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-amber-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Hari Ini
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyRangePreset('week')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-amber-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        7 Hari
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyRangePreset('month')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-amber-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Bulan Ini
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoadingRekapFasilitas}
+                      onClick={() => void fetchRekapFasilitasPeriode(rekapFasilitasStartDate, rekapFasilitasEndDate)}
+                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRekapFasilitas ? 'animate-spin' : ''}`} />
+                      <span>Muat Ulang</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200">
+                      Hari Aktif: {rangeJumlahHari} Hari
+                    </span>
+                    <span className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100">
+                      Total PM Rentang: {rangeTotalPm.toLocaleString('id-ID')} PM
+                    </span>
+                    <span className="px-2.5 py-1 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 font-black text-emerald-800 dark:text-emerald-300">
+                      Total Insentif: {formatRupiah(rangeTotalInsentif)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Tabel Rekap Harian Berdasarkan Data Penerima Manfaat */}
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <div className="px-4 py-2.5 bg-amber-50/70 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-900/50 flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-amber-950 dark:text-amber-200 uppercase tracking-wide">
+                      Rekapitulasi Harian Insentif Fasilitas (Data Penerima Manfaat: {rekapFasilitasStartDate} s/d {rekapFasilitasEndDate})
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                      PB: {rangeTotalPb.toLocaleString('id-ID')} | PK: {rangeTotalPk.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold uppercase tracking-wider text-[10px]">
+                        <th className="py-3 px-3 w-10 text-center">No</th>
+                        <th className="py-3 px-3">Hari / Tanggal Operasional</th>
+                        <th className="py-3 px-3 text-center">Lembaga Terlayani</th>
+                        <th className="py-3 px-3 text-right">Porsi Besar</th>
+                        <th className="py-3 px-3 text-right">Porsi Kecil</th>
+                        <th className="py-3 px-3 text-right">Total Sasaran PM</th>
+                        <th className="py-3 px-3 text-right">Tarif / PM</th>
+                        <th className="py-3 px-3 text-right">Total Insentif Harian</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {isLoadingRekapFasilitas ? (
+                        <tr>
+                          <td colSpan={8} className="py-8 text-center text-slate-500 font-semibold">
+                            Memuat rekap harian dari Penerima Manfaat...
+                          </td>
+                        </tr>
+                      ) : rangeDailyRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-8 text-center text-slate-500 italic">
+                            Belum ada data Penerima Manfaat tercatat pada rentang tanggal {rekapFasilitasStartDate} s/d {rekapFasilitasEndDate}.
+                          </td>
+                        </tr>
+                      ) : (
+                        rangeDailyRows.map((row, idx) => (
+                          <tr key={row.tanggal} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                            <td className="py-2.5 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-slate-900 dark:text-slate-100">
+                                {formatHariTanggalRekap(row.tanggal)}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono">{row.tanggal}</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300">
+                              {Number(row.jumlahInstansi || 0).toLocaleString('id-ID')} Titik
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300">
+                              {Number(row.porsiBesar || 0).toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300">
+                              {Number(row.porsiKecil || 0).toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-black text-slate-900 dark:text-slate-100">
+                              {Number(row.jumlahSasaran || 0).toLocaleString('id-ID')} PM
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-semibold text-slate-600 dark:text-slate-400">
+                              Rp {Number(row.tarifPerPm || 2000).toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-black text-emerald-700 dark:text-emerald-400">
+                              {formatRupiah(row.nominalHarian)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-amber-50/70 dark:bg-amber-950/40 border-t-2 border-amber-200 dark:border-amber-800 font-black">
+                        <td colSpan={3} className="py-3 px-3 text-right text-amber-950 dark:text-amber-200">
+                          Akumulasi Rentang ({rangeJumlahHari} Hari Aktif):
+                        </td>
+                        <td className="py-3 px-3 text-right text-slate-800 dark:text-slate-200">
+                          {rangeTotalPb.toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-3 px-3 text-right text-slate-800 dark:text-slate-200">
+                          {rangeTotalPk.toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-3 px-3 text-right text-amber-900 dark:text-amber-300">
+                          {rangeTotalPm.toLocaleString('id-ID')} PM
+                        </td>
+                        <td className="py-3 px-3 text-right text-amber-900 dark:text-amber-300">
+                          Rp 2.000
+                        </td>
+                        <td className="py-3 px-3 text-right text-emerald-800 dark:text-emerald-300 text-sm">
+                          {formatRupiah(rangeTotalInsentif)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Daftar Fasilitas & Referensi BAST */}
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Daftar Fasilitas Pengelola &amp; Dokumen BAST (Pagu Rentang Terpilih: {formatRupiah(rangeTotalInsentif)})
+                  </div>
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold uppercase tracking-wider text-[10px]">
@@ -5851,7 +6182,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 </tfoot>
               </table>
             </div>
-          )}
+            </div>
+            );
+          })()}
 
           {/* KONTEN SUBMENU: BERITA ACARA FASILITAS PERIODE (ADOPSI ALGORITMA SLIP GAJI RELAWAN) */}
           {routeMeta.key === 'berita-acara-fasilitas' && (

@@ -23,6 +23,7 @@ import {
   Settings,
   ChevronRight,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 interface MobileBottomDockProps {
   currentPath: string;
@@ -182,11 +183,17 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onNavigate,
   checkAccess,
 }) => {
+  const { user } = useAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+
+  const visibleCoreDockItems = React.useMemo(
+    () => (user ? CORE_DOCK_ITEMS.filter((item) => checkAccess(item.path)) : CORE_DOCK_ITEMS),
+    [user, checkAccess]
+  );
 
   const visibleMoreModules = ALL_MORE_MODULES.filter((item) => checkAccess(item.path));
 
-  const isAnyCoreActive = CORE_DOCK_ITEMS.some((item) => item.match(currentPath));
+  const isAnyCoreActive = visibleCoreDockItems.some((item) => item.match(currentPath));
 
   return (
     <>
@@ -195,8 +202,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         aria-label="Navigasi Cepat Lapangan"
         className="fixed bottom-4 inset-x-4 z-50 md:hidden print:hidden bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border border-white/60 dark:border-slate-700/60 shadow-lg shadow-slate-900/10 rounded-2xl px-2 py-2"
       >
-        <div className="grid grid-cols-5 items-center gap-1">
-          {CORE_DOCK_ITEMS.map((item) => {
+        <div className="grid grid-flow-col auto-cols-fr items-center gap-1">
+          {visibleCoreDockItems.map((item) => {
             const Icon = item.icon;
             const active = item.match(currentPath);
             return (

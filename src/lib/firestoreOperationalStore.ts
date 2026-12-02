@@ -22,8 +22,7 @@ import type {
 } from '../types/akuntan';
 import {
   initialInsentifFasilitas,
-  initialRealisasiBahanBaku,
-  initialRealisasiOperasional
+  initialRealisasiBahanBaku
 } from '../data/akuntanSeedData';
 
 export const DEFAULT_SLIP_GAJI_NUMBERING: SlipGajiNumberingConfig = {
@@ -221,7 +220,7 @@ const state: OperationalState = {
   opLainnya: [],
   insentifFasilitas: [...initialInsentifFasilitas],
   realisasiBb: [...initialRealisasiBahanBaku],
-  realisasiOp: [...initialRealisasiOperasional],
+  realisasiOp: [],
   nutritionPlans: [],
   barangDatang: []
 };

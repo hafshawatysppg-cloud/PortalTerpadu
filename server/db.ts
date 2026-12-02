@@ -1761,13 +1761,19 @@ export const mysqlDaftarPetugas = {
 };
 
 export const mysqlAbsensiPetugas = {
-  async list(filters?: { tanggal?: string; jenisAbsen?: string; search?: string }) {
+  async list(filters?: { tanggal?: string; dates?: string[]; jenisAbsen?: string; search?: string }) {
     const activePool = getMysqlPool();
     if (!activePool) return null;
 
     const conditions: string[] = [];
     const params: any[] = [];
-    if (filters?.tanggal?.trim()) {
+    if (Array.isArray(filters?.dates) && filters.dates.length > 0) {
+      const cleanDates = filters.dates.map((d) => String(d || '').trim()).filter(Boolean);
+      if (cleanDates.length > 0) {
+        conditions.push(`tanggal IN (${cleanDates.map(() => '?').join(', ')})`);
+        params.push(...cleanDates);
+      }
+    } else if (filters?.tanggal?.trim()) {
       conditions.push('tanggal = ?');
       params.push(filters.tanggal.trim());
     }

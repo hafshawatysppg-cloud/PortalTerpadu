@@ -12,7 +12,7 @@ export const laporanDistribusiRouter = Router();
 
 // GET /api/v1/distribusi/drivers
 router.get('/drivers', (_req: Request, res: Response): void => {
-  res.json({ success: true, data: dbStore.drivers });
+  res.json({ success: true, data: dbStore.getSyncedDrivers() });
 });
 
 // POST /api/v1/distribusi/drivers
@@ -48,22 +48,17 @@ router.post('/drivers', requireAuth, async (req: Request, res: Response): Promis
 // PUT /api/v1/distribusi/drivers/:id
 router.put('/drivers/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
-  const index = dbStore.drivers.findIndex(d => d.id === id);
+  const updated = dbStore.upsertSyncedDriverMetadata(id, req.body || {});
 
-  if (index === -1) {
+  if (!updated) {
     res.status(404).json({ success: false, message: 'Driver tidak ditemukan.' });
     return;
   }
 
-  dbStore.drivers[index] = {
-    ...dbStore.drivers[index],
-    ...req.body
-  };
+  await syncSaveDoc('drivers', updated.id, updated);
+  dbStore.addLog('ADMIN', 'Operator Distribusi', 'Laporan Distribusi', 'Edit Driver', `Memperbarui data driver ${updated.nama}`, req.ip);
 
-  await syncSaveDoc('drivers', id, dbStore.drivers[index]);
-  dbStore.addLog('ADMIN', 'Operator Distribusi', 'Laporan Distribusi', 'Edit Driver', `Memperbarui data driver ${dbStore.drivers[index].nama}`, req.ip);
-
-  res.json({ success: true, message: 'Driver berhasil diperbarui', data: dbStore.drivers[index] });
+  res.json({ success: true, message: 'Driver berhasil diperbarui', data: updated });
 });
 
 // DELETE /api/v1/distribusi/drivers/:id

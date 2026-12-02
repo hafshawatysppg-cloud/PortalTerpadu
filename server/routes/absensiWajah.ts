@@ -9,9 +9,68 @@ import {
   sanitizeMysqlImageUrl,
 } from '../db';
 import { dbStore } from '../services/store';
-import { syncDeleteDocNow, syncSaveDocNow, saveSnapshotToDiskNow } from '../services/syncService';
+import { syncDeleteDocNow, syncSaveDocNow, syncSaveBatchNow, saveSnapshotToDiskNow } from '../services/syncService';
 import { AuthRequest, requireAuth } from '../middleware/auth';
 import { AbsensiWajahRecord } from '../../src/types';
+
+function getWibDateStr(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+function getWibTimeStr(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(now);
+}
+
+function shiftDateString(dateStr: string, deltaDays: number): string {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+  const utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + deltaDays * 86_400_000;
+  const d = new Date(utc);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+async function getOfficerScansAcrossDates(
+  idPetugas: string,
+  dates: string[]
+): Promise<AbsensiWajahRecord[]> {
+  const codeUpper = idPetugas.trim().toUpperCase();
+  const dateSet = new Set(dates);
+  const byId = new Map<string, AbsensiWajahRecord>();
+
+  for (const r of dbStore.getAbsensiWajahList({})) {
+    if (String(r.idPetugas || '').trim().toUpperCase() === codeUpper && dateSet.has(r.tanggal)) {
+      byId.set(r.id, r);
+    }
+  }
+
+  try {
+    const mysqlRows = await mysqlAbsensiPetugas.list({ dates, search: codeUpper });
+    if (Array.isArray(mysqlRows)) {
+      dbStore.mergeAbsensiWajahRecords(mysqlRows);
+      for (const r of mysqlRows) {
+        if (String(r.idPetugas || '').trim().toUpperCase() === codeUpper && dateSet.has(r.tanggal)) {
+          byId.set(r.id, r);
+        }
+      }
+    }
+  } catch {
+    // Fallback to memory store records
+  }
+
+  return Array.from(byId.values());
+}
 
 const ALLOWED_ADMIN_ROLES = new Set([
   'Admin Penuh',
@@ -116,6 +175,18 @@ export async function handleVerifyPetugasCode(req: Request, res: Response) {
       });
     }
 
+    const todayWib = getWibDateStr();
+    const yesterdayWib = shiftDateString(todayWib, -1);
+    const scans = await getOfficerScansAcrossDates(matched.idPetugas, [todayWib, yesterdayWib]);
+    const todayScans = scans.filter((s) => s.tanggal === todayWib);
+    const yesterdayScans = scans.filter((s) => s.tanggal === yesterdayWib);
+
+    const todayMasukRec = todayScans.find((s) => s.jenisAbsen === 'MASUK') || null;
+    const todayPulangRec = todayScans.find((s) => s.jenisAbsen === 'PULANG') || null;
+    const prevMasukRec = yesterdayScans.find((s) => s.jenisAbsen === 'MASUK') || null;
+    const prevPulangRec = yesterdayScans.find((s) => s.jenisAbsen === 'PULANG') || null;
+    const hasCarryOverMasuk = !todayMasukRec && Boolean(prevMasukRec && !prevPulangRec);
+
     return res.json({
       success: true,
       data: {
@@ -123,6 +194,16 @@ export async function handleVerifyPetugasCode(req: Request, res: Response) {
         nama: matched.nama,
         jabatan: matched.jabatan,
         status: matched.status,
+        attendanceStatus: {
+          tanggal: todayWib,
+          todayMasuk: Boolean(todayMasukRec),
+          todayMasukTime: todayMasukRec?.jamAbsen || null,
+          todayPulang: Boolean(todayPulangRec),
+          todayPulangTime: todayPulangRec?.jamAbsen || null,
+          carryOverMasukDate: hasCarryOverMasuk ? yesterdayWib : null,
+          carryOverMasukTime: hasCarryOverMasuk ? prevMasukRec?.jamAbsen || null : null,
+          isCompletedToday: Boolean(todayPulangRec),
+        },
       },
     });
   } catch (error: any) {
@@ -364,19 +445,49 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
 
     // Current Indonesia/WIB local date & time
     const now = new Date();
-    const wibDateStr = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now);
-    const wibTimeStr = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Jakarta',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).format(now);
+    const wibDateStr = getWibDateStr(now);
+    const prevWibDateStr = shiftDateString(wibDateStr, -1);
+    const wibTimeStr = getWibTimeStr(now);
+
+    // Single-entry & completion enforcement per officer
+    const existingScans = await getOfficerScansAcrossDates(matched.idPetugas, [wibDateStr, prevWibDateStr]);
+    const todayScans = existingScans.filter((s) => s.tanggal === wibDateStr);
+    const prevScans = existingScans.filter((s) => s.tanggal === prevWibDateStr);
+
+    const hasTodayMasuk = todayScans.some((s) => s.jenisAbsen === 'MASUK');
+    const hasTodayPulang = todayScans.some((s) => s.jenisAbsen === 'PULANG');
+    const hasCarryOverMasuk =
+      !hasTodayMasuk &&
+      prevScans.some((s) => s.jenisAbsen === 'MASUK') &&
+      !prevScans.some((s) => s.jenisAbsen === 'PULANG');
+
+    if (jenisAbsen === 'MASUK') {
+      if (hasTodayMasuk) {
+        return res.status(409).json({
+          success: false,
+          message: `Petugas ${matched.nama} sudah melakukan presensi MASUK hari ini. Pengisian presensi MASUK hanya diizinkan 1 kali (tidak boleh double).`,
+        });
+      }
+      if (hasTodayPulang) {
+        return res.status(409).json({
+          success: false,
+          message: `Presensi petugas ${matched.nama} hari ini sudah selesai hingga PULANG.`,
+        });
+      }
+    } else {
+      if (hasTodayPulang) {
+        return res.status(409).json({
+          success: false,
+          message: `Petugas ${matched.nama} sudah melakukan presensi PULANG hari ini. Pengisian presensi PULANG hanya diizinkan 1 kali (tidak boleh double).`,
+        });
+      }
+      if (!hasTodayMasuk && !hasCarryOverMasuk) {
+        return res.status(400).json({
+          success: false,
+          message: `Petugas ${matched.nama} belum memiliki presensi MASUK hari ini maupun presensi MASUK terbuka dari hari sebelumnya. Silakan lakukan presensi MASUK terlebih dahulu.`,
+        });
+      }
+    }
 
     const record: AbsensiWajahRecord = {
       id: `ABW-${wibDateStr.replace(/-/g, '')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
@@ -397,15 +508,30 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
     await mysqlAbsensiPetugas.insert(record).catch(() => false);
     dbStore.saveAbsensiWajahRecord(record);
     await syncSaveDocNow('absensiPetugasRecords', record.id, record, { name: matched.nama });
-    const updatedRekap = dbStore.syncFaceScanToRekapAbsensi(record);
-    if (updatedRekap) {
-      await syncSaveDocNow('rekapAbsensiList', updatedRekap.id, updatedRekap, { name: matched.nama });
+
+    // Only save/finalize into Rekap Absensi Harian & Slip Gaji once officer completes PULANG
+    let completedAttendanceSaved = false;
+    if (jenisAbsen === 'PULANG') {
+      const updatedRekap = dbStore.syncFaceScanToRekapAbsensi(record);
+      if (updatedRekap) {
+        completedAttendanceSaved = true;
+        await syncSaveDocNow('rekapAbsensiList', updatedRekap.id, updatedRekap, { name: matched.nama });
+        const todaySlips = dbStore.getSlipGajiList().filter((s) => s.tanggal === wibDateStr);
+        if (todaySlips.length > 0) {
+          await syncSaveBatchNow('slipGajiList', todaySlips);
+        }
+      }
     }
     saveSnapshotToDiskNow();
 
+    const successMsg =
+      jenisAbsen === 'PULANG'
+        ? `Presensi PULANG atas nama ${matched.nama} selesai (${jarakMeter.toFixed(1)}m dari SPPG) dan telah disimpan ke Rekap Absensi Harian.`
+        : `Presensi MASUK atas nama ${matched.nama} tercatat (${jarakMeter.toFixed(1)}m dari SPPG). Kehadiran akan tersimpan ke rekap setelah Anda menyelesaikan presensi PULANG.`;
+
     return res.status(201).json({
       success: true,
-      message: `Absensi ${jenisAbsen} atas nama ${matched.nama} berhasil tercatat (${jarakMeter.toFixed(1)}m dari SPPG).`,
+      message: successMsg,
       data: {
         id: record.id,
         idPetugas: record.idPetugas,
@@ -416,6 +542,7 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
         jenisAbsen: record.jenisAbsen,
         jarakMeter: record.jarakMeter,
         statusLokasi: record.statusLokasi,
+        completedAttendanceSaved,
       },
     });
   } catch (error: any) {

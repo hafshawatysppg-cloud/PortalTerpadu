@@ -1554,8 +1554,34 @@ export function generateKwitansiExcel(records: InsentifPicRecord[], title: strin
   XLSX.writeFile(wb, `Rekap_Kwitansi_${title.replace(/\s+/g, '_')}.xlsx`);
 }
 
+export interface RekapFasilitasDailyRow {
+  tanggal: string;
+  jumlahSasaran: number;
+  porsiBesar?: number;
+  porsiKecil?: number;
+  jumlahInstansi?: number;
+  tarifPerPm: number;
+  nominalHarian: number;
+}
+
+export interface RekapFasilitasPeriodeSummaryDoc {
+  startDate: string;
+  endDate: string;
+  tarifPerPm: number;
+  jumlahHari: number;
+  totalSasaran: number;
+  totalPorsiBesar?: number;
+  totalPorsiKecil?: number;
+  rataRataSasaran: number;
+  totalInsentif: number;
+  detailHarian: RekapFasilitasDailyRow[];
+}
+
 export interface RekapFasilitasDocOptions {
   selectedDate: string;
+  startDate?: string;
+  endDate?: string;
+  dailySummary?: RekapFasilitasPeriodeSummaryDoc | null;
   beneficiaryInfo?: {
     porsiBesar: number;
     porsiKecil: number;
@@ -1588,12 +1614,32 @@ export async function printRekapFasilitasA4(
   );
 
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const totalPm = Number(options.beneficiaryInfo?.totalPm || 0);
-  const porsiBesar = Number(options.beneficiaryInfo?.porsiBesar || 0);
-  const porsiKecil = Number(options.beneficiaryInfo?.porsiKecil || 0);
-  const paguSewaFasilitas = totalPm * 2000;
-  const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
-  const tglLabel = formatTanggalIndo(options.selectedDate);
+  const hasRangeMode = Boolean(options.startDate && options.endDate);
+  const dailySummary = options.dailySummary;
+  const dailyRows = dailySummary?.detailHarian || [];
+
+  const totalPm = hasRangeMode
+    ? Number(dailySummary?.totalSasaran || 0)
+    : Number(options.beneficiaryInfo?.totalPm || 0);
+  const porsiBesar = hasRangeMode
+    ? Number(dailySummary?.totalPorsiBesar ?? 0)
+    : Number(options.beneficiaryInfo?.porsiBesar || 0);
+  const porsiKecil = hasRangeMode
+    ? Number(dailySummary?.totalPorsiKecil ?? 0)
+    : Number(options.beneficiaryInfo?.porsiKecil || 0);
+  const paguSewaFasilitas = hasRangeMode
+    ? Number(dailySummary?.totalInsentif ?? totalPm * 2000)
+    : totalPm * 2000;
+  const totalInsentif = hasRangeMode
+    ? paguSewaFasilitas
+    : records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
+
+  const periodLabel = hasRangeMode
+    ? `${formatTanggalIndo(options.startDate || options.selectedDate)} s/d ${formatTanggalIndo(
+        options.endDate || options.selectedDate
+      )}`
+    : formatTanggalIndo(options.selectedDate);
+  const tglLabel = formatTanggalIndo(options.endDate || options.selectedDate);
   const kotaLabel = config.profile.kabupaten || 'Probolinggo';
   const printedAt = new Date().toLocaleString('id-ID', {
     day: '2-digit',
@@ -1602,6 +1648,26 @@ export async function printRekapFasilitasA4(
     hour: '2-digit',
     minute: '2-digit'
   });
+
+  const dailyRowsHtml = hasRangeMode
+    ? dailyRows.length === 0
+      ? `<tr><td colspan="8" class="empty">Belum ada data Penerima Manfaat pada rentang tanggal ${escapeHtml(periodLabel)}.</td></tr>`
+      : dailyRows
+          .map(
+            (row, idx) => `
+          <tr>
+            <td class="c">${idx + 1}</td>
+            <td>${escapeHtml(getHariIndoAkuntan(row.tanggal))}, ${escapeHtml(formatTanggalIndo(row.tanggal))}</td>
+            <td class="c">${Number(row.jumlahInstansi || 0).toLocaleString('id-ID')} Titik</td>
+            <td class="r">${Number(row.porsiBesar || 0).toLocaleString('id-ID')}</td>
+            <td class="r">${Number(row.porsiKecil || 0).toLocaleString('id-ID')}</td>
+            <td class="r b">${Number(row.jumlahSasaran || 0).toLocaleString('id-ID')} PM</td>
+            <td class="r">Rp ${Number(row.tarifPerPm || 2000).toLocaleString('id-ID')}</td>
+            <td class="r b">${escapeHtml(formatRupiah(row.nominalHarian))}</td>
+          </tr>`
+          )
+          .join('')
+    : '';
 
   const rowsHtml =
     records.length === 0
@@ -1623,7 +1689,7 @@ export async function printRekapFasilitasA4(
             <td class="c b">${totalPm.toLocaleString('id-ID')} PM</td>
             <td class="r">Rp 2.000</td>
             <td class="r b">${escapeHtml(formatRupiah(paguSewaFasilitas))}</td>
-            <td class="r b">${escapeHtml(formatRupiah(fas.totalInsentif))}</td>
+            <td class="r b">${escapeHtml(formatRupiah(hasRangeMode ? paguSewaFasilitas : fas.totalInsentif))}</td>
             <td class="c">${escapeHtml(fas.status || 'Aktif')}</td>
           </tr>`
           )
@@ -1658,24 +1724,31 @@ export async function printRekapFasilitasA4(
        </div>`
     : '';
 
+  const subtitleText =
+    options.subTitle ||
+    (hasRangeMode
+      ? `Sinkronisasi Data Penerima Manfaat Periode ${periodLabel} (${dailySummary?.jumlahHari || 0} Hari Aktif • Rp 2.000 / PM)`
+      : `Alokasi Rp 2.000 / Penerima Manfaat (PB: ${porsiBesar.toLocaleString('id-ID')} | PK: ${porsiKecil.toLocaleString('id-ID')})`);
+
   const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <title>Rekap Insentif Fasilitas - ${escapeHtml(options.selectedDate)}</title>
+  <title>Rekap Insentif Fasilitas - ${escapeHtml(hasRangeMode ? `${options.startDate}_${options.endDate}` : options.selectedDate)}</title>
   <style>
     @page { size: A4 portrait; margin: 12mm 14mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: Arial, Helvetica, sans-serif; font-size: 9pt; line-height: 1.35; }
     .doc-title { text-align: center; margin: 6px 0 10px 0; }
     .doc-title h2 { margin: 0; font-size: 11.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; text-decoration: underline; }
-    .doc-title p { margin: 3px 0 0 0; font-size: 8.8pt; color: #334155; }
-    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; margin-bottom: 12px; font-size: 8.2pt; }
-    .meta-lbl { display: block; font-size: 7pt; font-weight: 700; color: #64748b; text-transform: uppercase; }
+    .doc-title p { margin: 3px 0 0 0; font-size: 8.6pt; color: #334155; }
+    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; margin-bottom: 10px; font-size: 8pt; }
+    .meta-lbl { display: block; font-size: 6.8pt; font-weight: 700; color: #64748b; text-transform: uppercase; }
     .meta-val { font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
-    table.rpt { width: 100%; border-collapse: collapse; font-size: 8pt; }
-    table.rpt th, table.rpt td { border: 1px solid #334155; padding: 5px 5px; vertical-align: middle; }
-    table.rpt thead th { background: #f1f5f9; color: #0f172a; font-weight: 800; text-transform: uppercase; font-size: 7.2pt; text-align: center; }
+    .sec-hd { margin: 10px 0 5px 0; font-size: 8.4pt; font-weight: 800; text-transform: uppercase; color: #78350f; }
+    table.rpt { width: 100%; border-collapse: collapse; font-size: 8pt; margin-bottom: 10px; }
+    table.rpt th, table.rpt td { border: 1px solid #334155; padding: 4.5px 5px; vertical-align: middle; }
+    table.rpt thead th { background: #f1f5f9; color: #0f172a; font-weight: 800; text-transform: uppercase; font-size: 7pt; text-align: center; }
     table.rpt .c { text-align: center; }
     table.rpt .r { text-align: right; font-variant-numeric: tabular-nums; }
     table.rpt .b { font-weight: 700; }
@@ -1699,14 +1772,47 @@ export async function printRekapFasilitasA4(
   ${kopHtml}
   <div class="doc-title">
     <h2>${escapeHtml(options.title || 'REKAPITULASI INSENTIF & SEWA FASILITAS DAPUR SPPG')}</h2>
-    <p>${escapeHtml(options.subTitle || `Alokasi Rp 2.000 / Penerima Manfaat (PB: ${porsiBesar.toLocaleString('id-ID')} | PK: ${porsiKecil.toLocaleString('id-ID')})`)}</p>
+    <p>${escapeHtml(subtitleText)}</p>
   </div>
   <div class="meta-grid">
-    <div><span class="meta-lbl">Tanggal Operasional</span><span class="meta-val">${escapeHtml(tglLabel)}</span></div>
+    <div><span class="meta-lbl">${hasRangeMode ? 'Rentang Tanggal' : 'Tanggal Operasional'}</span><span class="meta-val">${escapeHtml(periodLabel)}</span></div>
+    <div><span class="meta-lbl">${hasRangeMode ? 'Hari Aktif PM' : 'Total Sasaran PM'}</span><span class="meta-val">${hasRangeMode ? `${dailySummary?.jumlahHari || 0} Hari` : `${totalPm.toLocaleString('id-ID')} PM`}</span></div>
     <div><span class="meta-lbl">Total Sasaran PM</span><span class="meta-val">${totalPm.toLocaleString('id-ID')} PM</span></div>
-    <div><span class="meta-lbl">Pagu Sewa (Rp 2.000/PM)</span><span class="meta-val">${escapeHtml(formatRupiah(paguSewaFasilitas))}</span></div>
     <div><span class="meta-lbl">Total Insentif Fasilitas</span><span class="meta-val">${escapeHtml(formatRupiah(totalInsentif))}</span></div>
   </div>
+  ${
+    hasRangeMode
+      ? `
+  <div class="sec-hd">A. Rekapitulasi Harian Insentif Fasilitas Berdasarkan Data Penerima Manfaat</div>
+  <table class="rpt">
+    <thead>
+      <tr>
+        <th style="width:24px">No</th>
+        <th>Hari / Tanggal</th>
+        <th style="width:66px">Lembaga</th>
+        <th style="width:64px">Porsi Besar</th>
+        <th style="width:64px">Porsi Kecil</th>
+        <th style="width:74px">Total PM</th>
+        <th style="width:60px">Tarif/PM</th>
+        <th style="width:86px">Insentif Harian</th>
+      </tr>
+    </thead>
+    <tbody>${dailyRowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="3" class="r">AKUMULASI RENTANG (${dailySummary?.jumlahHari || 0} HARI AKTIF)</td>
+        <td class="r">${porsiBesar.toLocaleString('id-ID')}</td>
+        <td class="r">${porsiKecil.toLocaleString('id-ID')}</td>
+        <td class="r">${totalPm.toLocaleString('id-ID')} PM</td>
+        <td class="r">Rp 2.000</td>
+        <td class="r">${escapeHtml(formatRupiah(totalInsentif))}</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div class="sec-hd">B. Daftar Fasilitas Pengelola &amp; Referensi BAST</div>
+      `
+      : ''
+  }
   <table class="rpt">
     <thead>
       <tr>
@@ -1794,12 +1900,31 @@ export async function downloadRekapFasilitasPdf(
     topY: 10
   });
 
-  const totalPm = Number(options.beneficiaryInfo?.totalPm || 0);
-  const porsiBesar = Number(options.beneficiaryInfo?.porsiBesar || 0);
-  const porsiKecil = Number(options.beneficiaryInfo?.porsiKecil || 0);
-  const paguSewaFasilitas = totalPm * 2000;
-  const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
-  const tglLabel = formatTanggalIndo(options.selectedDate);
+  const hasRangeMode = Boolean(options.startDate && options.endDate);
+  const dailySummary = options.dailySummary;
+  const dailyRows = dailySummary?.detailHarian || [];
+
+  const totalPm = hasRangeMode
+    ? Number(dailySummary?.totalSasaran || 0)
+    : Number(options.beneficiaryInfo?.totalPm || 0);
+  const porsiBesar = hasRangeMode
+    ? Number(dailySummary?.totalPorsiBesar ?? 0)
+    : Number(options.beneficiaryInfo?.porsiBesar || 0);
+  const porsiKecil = hasRangeMode
+    ? Number(dailySummary?.totalPorsiKecil ?? 0)
+    : Number(options.beneficiaryInfo?.porsiKecil || 0);
+  const paguSewaFasilitas = hasRangeMode
+    ? Number(dailySummary?.totalInsentif ?? totalPm * 2000)
+    : totalPm * 2000;
+  const totalInsentif = hasRangeMode
+    ? paguSewaFasilitas
+    : records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
+  const periodLabel = hasRangeMode
+    ? `${formatTanggalIndo(options.startDate || options.selectedDate)} s/d ${formatTanggalIndo(
+        options.endDate || options.selectedDate
+      )}`
+    : formatTanggalIndo(options.selectedDate);
+  const tglLabel = formatTanggalIndo(options.endDate || options.selectedDate);
   const kotaLabel = config.profile.kabupaten || 'Probolinggo';
   const filePrefix = options.filePrefix || 'Rekap_Insentif_Fasilitas';
 
@@ -1815,11 +1940,13 @@ export async function downloadRekapFasilitasPdf(
   doc.line(pageWidth / 2 - titleW / 2, y + 2, pageWidth / 2 + titleW / 2, y + 2);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.4);
+  doc.setFontSize(8.2);
   doc.setTextColor(71, 85, 105);
   doc.text(
     options.subTitle ||
-      `Alokasi Rp 2.000 / Penerima Manfaat (PB: ${porsiBesar.toLocaleString('id-ID')} | PK: ${porsiKecil.toLocaleString('id-ID')})`,
+      (hasRangeMode
+        ? `Data Penerima Manfaat Periode ${periodLabel} (${dailySummary?.jumlahHari || 0} Hari Aktif • Rp 2.000 / PM)`
+        : `Alokasi Rp 2.000 / Penerima Manfaat (PB: ${porsiBesar.toLocaleString('id-ID')} | PK: ${porsiKecil.toLocaleString('id-ID')})`),
     pageWidth / 2,
     y + 6.5,
     { align: 'center' }
@@ -1833,22 +1960,108 @@ export async function downloadRekapFasilitasPdf(
   doc.setLineWidth(0.25);
   doc.roundedRect(marginX, y, pageWidth - marginX * 2, 12, 1.5, 1.5, 'FD');
 
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.8);
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
-  doc.text('TANGGAL OPERASIONAL', marginX + 3, y + 4.3);
-  doc.text('TOTAL SASARAN PM', marginX + 52, y + 4.3);
-  doc.text('PAGU SEWA (RP 2.000/PM)', marginX + 94, y + 4.3);
+  doc.text(hasRangeMode ? 'RENTANG TANGGAL' : 'TANGGAL OPERASIONAL', marginX + 3, y + 4.3);
+  doc.text(hasRangeMode ? 'HARI AKTIF' : 'TOTAL SASARAN PM', marginX + 66, y + 4.3);
+  doc.text('TOTAL SASARAN PM', marginX + 98, y + 4.3);
   doc.text('TOTAL INSENTIF FASILITAS', marginX + 140, y + 4.3);
 
-  doc.setFontSize(8.4);
+  doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
-  doc.text(tglLabel, marginX + 3, y + 9.2);
-  doc.text(`${totalPm.toLocaleString('id-ID')} PM`, marginX + 52, y + 9.2);
-  doc.text(formatRupiah(paguSewaFasilitas), marginX + 94, y + 9.2);
+  doc.text(periodLabel, marginX + 3, y + 9.2);
+  doc.text(
+    hasRangeMode ? `${dailySummary?.jumlahHari || 0} Hari` : `${totalPm.toLocaleString('id-ID')} PM`,
+    marginX + 66,
+    y + 9.2
+  );
+  doc.text(`${totalPm.toLocaleString('id-ID')} PM`, marginX + 98, y + 9.2);
   doc.text(formatRupiah(totalInsentif), marginX + 140, y + 9.2);
 
   y += 15;
+
+  if (hasRangeMode) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(120, 53, 15);
+    doc.text('A. Rekapitulasi Harian Insentif Fasilitas (Sinkron Penerima Manfaat)', marginX, y);
+    y += 2.5;
+
+    const dailyTableRows = dailyRows.map((row, idx) => [
+      String(idx + 1),
+      `${getHariIndoAkuntan(row.tanggal)}, ${formatTanggalIndo(row.tanggal)}`,
+      `${Number(row.jumlahInstansi || 0).toLocaleString('id-ID')} Titik`,
+      Number(row.porsiBesar || 0).toLocaleString('id-ID'),
+      Number(row.porsiKecil || 0).toLocaleString('id-ID'),
+      `${Number(row.jumlahSasaran || 0).toLocaleString('id-ID')} PM`,
+      `Rp ${Number(row.tarifPerPm || 2000).toLocaleString('id-ID')}`,
+      formatRupiah(row.nominalHarian)
+    ]);
+
+    autoTable(doc, {
+      startY: y,
+      head: [['No', 'Hari / Tanggal', 'Lembaga', 'Porsi Besar', 'Porsi Kecil', 'Total PM', 'Tarif/PM', 'Insentif Harian']],
+      body:
+        dailyTableRows.length > 0
+          ? dailyTableRows
+          : [['-', `Belum ada data Penerima Manfaat pada rentang ${periodLabel}`, '-', '-', '-', '0 PM', 'Rp 2.000', 'Rp 0']],
+      foot: [
+        [
+          '',
+          `AKUMULASI (${dailySummary?.jumlahHari || 0} HARI AKTIF)`,
+          '',
+          porsiBesar.toLocaleString('id-ID'),
+          porsiKecil.toLocaleString('id-ID'),
+          `${totalPm.toLocaleString('id-ID')} PM`,
+          'Rp 2.000',
+          formatRupiah(totalInsentif)
+        ]
+      ],
+      theme: 'grid',
+      headStyles: {
+        fillColor: [180, 83, 9],
+        textColor: 255,
+        fontSize: 7.2,
+        fontStyle: 'bold',
+        halign: 'center'
+      },
+      bodyStyles: {
+        fontSize: 7.3,
+        textColor: [15, 23, 42],
+        valign: 'middle'
+      },
+      footStyles: {
+        fillColor: [255, 251, 235],
+        textColor: [15, 23, 42],
+        fontSize: 7.4,
+        fontStyle: 'bold'
+      },
+      columnStyles: {
+        0: { cellWidth: 8, halign: 'center' },
+        1: { cellWidth: 46, fontStyle: 'bold' },
+        2: { cellWidth: 18, halign: 'center' },
+        3: { cellWidth: 19, halign: 'right' },
+        4: { cellWidth: 19, halign: 'right' },
+        5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+        6: { cellWidth: 18, halign: 'right' },
+        7: { cellWidth: 30, halign: 'right', fontStyle: 'bold' }
+      },
+      margin: { left: marginX, right: marginX, bottom: 18 }
+    });
+
+    y = ((doc as any).lastAutoTable?.finalY || y + 25) + 6;
+    if (y > doc.internal.pageSize.getHeight() - 60) {
+      doc.addPage();
+      y = 16;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(120, 53, 15);
+    doc.text('B. Daftar Fasilitas Pengelola & Referensi BAST', marginX, y);
+    y += 2.5;
+  }
 
   const tableRows = records.map((fas, idx) => [
     String(idx + 1),
@@ -1858,7 +2071,7 @@ export async function downloadRekapFasilitasPdf(
     `${totalPm.toLocaleString('id-ID')} PM`,
     'Rp 2.000',
     formatRupiah(paguSewaFasilitas),
-    formatRupiah(fas.totalInsentif),
+    formatRupiah(hasRangeMode ? paguSewaFasilitas : fas.totalInsentif),
     fas.status || 'Aktif'
   ]);
 
@@ -1994,7 +2207,10 @@ export async function downloadRekapFasilitasPdf(
     }
   }
 
-  doc.save(`${filePrefix}_${options.selectedDate || 'terkini'}.pdf`);
+  const suffix = hasRangeMode
+    ? `${options.startDate}_sd_${options.endDate}`
+    : options.selectedDate || 'terkini';
+  doc.save(`${filePrefix}_${suffix}.pdf`);
 }
 
 function getHariIndoAkuntan(dateStr: string): string {
@@ -2421,8 +2637,78 @@ export async function generateBeritaAcaraFasilitasPdf(
 /**
  * GENERATE BERITA ACARA EXCEL
  */
-export function generateBeritaAcaraFasilitasExcel(records: InsentifFasilitasRecord[]) {
+export function generateBeritaAcaraFasilitasExcel(
+  records: InsentifFasilitasRecord[],
+  rangeOptions?: {
+    startDate?: string;
+    endDate?: string;
+    dailySummary?: RekapFasilitasPeriodeSummaryDoc | null;
+  }
+) {
   const wb = XLSX.utils.book_new();
+  const hasRange = Boolean(rangeOptions?.startDate && rangeOptions?.endDate && rangeOptions?.dailySummary);
+  const dailySummary = rangeOptions?.dailySummary;
+
+  if (hasRange && dailySummary) {
+    const dailyRows: any[] = [];
+    dailyRows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
+    dailyRows.push(['REKAPITULASI HARIAN INSENTIF & SEWA FASILITAS (SINKRON PENERIMA MANFAAT)']);
+    dailyRows.push([`Periode: ${rangeOptions?.startDate} s/d ${rangeOptions?.endDate} (${dailySummary.jumlahHari} Hari Aktif)`]);
+    dailyRows.push([`Tanggal Export: ${new Date().toLocaleDateString('id-ID')}`]);
+    dailyRows.push([]);
+    dailyRows.push([
+      'No',
+      'Hari / Tanggal',
+      'Tanggal ISO',
+      'Jumlah Lembaga',
+      'Porsi Besar',
+      'Porsi Kecil',
+      'Total Sasaran PM',
+      'Tarif / PM (Rp)',
+      'Total Insentif Harian (Rp)'
+    ]);
+
+    dailySummary.detailHarian.forEach((d, idx) => {
+      dailyRows.push([
+        idx + 1,
+        `${getHariIndoAkuntan(d.tanggal)}, ${formatTanggalIndo(d.tanggal)}`,
+        d.tanggal,
+        Number(d.jumlahInstansi || 0),
+        Number(d.porsiBesar || 0),
+        Number(d.porsiKecil || 0),
+        Number(d.jumlahSasaran || 0),
+        Number(d.tarifPerPm || 2000),
+        Number(d.nominalHarian || 0)
+      ]);
+    });
+
+    dailyRows.push([
+      '',
+      `TOTAL AKUMULASI (${dailySummary.jumlahHari} Hari)`,
+      `${rangeOptions?.startDate} s/d ${rangeOptions?.endDate}`,
+      '',
+      Number(dailySummary.totalPorsiBesar || 0),
+      Number(dailySummary.totalPorsiKecil || 0),
+      Number(dailySummary.totalSasaran || 0),
+      Number(dailySummary.tarifPerPm || 2000),
+      Number(dailySummary.totalInsentif || 0)
+    ]);
+
+    const wsDaily = XLSX.utils.aoa_to_sheet(dailyRows);
+    wsDaily['!cols'] = [
+      { wch: 6 },
+      { wch: 28 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 24 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsDaily, 'Rekap Harian PM');
+  }
+
   const rows: any[] = [];
 
   rows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
@@ -2448,6 +2734,7 @@ export function generateBeritaAcaraFasilitasExcel(records: InsentifFasilitasReco
   ]);
 
   records.forEach((r, idx) => {
+    const nominal = hasRange && dailySummary ? dailySummary.totalInsentif : r.totalInsentif;
     rows.push([
       idx + 1,
       r.nomorBa,
@@ -2458,9 +2745,9 @@ export function generateBeritaAcaraFasilitasExcel(records: InsentifFasilitasReco
       r.pihakKedua,
       r.kompensasiBulan,
       r.biayaUtilitas,
-      r.totalInsentif,
-      `${terbilang(r.totalInsentif)} Rupiah`,
-      r.periode,
+      nominal,
+      `${terbilang(nominal)} Rupiah`,
+      hasRange ? `${rangeOptions?.startDate} s/d ${rangeOptions?.endDate}` : r.periode,
       r.tanggalBeritaAcara,
       r.status
     ]);
@@ -2479,13 +2766,17 @@ export function generateBeritaAcaraFasilitasExcel(records: InsentifFasilitasReco
     { wch: 18 },
     { wch: 18 },
     { wch: 35 },
-    { wch: 16 },
+    { wch: 22 },
     { wch: 18 },
     { wch: 14 }
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Rekap Insentif Fasilitas');
-  XLSX.writeFile(wb, `Rekap_Insentif_Fasilitas_${new Date().toISOString().split('T')[0]}.xlsx`);
+  const suffix =
+    hasRange && rangeOptions?.startDate && rangeOptions?.endDate
+      ? `${rangeOptions.startDate}_sd_${rangeOptions.endDate}`
+      : new Date().toISOString().split('T')[0];
+  XLSX.writeFile(wb, `Rekap_Insentif_Fasilitas_${suffix}.xlsx`);
 }
 
 /**

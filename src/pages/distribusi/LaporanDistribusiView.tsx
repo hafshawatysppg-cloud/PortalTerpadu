@@ -186,7 +186,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
   // Realtime Data from Firestore / Fallback API
   const { data: realtimeReports } = useFirestoreRealtime<DistributionReport>('distribution_reports');
-  const { data: realtimeDrivers } = useFirestoreRealtime<DriverStaff>('drivers');
   const { data: realtimeLocations } = useFirestoreRealtime<BeneficiaryLocation>('beneficiaryLocations');
 
   // Local State Arrays
@@ -260,11 +259,33 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   }, [realtimeReports]);
 
-  useEffect(() => {
-    if (realtimeDrivers && realtimeDrivers.length > 0) {
-      setDrivers(realtimeDrivers);
+  const fetchDriversFromPetugas = async (showToastFeedback = false) => {
+    try {
+      const resDrivers = await fetch('/api/v1/distribusi/drivers');
+      if (resDrivers.ok) {
+        const json = await resDrivers.json();
+        const nextDrivers: DriverStaff[] = Array.isArray(json.data) ? json.data : [];
+        setDrivers(nextDrivers);
+        if (showToastFeedback) {
+          showToast(
+            `Berhasil menyinkronkan ${nextDrivers.length} petugas Divisi Distribusi / Ketua Divisi Distribusi dari Daftar Petugas.`,
+            'success'
+          );
+        }
+      }
+    } catch (err) {
+      console.error('Error syncing drivers from Daftar Petugas:', err);
+      if (showToastFeedback) {
+        showToast('Gagal menyinkronkan data petugas driver.', 'error');
+      }
     }
-  }, [realtimeDrivers]);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'driver' || activeTab === 'form') {
+      void fetchDriversFromPetugas(false);
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (realtimeLocations && realtimeLocations.length > 0) {
@@ -275,12 +296,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   const fetchInitialData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch Drivers
-      const resDrivers = await fetch('/api/v1/distribusi/drivers');
-      if (resDrivers.ok) {
-        const json = await resDrivers.json();
-        if (json.data && json.data.length > 0) setDrivers(json.data);
-      }
+      // 1. Fetch Drivers (otomatis tersinkron dari Daftar Petugas: Divisi Distribusi & Ketua Divisi Distribusi)
+      await fetchDriversFromPetugas(false);
 
       // 2. Fetch Reports from MySQL / API
       const resReports = await fetch('/api/laporan-distribusi');
@@ -1854,20 +1871,40 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 Daftar Petugas Driver
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Manajemen data driver, nomor SIM, kontak WhatsApp, foto profil, dan status tugas.
+                Terisi otomatis dari menu Daftar Petugas dengan jabatan <strong>Divisi Distribusi</strong> dan <strong>Ketua Divisi Distribusi</strong> ({drivers.length} petugas).
               </p>
             </div>
 
-            <button
-              onClick={() => handleOpenDriverModal()}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 transition self-start sm:self-auto cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah Driver Baru
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => void fetchDriversFromPetugas(true)}
+                className="px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 transition cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Sinkronkan Daftar Petugas
+              </button>
+              <button
+                onClick={() => handleOpenDriverModal()}
+                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Tambah Driver Baru
+              </button>
+            </div>
           </div>
 
-          {/* Driver Grid Cards */}
+          {filteredDriversList.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800">
+              <UserCheck className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto mb-3" />
+              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                Belum Ada Petugas Jabatan Divisi Distribusi
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+                Tambahkan atau ubah jabatan petugas pada menu Daftar Petugas menjadi <strong>Divisi Distribusi</strong> atau <strong>Ketua Divisi Distribusi</strong> agar tampil otomatis di sini.
+              </p>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {filteredDriversList.map(drv => (
               <div
@@ -1896,8 +1933,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
                   {/* Profile Driver Info */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400">{drv.id}</span>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400">
+                        {drv.idPetugas ? `${drv.id} • ${drv.idPetugas}` : drv.id}
+                      </span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         drv.status === 'Aktif'
                           ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
@@ -1910,6 +1949,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     </div>
 
                     <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate mt-0.5">{drv.nama}</h3>
+                    {drv.jabatan && (
+                      <span className={`inline-block mt-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        drv.jabatan.toLowerCase().includes('ketua')
+                          ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                          : 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
+                      }`}>
+                        {drv.jabatan}
+                      </span>
+                    )}
 
                     <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                       <p className="flex items-center gap-1.5 truncate">
@@ -1919,6 +1967,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                       <p className="flex items-center gap-1.5 truncate">
                         <CreditCard className="w-3.5 h-3.5 text-purple-500 flex-shrink-0" />
                         <span>SIM: {drv.noSim}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5 truncate">
+                        <Truck className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                        <span>{drv.kendaraan}{drv.platNomor && drv.platNomor !== '-' ? ` (${drv.platNomor})` : ''}</span>
                       </p>
                     </div>
                   </div>
@@ -1963,6 +2015,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
           </div>

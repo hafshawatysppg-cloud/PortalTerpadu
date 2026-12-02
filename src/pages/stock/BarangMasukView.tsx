@@ -363,6 +363,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
           namaBarang: matched.namaBarang,
           jumlah: jml,
           satuan: stn !== 'Pcs' ? stn : (matched.satuan || 'Pcs'),
+          hargaSatuan: Number(matched.hargaSatuan) || 0,
           kategori: matched.kategoriNama || kat,
           tglKadaluwarsa: exp,
           lokasi: lok,
@@ -377,6 +378,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
           namaBarang: rawNama,
           jumlah: jml,
           satuan: stn,
+          hargaSatuan: 0,
           kategori: kat,
           tglKadaluwarsa: exp,
           lokasi: lok,
@@ -457,6 +459,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
           namaBarang: matched.namaBarang,
           jumlah: jml,
           satuan: stn !== 'Pcs' ? stn : (matched.satuan || 'Pcs'),
+          hargaSatuan: Number(matched.hargaSatuan) || 0,
           kategori: matched.kategoriNama || kat,
           tglKadaluwarsa: exp,
           lokasi: lok,
@@ -471,6 +474,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
           namaBarang: nama,
           jumlah: jml,
           satuan: stn,
+          hargaSatuan: 0,
           kategori: kat,
           tglKadaluwarsa: exp,
           lokasi: lok,
@@ -868,7 +872,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
                           step="any"
                           min="0"
                           placeholder="0"
-                          value={row.hargaSatuan ?? 0}
+                          value={row.hargaSatuan === '' ? '' : (row.hargaSatuan ?? 0)}
                           onChange={(e) => handleRowChange(row.id, 'hargaSatuan', e.target.value)}
                           className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                         />

@@ -38,8 +38,20 @@ export interface RolePermission {
     dashboard: boolean;
     esurat: boolean;
     stockOpname: boolean;
+    barangDatang?: boolean;
+    penerimaManfaat?: boolean;
+    gizi?: boolean;
+    menuHarian?: boolean;
+    foodWaste?: boolean;
+    petugas?: boolean;
+    akuntan?: boolean;
+    purchaseOrder?: boolean;
+    portalSupplier?: boolean;
+    tugasDivisi?: boolean;
+    laporanDistribusi?: boolean;
     bbm: boolean;
     masterData: boolean;
+    documentTemplate?: boolean;
     userManagement: boolean;
     dynamicMenu: boolean;
     activityLogs: boolean;
@@ -917,6 +929,9 @@ export type KualitasProdukBarangDatang = 'Baik' | 'Lumayan' | 'Jelek';
 
 export interface DriverStaff {
   id: string;
+  petugasId?: string;
+  idPetugas?: string;
+  jabatan?: string;
   nama: string;
   telepon: string;
   noSim: string;

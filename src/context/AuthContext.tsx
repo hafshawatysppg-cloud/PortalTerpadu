@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { User, MenuItem, NotificationItem, PortalSettings } from '../types';
+import { User, MenuItem, NotificationItem, PortalSettings, RolePermission } from '../types';
 import { safeParseJson } from '../lib/safeJson';
+import { normalizeRolePermission } from '../utils/rolePermissions';
 
 interface AuthContextType {
   user: User | null;
@@ -8,12 +9,15 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAuthLoading: boolean;
   menus: MenuItem[];
+  roles: RolePermission[];
+  currentRolePermission: RolePermission | null;
   notifications: NotificationItem[];
   settings: PortalSettings;
   isLoading: boolean;
   login: (username: string, password?: string) => Promise<boolean>;
   logout: () => void;
   refreshMenus: () => Promise<void>;
+  refreshRoles: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
   refreshSettings: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
@@ -27,6 +31,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(localStorage.getItem('pat_sso_token'));
   const [menus, setMenus] = useState<MenuItem[]>([]);
+  const [roles, setRoles] = useState<RolePermission[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [settings, setSettings] = useState<PortalSettings>({
     namaPortal: 'Portal Administrasi Terpadu',
@@ -97,6 +102,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const refreshRoles = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/roles');
+      const data = await safeParseJson<{ success?: boolean; data?: RolePermission[] }>(res);
+      if (data?.success && Array.isArray(data.data)) {
+        setRoles(data.data.map((r) => normalizeRolePermission(r)));
+      }
+    } catch (err) {
+      console.error('Failed to fetch role permissions', err);
+    }
+  }, []);
+
   const refreshNotifications = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/notifications');
@@ -141,9 +158,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     refreshMenus();
+    refreshRoles();
     refreshNotifications();
     refreshSettings();
-  }, [token, refreshMenus, refreshNotifications, refreshSettings]);
+  }, [token, refreshMenus, refreshRoles, refreshNotifications, refreshSettings]);
 
   const login = useCallback(async (username: string, password = 'password123'): Promise<boolean> => {
     try {
@@ -176,18 +194,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(prev => prev ? { ...prev, ...updatedData } : null);
   }, []);
 
+  const currentRolePermission = useMemo(() => {
+    if (!user) return null;
+    const found = roles.find((r) => r.role === user.role);
+    return found ? normalizeRolePermission(found) : normalizeRolePermission({ role: user.role });
+  }, [user, roles]);
+
   const contextValue = useMemo(() => ({
     user,
     token,
     isAuthenticated: !!user,
     isAuthLoading: isLoading,
     menus,
+    roles,
+    currentRolePermission,
     notifications,
     settings,
     isLoading,
     login,
     logout,
     refreshMenus,
+    refreshRoles,
     refreshNotifications,
     refreshSettings,
     markNotificationRead,
@@ -198,11 +225,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     token,
     isLoading,
     menus,
+    roles,
+    currentRolePermission,
     notifications,
     settings,
     login,
     logout,
     refreshMenus,
+    refreshRoles,
     refreshNotifications,
     refreshSettings,
     markNotificationRead,

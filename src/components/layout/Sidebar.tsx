@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import * as Icons from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { MenuItem } from '../../types';
+import { canRoleAccessPath } from '../../utils/rolePermissions';
 const logoImg = '/badan-gizi-nasional-seeklogo.png';
 
 interface SidebarProps {
@@ -21,7 +22,7 @@ interface SubMenuItemDef {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpen, onClose }) => {
-  const { user, menus } = useAuth();
+  const { user, menus, currentRolePermission } = useAuth();
 
   // Track expanded state for each menu module by key
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
@@ -348,28 +349,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
     return list.sort((a, b) => a.order - b.order);
   }, [menus]);
 
-  // Filter menus based on user role and exclude removed menus
-  const allowedMenus = effectiveMenus.filter(m => {
-    if (m.path.includes('perencanaan-bahan') || m.id === 'MNU-003-PLANNING') return false;
-    const lowerTitle = (m.title || '').toLowerCase();
-    if (
-      m.path === '/docs/installation' ||
-      m.path === '/docs/api' ||
-      m.path === '/admin/logs' ||
-      m.path === '/admin/menus' ||
-      lowerTitle.includes('arsitektur enterprise') ||
-      lowerTitle.includes('dokumentasi rest api') ||
-      lowerTitle.includes('log aktivitas central') ||
-      lowerTitle.includes('menu dinamis')
-    ) {
-      return false;
-    }
-    if (!m.isActive) return false;
-    if (!m.requiredRole || m.requiredRole.length === 0) return true;
-    if (!user) return false;
-    return m.requiredRole.includes(user.role);
-  });
-
   // Identify module key from menu item
   const getModuleKey = (menu: MenuItem): string => {
     if (menu.targetModule === 'esurat' || menu.path.includes('esurat') || menu.path.includes('e-surat')) return 'esurat';
@@ -395,6 +374,38 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
     if (menu.path.includes('admin') || menu.path.includes('users') || menu.path.includes('menu')) return 'admin';
     return '';
   };
+
+  // Filter menus based on dynamic role permission matrix and exclude removed internal items
+  const allowedMenus = effectiveMenus.filter(m => {
+    if (m.path.includes('perencanaan-bahan') || m.id === 'MNU-003-PLANNING') return false;
+    const lowerTitle = (m.title || '').toLowerCase();
+    if (
+      m.path === '/docs/installation' ||
+      m.path === '/docs/api' ||
+      m.path === '/admin/logs' ||
+      m.path === '/admin/menus' ||
+      lowerTitle.includes('arsitektur enterprise') ||
+      lowerTitle.includes('dokumentasi rest api') ||
+      lowerTitle.includes('log aktivitas central') ||
+      lowerTitle.includes('menu dinamis')
+    ) {
+      return false;
+    }
+    if (!m.isActive) return false;
+    if (!user) return false;
+
+    const moduleKey = getModuleKey(m);
+    if (moduleKey === 'admin') {
+      return Boolean(
+        canRoleAccessPath(currentRolePermission, user.role, '/admin/users') ||
+        canRoleAccessPath(currentRolePermission, user.role, '/admin/roles') ||
+        canRoleAccessPath(currentRolePermission, user.role, '/admin/document-template') ||
+        canRoleAccessPath(currentRolePermission, user.role, '/admin/settings')
+      );
+    }
+
+    return canRoleAccessPath(currentRolePermission, user.role, m.path);
+  });
 
   const isModulePathActive = (moduleKey: string, menuPath: string, activePath: string): boolean => {
     if (menuPath === '/dashboard' || menuPath === '/') {
@@ -700,7 +711,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
 
               {allowedMenus.map((menu: MenuItem) => {
                 const moduleKey = getModuleKey(menu);
-                const subitems = moduleKey ? submenusMap[moduleKey] : null;
+                const rawSubitems = moduleKey ? submenusMap[moduleKey] : null;
+                const subitems = rawSubitems && moduleKey === 'admin' && user
+                  ? rawSubitems.filter((sub) => canRoleAccessPath(currentRolePermission, user.role, sub.path))
+                  : rawSubitems;
                 const hasSubmenus = Boolean(subitems && subitems.length > 0);
                 const isExpanded = Boolean(expandedModules[moduleKey]);
                 const isActive = isModulePathActive(moduleKey, menu.path, currentPath);

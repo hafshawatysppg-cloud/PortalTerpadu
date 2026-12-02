@@ -63,9 +63,7 @@ export const StockLaporanView: React.FC = () => {
         setBarangList(dB.data);
         const initPrices: Record<string, number | ''> = {};
         (dB.data as MasterBarang[]).forEach(b => {
-          if (b.hargaSatuan && b.hargaSatuan > 0) {
-            initPrices[b.id] = b.hargaSatuan;
-          }
+          initPrices[b.id] = Number(b.hargaSatuan) || 0;
         });
         setCustomPrices(initPrices);
       }
@@ -256,7 +254,7 @@ export const StockLaporanView: React.FC = () => {
       // Stock Awal = Barang Masuk + Sisa Stok Sebelumnya (= Master Stok sebelum Barang Keluar)
       const stockAwal = Math.max(0, roundQty(stockAkhir + barangKeluarCount));
 
-      const currentPrice = customPrices[b.id] !== undefined ? customPrices[b.id] : (b.hargaSatuan || '');
+      const currentPrice = customPrices[b.id] !== undefined ? customPrices[b.id] : (Number(b.hargaSatuan) || 0);
       const numPrice = typeof currentPrice === 'number' ? currentPrice : 0;
       const totalNilai = stockAkhir * numPrice;
 
@@ -427,8 +425,8 @@ export const StockLaporanView: React.FC = () => {
       r.stockAwal,
       r.barangKeluar,
       r.stockAkhir,
-      typeof r.hargaSatuan === 'number' && r.hargaSatuan > 0 ? `Rp ${r.hargaSatuan.toLocaleString('id-ID')}` : '-',
-      r.totalNilai > 0 ? `Rp ${r.totalNilai.toLocaleString('id-ID')}` : '-'
+      typeof r.hargaSatuan === 'number' ? `Rp ${r.hargaSatuan.toLocaleString('id-ID')}` : 'Rp 0',
+      `Rp ${(r.totalNilai || 0).toLocaleString('id-ID')}`
     ]);
 
     // Total Row
@@ -442,7 +440,7 @@ export const StockLaporanView: React.FC = () => {
       totalBarangKeluarVolume,
       totalStockAkhir,
       '-',
-      totalEstimasiNilaiStock > 0 ? `Rp ${totalEstimasiNilaiStock.toLocaleString('id-ID')}` : '-'
+      `Rp ${(totalEstimasiNilaiStock || 0).toLocaleString('id-ID')}`
     ]);
 
     autoTable(doc, {
@@ -488,8 +486,8 @@ export const StockLaporanView: React.FC = () => {
         m.namaBarang,
         m.satuan || 'Pcs',
         `+${m.jumlah}`,
-        itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-',
-        totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-',
+        `Rp ${(itemPrice || 0).toLocaleString('id-ID')}`,
+        `Rp ${(totalRp || 0).toLocaleString('id-ID')}`,
         m.petugas || 'Admin'
       ];
     });
@@ -539,8 +537,8 @@ export const StockLaporanView: React.FC = () => {
         m.namaBarang,
         m.satuan || 'Pcs',
         `-${m.jumlah}`,
-        itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-',
-        totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-',
+        `Rp ${(itemPrice || 0).toLocaleString('id-ID')}`,
+        `Rp ${(totalRp || 0).toLocaleString('id-ID')}`,
         sisaStock,
         m.petugas || 'Admin'
       ];
@@ -921,7 +919,7 @@ export const StockLaporanView: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-bold text-slate-900 dark:text-slate-100 font-mono">
-                        {r.totalNilai > 0 ? `Rp ${r.totalNilai.toLocaleString('id-ID')}` : '-'}
+                        Rp {(r.totalNilai || 0).toLocaleString('id-ID')}
                       </td>
                     </tr>
                   );
@@ -946,7 +944,7 @@ export const StockLaporanView: React.FC = () => {
                   -
                 </td>
                 <td className="py-3.5 px-4 text-right text-emerald-700 dark:text-emerald-400 font-mono text-sm">
-                  {totalEstimasiNilaiStock > 0 ? `Rp ${totalEstimasiNilaiStock.toLocaleString('id-ID')}` : '-'}
+                  Rp {(totalEstimasiNilaiStock || 0).toLocaleString('id-ID')}
                 </td>
               </tr>
             </tfoot>
@@ -1045,10 +1043,10 @@ export const StockLaporanView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-slate-600 dark:text-slate-400">
-                        {itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-'}
+                        Rp {(itemPrice || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
-                        {totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-'}
+                        Rp {(totalRp || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/60 text-[#046c4e] dark:text-emerald-400 font-bold text-xs rounded-lg inline-block font-mono">
@@ -1076,7 +1074,7 @@ export const StockLaporanView: React.FC = () => {
                     -
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono text-slate-900 dark:text-white text-sm">
-                    {totalOutboundNilai > 0 ? `Rp ${totalOutboundNilai.toLocaleString('id-ID')}` : '-'}
+                    Rp {(totalOutboundNilai || 0).toLocaleString('id-ID')}
                   </td>
                   <td className="py-3.5 px-4"></td>
                   <td className="py-3.5 px-4"></td>
@@ -1174,10 +1172,10 @@ export const StockLaporanView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-slate-600 dark:text-slate-400">
-                        {itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-'}
+                        Rp {(itemPrice || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
-                        {totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-'}
+                        Rp {(totalRp || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400">
                         {m.sumberSupplier || m.keterangan || '-'}
@@ -1201,7 +1199,7 @@ export const StockLaporanView: React.FC = () => {
                   </td>
                   <td className="py-3.5 px-4 text-right text-xs text-slate-400">-</td>
                   <td className="py-3.5 px-4 text-right font-mono text-slate-900 dark:text-white text-sm">
-                    {totalInboundNilai > 0 ? `Rp ${totalInboundNilai.toLocaleString('id-ID')}` : '-'}
+                    Rp {(totalInboundNilai || 0).toLocaleString('id-ID')}
                   </td>
                   <td className="py-3.5 px-4" colSpan={2}></td>
                 </tr>
@@ -1249,10 +1247,10 @@ export const StockLaporanView: React.FC = () => {
                 <td className="border border-slate-900 p-1.5 text-center font-mono">{r.barangKeluar}</td>
                 <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">{r.stockAkhir}</td>
                 <td className="border border-slate-900 p-1.5 text-center font-mono">
-                  {typeof r.hargaSatuan === 'number' && r.hargaSatuan > 0 ? `Rp ${r.hargaSatuan.toLocaleString('id-ID')}` : '-'}
+                  Rp {((typeof r.hargaSatuan === 'number' ? r.hargaSatuan : 0) || 0).toLocaleString('id-ID')}
                 </td>
                 <td className="border border-slate-900 p-1.5 text-right font-mono">
-                  {r.totalNilai > 0 ? `Rp ${r.totalNilai.toLocaleString('id-ID')}` : '-'}
+                  Rp {(r.totalNilai || 0).toLocaleString('id-ID')}
                 </td>
               </tr>
             ))}
@@ -1267,7 +1265,7 @@ export const StockLaporanView: React.FC = () => {
               <td className="border border-slate-900 p-1.5 text-center font-mono">{totalStockAkhirVolume}</td>
               <td className="border border-slate-900 p-1.5 text-center">-</td>
               <td className="border border-slate-900 p-1.5 text-right font-mono">
-                {totalEstimasiNilaiStock > 0 ? `Rp ${totalEstimasiNilaiStock.toLocaleString('id-ID')}` : '-'}
+                Rp {(totalEstimasiNilaiStock || 0).toLocaleString('id-ID')}
               </td>
             </tr>
           </tfoot>
@@ -1314,10 +1312,10 @@ export const StockLaporanView: React.FC = () => {
                       <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
                       <td className="border border-slate-900 p-1 text-center font-mono font-bold">+{m.jumlah}</td>
                       <td className="border border-slate-900 p-1 text-right font-mono">
-                        {itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-'}
+                        Rp {(itemPrice || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="border border-slate-900 p-1 text-right font-mono font-bold">
-                        {totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-'}
+                        Rp {(totalRp || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="border border-slate-900 p-1">{m.sumberSupplier || m.keterangan || '-'}</td>
                       <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
@@ -1372,10 +1370,10 @@ export const StockLaporanView: React.FC = () => {
                       <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
                       <td className="border border-slate-900 p-1 text-center font-mono font-bold">-{m.jumlah}</td>
                       <td className="border border-slate-900 p-1 text-right font-mono">
-                        {itemPrice > 0 ? `Rp ${itemPrice.toLocaleString('id-ID')}` : '-'}
+                        Rp {(itemPrice || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="border border-slate-900 p-1 text-right font-mono font-bold">
-                        {totalRp > 0 ? `Rp ${totalRp.toLocaleString('id-ID')}` : '-'}
+                        Rp {(totalRp || 0).toLocaleString('id-ID')}
                       </td>
                       <td className="border border-slate-900 p-1 text-center font-mono font-bold">{sisaStock}</td>
                       <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
