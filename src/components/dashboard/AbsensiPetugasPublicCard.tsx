@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Camera,
   CheckCircle2,
   Eye,
@@ -14,6 +15,7 @@ import {
   RotateCcw,
   ShieldCheck,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { safeParseJson } from '../../lib/safeJson';
 
@@ -73,6 +75,9 @@ function calculateHaversineMeters(
 }
 
 export const AbsensiPetugasPublicCard: React.FC = () => {
+  // 0. Modal Portal State (Dashboard displays a launcher button until clicked)
+  const [isPortalOpen, setIsPortalOpen] = useState<boolean>(false);
+
   // 1. PIN Verification State (Privacy-preserving: no roster ever loaded publicly)
   const [pinCode, setPinCode] = useState<string>('');
   const [showPin, setShowPin] = useState<boolean>(false);
@@ -139,6 +144,13 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
     }
   }, []);
 
+  const stopGpsTracking = useCallback(() => {
+    if (watchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  }, []);
+
   const startGpsTracking = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGpsStatus('error');
@@ -148,11 +160,7 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
 
     setGpsStatus('locating');
     setGpsError(null);
-
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+    stopGpsTracking();
 
     const onPosition = (pos: GeolocationPosition) => {
       setCoords({
@@ -186,19 +194,39 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
       timeout: 20000,
       maximumAge: 0,
     });
-  }, []);
+  }, [stopGpsTracking]);
 
   useEffect(() => {
     void fetchTargetLokasi();
+  }, [fetchTargetLokasi]);
+
+  useEffect(() => {
+    if (!isPortalOpen) {
+      stopCamera();
+      stopGpsTracking();
+      return;
+    }
+
+    void fetchTargetLokasi();
     startGpsTracking();
 
-    return () => {
-      stopCamera();
-      if (watchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPortalOpen(false);
       }
     };
-  }, [fetchTargetLokasi, startGpsTracking, stopCamera]);
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      stopCamera();
+      stopGpsTracking();
+    };
+  }, [isPortalOpen, fetchTargetLokasi, startGpsTracking, stopCamera, stopGpsTracking]);
 
   const distanceMeters = useMemo(() => {
     if (!coords) return null;
@@ -415,44 +443,114 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
       !isSubmitting
   );
 
+  const handleClosePortal = () => {
+    stopCamera();
+    stopGpsTracking();
+    setIsPortalOpen(false);
+    setPinCode('');
+    setShowPin(false);
+    setVerifiedOfficer(null);
+    setVerifyError(null);
+    setCapturedPhoto(null);
+    setSubmitError(null);
+    setReceipt(null);
+    setCameraError(null);
+    setGpsStatus('idle');
+    setGpsError(null);
+    setCoords(null);
+  };
+
   return (
-    <section
-      aria-label="Absensi Petugas Scan Wajah dan GPS"
-      className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xs print:hidden"
-    >
-      {/* Card Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+    <>
+      {/* Dashboard Launcher Button Section */}
+      <section
+        aria-label="Tombol Portal Absensi Petugas"
+        className="print:hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
             <UserCheck className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Absensi Petugas (Scan Wajah &amp; GPS)
-              </h2>
-              <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold tabular-nums whitespace-nowrap">
-                Radius Maks {maxRadius}m
-              </span>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-              Masukkan 4 digit PIN ID Petugas Anda, aktifkan GPS akurasi tinggi di area SPPG, dan ambil foto wajah secara langsung.
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Absensi Petugas (Scan Wajah &amp; GPS)
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+              Verifikasi ID Petugas 4 karakter · Radius GPS maks {maxRadius}m · Kamera depan langsung
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => {
-            void fetchTargetLokasi();
-            startGpsTracking();
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          onClick={() => setIsPortalOpen(true)}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
-          <LocateFixed className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Segarkan GPS</span>
+          <UserCheck className="w-4 h-4" />
+          <span>Buka Portal Absensi Petugas</span>
+          <ArrowRight className="w-4 h-4" />
         </button>
-      </div>
+      </section>
+
+      {/* Portal Modal */}
+      {isPortalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 print:hidden"
+          onClick={handleClosePortal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="absensi-portal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xl"
+          >
+            {/* Portal Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2
+                      id="absensi-portal-title"
+                      className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100"
+                    >
+                      Portal Absensi Petugas (Scan Wajah &amp; GPS)
+                    </h2>
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums whitespace-nowrap">
+                      · Radius Maks {maxRadius}m
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Masukkan 4 digit PIN ID Petugas Anda, aktifkan GPS akurasi tinggi di area SPPG, dan ambil foto wajah secara langsung.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void fetchTargetLokasi();
+                    startGpsTracking();
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <LocateFixed className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Segarkan GPS</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClosePortal}
+                  aria-label="Tutup Portal Absensi"
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
       {receipt ? (
         /* Success Receipt */
@@ -497,11 +595,19 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleClosePortal}
+              className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Tutup Portal</span>
+            </button>
             <button
               type="button"
               onClick={handleResetAll}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Absensi Petugas Lain</span>
@@ -853,6 +959,9 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
           </div>
         </div>
       )}
-    </section>
+          </div>
+        </div>
+      )}
+    </>
   );
 };

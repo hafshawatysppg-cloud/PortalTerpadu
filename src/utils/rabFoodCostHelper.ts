@@ -13,7 +13,7 @@ import { OperationType, notifyFirestoreFailure } from '../lib/firestoreHelper';
 
 export const getCleanIngredientKey = (name: string): string => {
   if (!name) return '';
-  return name.toLowerCase().trim();
+  return name.toLowerCase().replace(/\s+/g, ' ').trim();
 };
 
 /**
@@ -50,13 +50,16 @@ export interface PriceSyncContext {
  */
 export const getRabBahanBakuForDate = (dateStr: string): any[] => {
   if (!dateStr) return [];
+  const normalizedTarget = dateStr.slice(0, 10);
   try {
     const allItems = getRabBahanBakuSnapshot();
-    const matched = allItems.filter(
-      (it: any) =>
-        it.tanggalPelaksanaan === dateStr ||
-        (typeof it.periode === 'string' && it.periode.includes(dateStr))
-    );
+    const matched = allItems.filter((it: any) => {
+      const execDate = typeof it.tanggalPelaksanaan === 'string' ? it.tanggalPelaksanaan.slice(0, 10) : '';
+      return (
+        execDate === normalizedTarget ||
+        (typeof it.periode === 'string' && it.periode.includes(normalizedTarget))
+      );
+    });
     return matched;
   } catch (err) {
     console.error('[rabFoodCostHelper] Error reading RAB for date from Firestore store:', dateStr, err);

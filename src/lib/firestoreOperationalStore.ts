@@ -460,6 +460,8 @@ export async function waitForOperationalHydration(): Promise<void> {
   }
 }
 
+export const isOperationalHydrated = (): boolean => state.akuntanConfigsLoaded;
+
 export const getMasterMenusSnapshot = (): MasterMenuRecord[] => {
   if (!storeInitialized) initOperationalFirestoreStore();
   return state.masterMenus;
@@ -782,12 +784,16 @@ export async function updateNutritionPlanPriceInFirestore(
   harga: number
 ): Promise<void> {
   try {
-    const matchedPlans = state.nutritionPlans.filter((p) => p.tanggalPelaksanaan === targetDate);
+    const normTarget = cleanIngredientKey.toLowerCase().replace(/\s+/g, ' ').trim();
+    const matchedPlans = state.nutritionPlans.filter(
+      (p) => (p.tanggalPelaksanaan || '').slice(0, 10) === targetDate.slice(0, 10)
+    );
     for (const plan of matchedPlans) {
       if (Array.isArray(plan.ingredientsData) && plan.id) {
         let changed = false;
         const updatedIngs = plan.ingredientsData.map((ing: any) => {
-          if ((ing.bahanPangan || '').toLowerCase().trim() === cleanIngredientKey) {
+          const ingKey = (ing.bahanPangan || '').toLowerCase().replace(/\s+/g, ' ').trim();
+          if (ingKey === normTarget || (ingKey && normTarget && (ingKey.includes(normTarget) || normTarget.includes(ingKey)))) {
             changed = true;
             return { ...ing, hargaPerKg: harga };
           }
@@ -799,7 +805,7 @@ export async function updateNutritionPlanPriceInFirestore(
           await fetch(`/api/v1/nutrition-plans/${encodeURIComponent(plan.id)}`, {
             method: 'PUT',
             headers: getAuthHeaders(),
-            body: JSON.stringify(sanitizeForFirestore(updatedPlan))
+            body: JSON.stringify(sanitizeForFirestore({ ...updatedPlan, allowPriceSyncOnly: true }))
           });
         }
       }

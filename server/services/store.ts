@@ -5230,6 +5230,7 @@ class EnterpriseDataStore {
 
   public getRekapAbsensiList(): RekapAbsensiHarian[] {
     return [...this.rekapAbsensiList]
+      .filter((abs) => abs.statusRekap === 'Selesai')
       .map((abs) => {
         const items = Array.isArray(abs.items) ? abs.items : [];
         const totalHadir = items.filter((i) => i.statusAbsensi === 'Hadir').length;
@@ -5280,9 +5281,15 @@ class EnterpriseDataStore {
   }
 
   private getOpenCarryOverMasukByKey(tanggal: string): Map<string, { jamShort: string; prevDate: string }> {
-    const prevDate = this.shiftIsoDate(tanggal, -1);
-    const prevScans = this.absensiPetugasRecords.filter(r => r.tanggal === prevDate);
-    const map = new Map<string, { masuk: string[]; hasPulang: boolean }>();
+    const priorDates = new Set([
+      this.shiftIsoDate(tanggal, -3),
+      this.shiftIsoDate(tanggal, -2),
+      this.shiftIsoDate(tanggal, -1)
+    ]);
+    const priorScans = this.absensiPetugasRecords
+      .filter(r => priorDates.has(r.tanggal))
+      .sort((a, b) => `${a.tanggal}T${a.jamAbsen}`.localeCompare(`${b.tanggal}T${b.jamAbsen}`));
+    const openMap = new Map<string, { jamShort: string; prevDate: string } | null>();
 
     const petugasByCode = new Map<string, Petugas>();
     const petugasByNama = new Map<string, Petugas>();
@@ -5291,7 +5298,7 @@ class EnterpriseDataStore {
       if (p.nama) petugasByNama.set(p.nama.trim().toLowerCase(), p);
     }
 
-    for (const rec of prevScans) {
+    for (const rec of priorScans) {
       const codeKey = String(rec.idPetugas || '').trim().toUpperCase();
       const nameKey = String(rec.namaPetugas || '').trim().toLowerCase();
       const matched =
@@ -5299,24 +5306,18 @@ class EnterpriseDataStore {
         (nameKey ? petugasByNama.get(nameKey) : undefined);
       const groupKey = matched ? `PTG:${matched.id}` : codeKey ? `CODE:${codeKey}` : `NAME:${nameKey}`;
 
-      let slot = map.get(groupKey);
-      if (!slot) {
-        slot = { masuk: [], hasPulang: false };
-        map.set(groupKey, slot);
-      }
       const hhmm = String(rec.jamAbsen || '').slice(0, 5);
       if (rec.jenisAbsen === 'PULANG') {
-        slot.hasPulang = true;
+        openMap.set(groupKey, null);
       } else if (hhmm) {
-        slot.masuk.push(hhmm);
+        openMap.set(groupKey, { jamShort: hhmm, prevDate: rec.tanggal });
       }
     }
 
     const result = new Map<string, { jamShort: string; prevDate: string }>();
-    for (const [k, v] of map.entries()) {
-      if (!v.hasPulang && v.masuk.length > 0) {
-        v.masuk.sort();
-        result.set(k, { jamShort: v.masuk[0], prevDate });
+    for (const [k, v] of openMap.entries()) {
+      if (v) {
+        result.set(k, v);
       }
     }
     return result;
@@ -5515,32 +5516,85 @@ class EnterpriseDataStore {
   }
 
   public getRekapAbsensi(tanggal: string): RekapAbsensiHarian {
-    const existing = this.rekapAbsensiList.find(a => a.tanggal === tanggal);
-    if (existing && existing.statusRekap === 'Selesai') {
-      return existing;
+    const faceScanItems = this.buildItemsFromFaceScans(tanggal);
+    const existing = this.rekapAbsensiList.find(a => a.tanggal === tanggal && a.statusRekap === 'Selesai');
+
+    if (existing) {
+      // Periksa apakah ada presensi scan wajah PULANG baru setelah penyimpanan terakhir
+      const mergedItems = [...existing.items];
+      let hasUnsavedFaceUpdates = false;
+
+      for (const scanItem of faceScanItems) {
+        const idx = mergedItems.findIndex(
+          (it) =>
+            it.petugasId === scanItem.petugasId ||
+            it.namaPetugas.trim().toLowerCase() === scanItem.namaPetugas.trim().toLowerCase()
+        );
+        if (idx === -1) {
+          mergedItems.push(scanItem);
+          hasUnsavedFaceUpdates = true;
+        } else if (
+          mergedItems[idx].jamKeluar !== scanItem.jamKeluar &&
+          String(scanItem.keterangan || '').includes('Scan Wajah')
+        ) {
+          mergedItems[idx] = {
+            ...mergedItems[idx],
+            ...scanItem,
+            besaranGaji: mergedItems[idx].besaranGaji || scanItem.besaranGaji
+          };
+          hasUnsavedFaceUpdates = true;
+        }
+      }
+
+      if (!hasUnsavedFaceUpdates) {
+        return existing;
+      }
+
+      const sortedMerged = mergedItems.sort((a, b) =>
+        this.comparePetugasNomor(a.nomorPetugas, b.nomorPetugas)
+      );
+      const totalHadir = sortedMerged.filter((i) => i.statusAbsensi === 'Hadir').length;
+      const totalSetengahHari = sortedMerged.filter((i) => i.statusAbsensi === 'Setengah Hari').length;
+      const totalSakit = sortedMerged.filter((i) => i.statusAbsensi === 'Sakit').length;
+      const totalIzin = sortedMerged.filter((i) => i.statusAbsensi === 'Izin').length;
+      const totalAlpha = sortedMerged.filter((i) => i.statusAbsensi === 'Alpha').length;
+      return {
+        ...existing,
+        totalPetugas: sortedMerged.length,
+        totalHadir,
+        totalSetengahHari,
+        totalSakit,
+        totalIzin,
+        totalAlpha,
+        totalMasuk: totalHadir + totalSetengahHari,
+        totalTidakMasuk: totalSakit + totalIzin + totalAlpha,
+        statusRekap: 'Draft',
+        items: sortedMerged,
+        catatan: 'Ada presensi scan wajah PULANG baru — klik Simpan untuk memperbarui Riwayat Absensi'
+      };
     }
 
     // Sebelum petugas melakukan absen via Scan Wajah & GPS (atau diisi manual), rekap absensi harian kosong ([])
-    const items = this.buildItemsFromFaceScans(tanggal);
+    // dan statusnya tetap Draft (tidak disimpan ke Riwayat Absensi hingga Admin menekan tombol Simpan).
     const cleanDate = tanggal.replace(/-/g, '');
     const draftRekap: RekapAbsensiHarian = {
       id: `ABS-${cleanDate}`,
       tanggal,
       hariTanggalFormatted: formatHariTanggalIndo(tanggal),
-      totalPetugas: items.length,
-      totalHadir: items.length,
+      totalPetugas: faceScanItems.length,
+      totalHadir: faceScanItems.length,
       totalSetengahHari: 0,
       totalSakit: 0,
       totalIzin: 0,
       totalAlpha: 0,
-      totalMasuk: items.length,
+      totalMasuk: faceScanItems.length,
       totalTidakMasuk: 0,
       statusRekap: 'Draft',
-      items,
+      items: faceScanItems,
       catatan:
-        items.length > 0
-          ? 'Rekap absensi otomatis dari Scan Wajah & GPS'
-          : 'Belum ada petugas yang melakukan absen scan wajah pada tanggal ini',
+        faceScanItems.length > 0
+          ? 'Draf Rekap Absensi dari Scan Wajah & GPS (klik Simpan untuk masuk Riwayat Absensi)'
+          : 'Belum ada petugas yang menyelesaikan absen scan wajah pada tanggal ini',
       disinkronkanKeSlipGaji: false
     };
 

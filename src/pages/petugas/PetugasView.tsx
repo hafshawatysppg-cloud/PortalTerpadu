@@ -1989,11 +1989,11 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
                 }`}>
-                  {rekapAbsensi?.statusRekap === 'Selesai' ? '✓ Rekap Tersimpan & Tersinkron ke Akuntan' : '• Draf Rekapitulasi Absensi'}
+                  {rekapAbsensi?.statusRekap === 'Selesai' ? '✓ Tersimpan di Riwayat Absensi' : '• Draf (Belum Disimpan ke Riwayat)'}
                 </span>
               </div>
               <div className="text-[11px] text-slate-500">
-                Menyimpan absensi otomatis memperbarui Riwayat Absensi, Gaji Harian, &amp; Menu Akuntan
+                Data tidak masuk ke Riwayat Absensi sebelum klik Simpan
               </div>
             </div>
           </div>
@@ -2006,11 +2006,10 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
               <div>
                 <h4 className="font-extrabold text-indigo-950 dark:text-indigo-200 text-sm flex items-center gap-2">
-                  <span>Sinkronisasi Otomatis: Absensi Harian → Riwayat Absensi, Gaji Harian &amp; Menu Akuntan</span>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">Otomatis Aktif</span>
+                  <span>Rekap Absensi Harian → Riwayat Absensi, Gaji Harian &amp; Menu Akuntan</span>
                 </h4>
                 <p className="text-slate-600 dark:text-slate-300 text-xs mt-0.5 leading-relaxed">
-                  Sebelum petugas melakukan absen via <strong>Scan Wajah &amp; GPS</strong>, daftar absensi hari ini kosong. Gunakan <strong>Edit / Tambah Karyawan</strong> untuk input manual per petugas atau klik <strong>Tandai Semua Hadir</strong> agar seluruh petugas aktif otomatis terisi. Saat disimpan, hanya petugas berstatus <strong>Hadir (1 Hari)</strong> atau <strong>Setengah Hari (0.5 Hari)</strong> yang dihitung ke Gaji Harian &amp; Menu Akuntan.
+                  Presensi <strong>Scan Wajah &amp; GPS</strong> hanya dihitung setelah petugas menyelesaikan scan <strong>PULANG</strong> (jika melewati pergantian hari, kehadiran otomatis tercatat pada tanggal <strong>PULANG</strong>). Data draf belum masuk ke <strong>Riwayat Absensi</strong> sampai Anda menekan tombol <strong>Simpan</strong>. Anda juga dapat mengisi manual lewat <strong>Edit / Tambah Karyawan</strong> atau <strong>Tandai Semua Hadir</strong>.
                 </p>
               </div>
             </div>

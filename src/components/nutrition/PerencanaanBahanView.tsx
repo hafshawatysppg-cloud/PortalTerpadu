@@ -64,7 +64,16 @@ import { MultiGroupWorksheetTable } from './MultiGroupWorksheetTable';
 import { RekapBufferTable } from './RekapBufferTable';
 import { OfficialPdfPrintModal } from './OfficialPdfPrintModal';
 import { MasterMenuRecord, initialMasterMenuRecords } from '../../types/masterMenu';
-import { getMasterMenusSnapshot } from '../../lib/firestoreOperationalStore';
+import {
+  getMasterMenusSnapshot,
+  isOperationalHydrated,
+  subscribeOperationalSlice,
+  waitForOperationalHydration
+} from '../../lib/firestoreOperationalStore';
+import {
+  getRabBahanBakuForDate,
+  syncAllIngredientsWithRabDate
+} from '../../utils/rabFoodCostHelper';
 
 interface PerencanaanBahanViewProps {
   currentPath?: string;
@@ -121,6 +130,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
   const [kepalaSppgName, setKepalaSppgName] = useState<string>('Sri Rohayu, S. Pd');
   const [planStatus, setPlanStatus] = useState<'Draft' | 'Dalam Perhitungan' | 'Final' | 'Disetujui' | 'Selesai' | 'Revisi'>('Draft');
   const [hasPlanningActivity, setHasPlanningActivity] = useState<boolean>(false);
+  const [rabSyncVersion, setRabSyncVersion] = useState<number>(0);
 
   // Real-time synchronization state (Tugas Divisi & Penerima Manfaat)
   const [tugasDivisiMenuHarian, setTugasDivisiMenuHarian] = useState<string>('');
@@ -211,6 +221,13 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
   useEffect(() => {
     fetchInitialData();
+    const unsubRab = subscribeOperationalSlice('rabBahanBaku', () => setRabSyncVersion(v => v + 1));
+    const unsubCfg = subscribeOperationalSlice('akuntanConfigs', () => setRabSyncVersion(v => v + 1));
+    void waitForOperationalHydration().then(() => setRabSyncVersion(v => v + 1));
+    return () => {
+      unsubRab();
+      unsubCfg();
+    };
   }, []);
 
   // Real-time synchronization fetcher for selected tanggalPelaksanaan
@@ -246,7 +263,8 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
         setTargetCounts(resolvedTargetCounts);
 
-        // Retrieve Master Menu for this target date (empty if no master menu)
+        // Pastikan store Akuntan RAB sudah terhidrasi sebelum menarik harga dasar
+        await waitForOperationalHydration();
         const masterMenuForDate = getMasterMenuForDate(targetDate);
 
         if (existingPlanForDate) {
@@ -260,7 +278,13 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           setNutritionistName(existingPlanForDate.nutritionistName || 'Fitria, S. ST');
           setKepalaSppgName(existingPlanForDate.kepalaSppgName || 'Sri Rohayu, S. Pd');
           setPlanStatus(existingPlanForDate.status || 'Draft');
-          setIngredients(Array.isArray(existingPlanForDate.ingredientsData) ? existingPlanForDate.ingredientsData : []);
+          const rawIngredients = Array.isArray(existingPlanForDate.ingredientsData) ? existingPlanForDate.ingredientsData : [];
+          if (rawIngredients.length > 0 && (isOperationalHydrated() || getRabBahanBakuForDate(targetDate).length > 0)) {
+            const { updatedIngredients } = syncAllIngredientsWithRabDate(rawIngredients, targetDate);
+            setIngredients(updatedIngredients);
+          } else {
+            setIngredients(rawIngredients);
+          }
           setHasPlanningActivity(true);
         } else {
           // No saved plan for this date in Riwayat Dokumen -> Worksheet table must be empty!
@@ -298,6 +322,18 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
       fetchSyncContextForDate(tanggalPelaksanaan, false);
     }
   }, [tanggalPelaksanaan, hasAutoSyncedDate]);
+
+  // Auto-sinkronkan harga dasar dari RAB Bahan Baku sesuai tanggal dipilih saat berada di luar tab kalkulator (MultiGroupWorksheetTable menangani tab kalkulator)
+  useEffect(() => {
+    if (activeTab === 'kalkulator') return;
+    if (!tanggalPelaksanaan || ingredients.length === 0) return;
+    if (!isOperationalHydrated() && getRabBahanBakuForDate(tanggalPelaksanaan).length === 0) return;
+    const { updatedIngredients } = syncAllIngredientsWithRabDate(ingredients, tanggalPelaksanaan);
+    const hasChanged = updatedIngredients.some((u, idx) => (u.hargaPerKg || 0) !== (ingredients[idx]?.hargaPerKg || 0));
+    if (hasChanged) {
+      setIngredients(updatedIngredients);
+    }
+  }, [activeTab, tanggalPelaksanaan, ingredients, rabSyncVersion]);
 
   // Sync targets only (Penerima Manfaat)
   const handleSyncBeneficiariesOnly = async () => {
@@ -469,7 +505,12 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
     setHasPlanningActivity(true);
 
     if (plan.ingredientsData && Array.isArray(plan.ingredientsData)) {
-      setIngredients(plan.ingredientsData);
+      if (isOperationalHydrated() || getRabBahanBakuForDate(plan.tanggalPelaksanaan).length > 0) {
+        const { updatedIngredients } = syncAllIngredientsWithRabDate(plan.ingredientsData, plan.tanggalPelaksanaan);
+        setIngredients(updatedIngredients);
+      } else {
+        setIngredients(plan.ingredientsData);
+      }
     } else {
       setIngredients([]);
     }
@@ -1279,6 +1320,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           ingredients={ingredients}
           targetCounts={targetCounts}
           onChangeIngredients={setIngredients}
+          isReadOnly={Boolean(isPlanFinalized)}
         />
       )}
 

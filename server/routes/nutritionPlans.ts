@@ -622,9 +622,80 @@ router.put('/:id', (req: Request, res: Response): void => {
 
   const existing = dbStore.nutritionPlans[idx];
   if (existing.status === 'Final' && !req.body.allowRevision) {
-    res.status(403).json({
-      success: false,
-      message: `Perencanaan menu "${existing.menuName}" sudah berstatus FINAL & TERKUNCI. Buka kunci revisi terlebih dahulu untuk mengubah data.`
+    if (!req.body.allowPriceSyncOnly) {
+      res.status(403).json({
+        success: false,
+        message: `Perencanaan menu "${existing.menuName}" sudah berstatus FINAL & TERKUNCI. Buka kunci revisi terlebih dahulu untuk mengubah data.`
+      });
+      return;
+    }
+
+    // Izinkan hanya sinkronisasi harga dasar dari RAB Bahan Baku sambil mempertahankan seluruh struktur terkunci
+    const incomingIngs = Array.isArray(req.body.ingredientsData) ? req.body.ingredientsData : [];
+    const priceByKey = new Map<string, number>();
+    incomingIngs.forEach((ing: any) => {
+      const key = String(ing?.bahanPangan || ing?.ingredientName || '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (key) {
+        priceByKey.set(key, Math.max(0, Number(ing?.hargaPerKg) || 0));
+      }
+    });
+
+    const existingIngs = Array.isArray((existing as any).ingredientsData) ? (existing as any).ingredientsData : [];
+    const syncedIngs = existingIngs.map((ing: any) => {
+      const key = String(ing?.bahanPangan || ing?.ingredientName || '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (key && priceByKey.has(key)) {
+        return { ...ing, hargaPerKg: priceByKey.get(key)! };
+      }
+      return ing;
+    });
+
+    const existingItems = dbStore.nutritionPlanItems.filter(i => i.planId === id);
+    existingItems.forEach((item) => {
+      const itemKey = String(item.ingredientName || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      if (itemKey && priceByKey.has(itemKey)) {
+        const nextPrice = priceByKey.get(itemKey)!;
+        item.pricePerKg = nextPrice;
+        item.totalPrice = Math.round((Number(item.requiredKg) || 0) * nextPrice);
+      }
+    });
+
+    let syncedTotalCost = existingItems.reduce((acc, curr) => acc + (Number(curr.totalPrice) || 0), 0);
+    if (syncedTotalCost === 0 && syncedIngs.length > 0 && (existing as any).targetCountsConfig) {
+      const tc = (existing as any).targetCountsConfig;
+      syncedTotalCost = syncedIngs.reduce((acc: number, it: any) => {
+        const bdd = Number(it.bddPercent) || 100;
+        const safeBdd = bdd > 0 ? bdd / 100 : 1;
+        const calcKg = (net: number, count: number) => (((net / safeBdd) * count) / 1000);
+        const totalKg =
+          calcKg(Number(it.porsiKecilNet) || 0, Number(tc.porsiKecil) || 0) +
+          calcKg(Number(it.porsiBesarNet) || 0, Number(tc.porsiBesar) || 0) +
+          calcKg(Number(it.balitaNet) || 0, Number(tc.balita) || 0) +
+          calcKg(Number(it.bumilBusuiNet) || 0, Number(tc.bumilBusui) || 0);
+        const plusBuf = totalKg + totalKg * 0.05;
+        return acc + Math.round(plusBuf * (Number(it.hargaPerKg) || 0));
+      }, 0);
+    }
+
+    dbStore.nutritionPlans[idx] = {
+      ...existing,
+      ingredientsData: syncedIngs,
+      totalCost: syncedTotalCost || existing.totalCost,
+      updatedAt: new Date().toISOString()
+    } as NutritionPlan;
+
+    res.json({
+      success: true,
+      message: 'Harga dasar RAB pada perencanaan terkunci berhasil disinkronkan',
+      data: {
+        ...dbStore.nutritionPlans[idx],
+        items: existingItems
+      }
     });
     return;
   }

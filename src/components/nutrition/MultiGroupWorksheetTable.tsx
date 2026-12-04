@@ -29,9 +29,15 @@ import {
   getHargaDasarFromRab, 
   syncHargaDasarToRab,
   getActiveRabFilterDate,
+  getRabBahanBakuForDate,
   syncAllIngredientsWithRabDate,
   PriceSyncSourceMode
 } from '../../utils/rabFoodCostHelper';
+import {
+  isOperationalHydrated,
+  subscribeOperationalSlice,
+  waitForOperationalHydration
+} from '../../lib/firestoreOperationalStore';
 
 interface MultiGroupWorksheetTableProps {
   ingredients: MultiGroupIngredientItem[];
@@ -81,18 +87,33 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
   // Mode sinkronisasi sumber harga RAB: pelaksanaan atau filter RAB akuntan
   const [priceSyncMode, setPriceSyncMode] = useState<PriceSyncSourceMode>('pelaksanaan');
   const [syncNotification, setSyncNotification] = useState<string | null>(null);
+  const [rabVersion, setRabVersion] = useState<number>(0);
+
+  React.useEffect(() => {
+    const unsubRab = subscribeOperationalSlice('rabBahanBaku', () => setRabVersion(v => v + 1));
+    const unsubCfg = subscribeOperationalSlice('akuntanConfigs', () => setRabVersion(v => v + 1));
+    void waitForOperationalHydration().then(() => setRabVersion(v => v + 1));
+    return () => {
+      unsubRab();
+      unsubCfg();
+    };
+  }, []);
 
   // Ambil tanggal filter aktif di menu RAB Akuntan
   const rabFilterDate = getActiveRabFilterDate();
 
+  // Jika Food Cost terkunci (Final), selalu gunakan tanggal pelaksanaan terpilih sebagai acuan RAB otomatis
+  const activeSyncMode: PriceSyncSourceMode = isReadOnly ? 'pelaksanaan' : priceSyncMode;
+
   // Tanggal acuan aktif untuk menarik data harga dari RAB
   const effectivePriceDate = React.useMemo(() => {
-    if (priceSyncMode === 'filter_rab' && rabFilterDate) return rabFilterDate;
+    if (activeSyncMode === 'filter_rab' && rabFilterDate) return rabFilterDate;
     return tanggalPelaksanaan || rabFilterDate || '2026-11-01';
-  }, [priceSyncMode, rabFilterDate, tanggalPelaksanaan]);
+  }, [activeSyncMode, rabFilterDate, tanggalPelaksanaan]);
 
   // Handler sinkronisasi ulang seluruh harga dasar dari RAB untuk tanggal terpilih
   const handleSyncAllPricesFromRab = (targetDateToUse?: string) => {
+    if (isReadOnly) return;
     const dateToUse = targetDateToUse || effectivePriceDate;
     const { updatedIngredients, filledCount, emptyCount } = syncAllIngredientsWithRabDate(ingredients, dateToUse);
     onChangeIngredients(updatedIngredients);
@@ -100,16 +121,16 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
     setTimeout(() => setSyncNotification(null), 4000);
   };
 
-  // Auto-sync harga dasar saat effectivePriceDate berubah
+  // Auto-sync harga dasar dari RAB Bahan Baku saat tanggal, daftar bahan, atau data RAB Akuntan berubah (berjalan meski menu terkunci)
   React.useEffect(() => {
-    if (effectivePriceDate && ingredients.length > 0) {
-      const { updatedIngredients } = syncAllIngredientsWithRabDate(ingredients, effectivePriceDate);
-      const hasChanged = updatedIngredients.some((u, idx) => (u.hargaPerKg || 0) !== (ingredients[idx]?.hargaPerKg || 0));
-      if (hasChanged) {
-        onChangeIngredients(updatedIngredients);
-      }
+    if (!effectivePriceDate || ingredients.length === 0) return;
+    if (!isOperationalHydrated() && getRabBahanBakuForDate(effectivePriceDate).length === 0) return;
+    const { updatedIngredients } = syncAllIngredientsWithRabDate(ingredients, effectivePriceDate);
+    const hasChanged = updatedIngredients.some((u, idx) => (u.hargaPerKg || 0) !== (ingredients[idx]?.hargaPerKg || 0));
+    if (hasChanged) {
+      onChangeIngredients(updatedIngredients);
     }
-  }, [effectivePriceDate]);
+  }, [effectivePriceDate, ingredients, rabVersion]);
 
   // Group master bahan by kategori for easy selection
   const masterByCategory = React.useMemo(() => {
@@ -602,61 +623,71 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                 </span>
               </div>
               <p className="text-[11px] text-teal-700 dark:text-teal-300">
-                Harga dasar terhubung langsung dengan RAB. Jika di RAB belum terisi pada tanggal ini, harga dasar akan kosong.
+                {isReadOnly
+                  ? `Menu berstatus terkunci (tidak dapat diedit manual), namun harga dasar tetap terisi otomatis mengacu pada RAB Bahan Baku tanggal ${effectivePriceDate}.`
+                  : 'Harga dasar terhubung langsung dengan RAB. Jika di RAB belum terisi pada tanggal ini, harga dasar akan kosong.'}
               </p>
             </div>
           </div>
 
           {/* Opsi Pilihan Tanggal Sumber Sinkronisasi */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Sinkronkan ke:</span>
-            
-            {/* Tombol Opsi: Tanggal Pelaksanaan */}
-            <button
-              type="button"
-              onClick={() => {
-                setPriceSyncMode('pelaksanaan');
-                handleSyncAllPricesFromRab(tanggalPelaksanaan);
-              }}
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
-                priceSyncMode === 'pelaksanaan'
-                  ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-              }`}
-              title={`Sinkronkan harga dengan RAB tanggal pelaksanaan (${tanggalPelaksanaan || '-'})`}
-            >
-              <Calendar className="w-3 h-3" />
-              <span>Tgl Pelaksanaan ({tanggalPelaksanaan || '-'})</span>
-            </button>
+            {isReadOnly ? (
+              <span className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200 border border-amber-300 dark:border-amber-800">
+                Mode Terkunci • Auto-Sync RAB ({effectivePriceDate})
+              </span>
+            ) : (
+              <>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Sinkronkan ke:</span>
 
-            {/* Tombol Opsi: Filter Tanggal RAB Akuntan */}
-            <button
-              type="button"
-              onClick={() => {
-                setPriceSyncMode('filter_rab');
-                handleSyncAllPricesFromRab(rabFilterDate);
-              }}
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
-                priceSyncMode === 'filter_rab'
-                  ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-              }`}
-              title={`Sinkronkan harga dengan filter tanggal aktif di RAB Akuntan (${rabFilterDate})`}
-            >
-              <TrendingUp className="w-3 h-3" />
-              <span>Filter RAB Akuntan ({rabFilterDate})</span>
-            </button>
+                {/* Tombol Opsi: Tanggal Pelaksanaan */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceSyncMode('pelaksanaan');
+                    handleSyncAllPricesFromRab(tanggalPelaksanaan);
+                  }}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                    activeSyncMode === 'pelaksanaan'
+                      ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                  title={`Sinkronkan harga dengan RAB tanggal pelaksanaan (${tanggalPelaksanaan || '-'})`}
+                >
+                  <Calendar className="w-3 h-3" />
+                  <span>Tgl Pelaksanaan ({tanggalPelaksanaan || '-'})</span>
+                </button>
 
-            {/* Tombol Aksi Langsung Tarik Ulang */}
-            <button
-              type="button"
-              onClick={() => handleSyncAllPricesFromRab(effectivePriceDate)}
-              className="px-3 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl text-[11px] flex items-center gap-1 shadow-xs cursor-pointer active:scale-95 transition-all"
-              title="Tarik & sinkronkan ulang seluruh harga dasar dari RAB"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>⚡ Sinkronkan Harga</span>
-            </button>
+                {/* Tombol Opsi: Filter Tanggal RAB Akuntan */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceSyncMode('filter_rab');
+                    handleSyncAllPricesFromRab(rabFilterDate);
+                  }}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                    activeSyncMode === 'filter_rab'
+                      ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                  title={`Sinkronkan harga dengan filter tanggal aktif di RAB Akuntan (${rabFilterDate})`}
+                >
+                  <TrendingUp className="w-3 h-3" />
+                  <span>Filter RAB Akuntan ({rabFilterDate})</span>
+                </button>
+
+                {/* Tombol Aksi Langsung Tarik Ulang */}
+                <button
+                  type="button"
+                  onClick={() => handleSyncAllPricesFromRab(effectivePriceDate)}
+                  className="px-3 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl text-[11px] flex items-center gap-1 shadow-xs cursor-pointer active:scale-95 transition-all"
+                  title="Tarik & sinkronkan ulang seluruh harga dasar dari RAB"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Sinkronkan Harga</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 

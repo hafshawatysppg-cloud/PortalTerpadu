@@ -112,15 +112,17 @@ router.get('/absensi', async (req: Request, res: Response) => {
     }).format(new Date());
     const tanggal = (typeof req.query.tanggal === 'string' && req.query.tanggal.trim()) || wibToday;
     const parts = tanggal.split('-').map(Number);
-    let prevDateStr = tanggal;
+    const queryDates = [tanggal];
     if (parts.length === 3 && !parts.some(isNaN)) {
-      const prevUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]) - 86_400_000;
-      const d = new Date(prevUtc);
       const pad = (n: number) => String(n).padStart(2, '0');
-      prevDateStr = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+      for (const offset of [-1, -2, -3]) {
+        const utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + offset * 86_400_000;
+        const d = new Date(utc);
+        queryDates.push(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`);
+      }
     }
 
-    const mysqlScans = await mysqlAbsensiPetugas.list({ dates: [tanggal, prevDateStr] }).catch(() => null);
+    const mysqlScans = await mysqlAbsensiPetugas.list({ dates: queryDates }).catch(() => null);
     if (Array.isArray(mysqlScans) && mysqlScans.length > 0) {
       dbStore.mergeAbsensiWajahRecords(mysqlScans);
     }
