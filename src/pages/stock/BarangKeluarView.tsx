@@ -142,8 +142,8 @@ export const BarangKeluarView: React.FC = () => {
 
       const data = await res.json();
       if (data.success) {
-        if (data.data?.isOutOfStock || data.data?.isPurged || data.data?.barangUpdated?.stokSekarang <= 0) {
-          setSuccessMsg(`Barang "${selectedBarang.namaBarang}" pada tanggal ${formatIndoDate(tanggalKeluar)} kini memiliki stok 0 (Stok Habis) dan tetap tampil di Master Stok & Laporan Stock Opname.`);
+        if (data.data?.isPurged || data.data?.isOutOfStock || data.data?.barangUpdated?.stokSekarang <= 0) {
+          setSuccessMsg(`Barang "${selectedBarang.namaBarang}" pada tanggal ${formatIndoDate(tanggalKeluar)} telah HABIS (Stock Akhir 0) dan otomatis dihapus dari daftar barang. Riwayat pengeluaran tetap tersimpan di History Barang Keluar.`);
         } else {
           setSuccessMsg(`Berhasil mencatat pengeluaran ${selectedBarang.namaBarang} (${formatIndoDate(tanggalKeluar)}) sebanyak ${calculatedJumlahKeluar} ${selectedBarang.satuan}. Sisa stok kini: ${data.data.barangUpdated.stokSekarang} ${selectedBarang.satuan}.`);
         }
@@ -449,9 +449,9 @@ export const BarangKeluarView: React.FC = () => {
                       <span>Barang Keluar = <b>{calculatedJumlahKeluar} {selectedBarang.satuan}</b></span>
                     </div>
                     {Number(sisaStokInput) <= 0 && (
-                      <div className="text-[11px] bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 p-2 rounded-xl font-bold flex items-center gap-1.5 mt-1">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span>Sisa 0 (Habis): Stok akan tercatat 0 (Stok Habis) dan tetap tampil pada Master Stok &amp; Laporan Stock Opname.</span>
+                      <div className="text-[11px] bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 p-2 rounded-xl font-bold flex items-center gap-1.5 mt-1">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                        <span>Sisa 0 (Habis): Barang akan otomatis dihapus dari daftar barang saat disimpan, riwayat keluar tetap tersimpan.</span>
                       </div>
                     )}
                   </div>

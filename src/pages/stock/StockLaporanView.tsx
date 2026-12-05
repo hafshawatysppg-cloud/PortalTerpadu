@@ -233,63 +233,68 @@ export const StockLaporanView: React.FC = () => {
       .sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
   }, [movementsInPeriod, searchQuery, selectedKategori, barangList]);
 
-  // Calculate per-item statistics for the main report table
+  // Calculate per-item statistics for the main report table (hapus/sembunyikan baris dengan Stock Akhir <= 0)
   const reportRows = useMemo(() => {
     const roundQty = (val: number) => Math.round(val * 1000) / 1000;
 
-    return filteredBarang.map((b, idx) => {
-      const itemMovements = movementsInPeriod.filter(
-        m => m.barangId === b.id || m.kodeBarang === b.kodeBarang
-      );
+    return filteredBarang
+      .map((b) => {
+        const itemMovements = movementsInPeriod.filter(
+          m => m.barangId === b.id || m.kodeBarang === b.kodeBarang
+        );
 
-      const barangKeluarCount = roundQty(
-        itemMovements
+        const barangKeluarCount = roundQty(
+          itemMovements
+            .filter(m => m.jenis === 'Keluar')
+            .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0)
+        );
+
+        // Jika endDate sebelum hari ini, sesuaikan stockAkhir terhadap mutasi Masuk/Keluar setelah endDate
+        const itemMovementsAfterEnd = endDate
+          ? movements.filter(m => {
+              const isSameItem = m.barangId === b.id || m.kodeBarang === b.kodeBarang;
+              if (!isSameItem) return false;
+              const mDate = (m.tanggal || '').split(' ')[0];
+              return mDate > endDate;
+            })
+          : [];
+
+        const keluarAfterEnd = itemMovementsAfterEnd
           .filter(m => m.jenis === 'Keluar')
-          .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0)
-      );
+          .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
 
-      // Jika endDate sebelum hari ini, sesuaikan stockAkhir terhadap mutasi Masuk/Keluar setelah endDate
-      const itemMovementsAfterEnd = endDate
-        ? movements.filter(m => {
-            const isSameItem = m.barangId === b.id || m.kodeBarang === b.kodeBarang;
-            if (!isSameItem) return false;
-            const mDate = (m.tanggal || '').split(' ')[0];
-            return mDate > endDate;
-          })
-        : [];
+        const masukAfterEnd = itemMovementsAfterEnd
+          .filter(m => m.jenis === 'Masuk')
+          .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
 
-      const keluarAfterEnd = itemMovementsAfterEnd
-        .filter(m => m.jenis === 'Keluar')
-        .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
+        const liveMasterStock = Number(b.stokSekarang) || 0;
+        const stockAkhir = Math.max(0, roundQty(liveMasterStock + keluarAfterEnd - masukAfterEnd));
 
-      const masukAfterEnd = itemMovementsAfterEnd
-        .filter(m => m.jenis === 'Masuk')
-        .reduce((sum, m) => sum + (Number(m.jumlah) || 0), 0);
+        // Stock Awal = Barang Masuk + Sisa Stok Sebelumnya (= Master Stok sebelum Barang Keluar)
+        const stockAwal = Math.max(0, roundQty(stockAkhir + barangKeluarCount));
 
-      const liveMasterStock = Number(b.stokSekarang) || 0;
-      const stockAkhir = Math.max(0, roundQty(liveMasterStock + keluarAfterEnd - masukAfterEnd));
+        const currentPrice = customPrices[b.id] !== undefined ? customPrices[b.id] : (Number(b.hargaSatuan) || 0);
+        const numPrice = typeof currentPrice === 'number' ? currentPrice : 0;
+        const totalNilai = stockAkhir * numPrice;
 
-      // Stock Awal = Barang Masuk + Sisa Stok Sebelumnya (= Master Stok sebelum Barang Keluar)
-      const stockAwal = Math.max(0, roundQty(stockAkhir + barangKeluarCount));
-
-      const currentPrice = customPrices[b.id] !== undefined ? customPrices[b.id] : (Number(b.hargaSatuan) || 0);
-      const numPrice = typeof currentPrice === 'number' ? currentPrice : 0;
-      const totalNilai = stockAkhir * numPrice;
-
-      return {
+        return {
+          item: b,
+          stockAwal,
+          barangKeluar: barangKeluarCount,
+          stockAkhir,
+          hargaSatuan: currentPrice,
+          totalNilai
+        };
+      })
+      .filter((r) => r.stockAkhir > 0)
+      .map((r, idx) => ({
         no: idx + 1,
-        item: b,
-        stockAwal,
-        barangKeluar: barangKeluarCount,
-        stockAkhir,
-        hargaSatuan: currentPrice,
-        totalNilai
-      };
-    });
+        ...r
+      }));
   }, [filteredBarang, movements, movementsInPeriod, endDate, customPrices]);
 
   // KPI Summary Calculations
-  const totalBahanBakuCount = filteredBarang.length;
+  const totalBahanBakuCount = reportRows.length;
   const totalBarangKeluarVolume = reportRows.reduce((sum, r) => sum + r.barangKeluar, 0);
   const totalStockAkhirVolume = reportRows.reduce((sum, r) => sum + r.stockAkhir, 0);
   const totalEstimasiNilaiStock = reportRows.reduce((sum, r) => sum + r.totalNilai, 0);
