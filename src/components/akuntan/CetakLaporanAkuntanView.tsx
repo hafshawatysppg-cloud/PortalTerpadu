@@ -32,6 +32,7 @@ import {
 } from '../../utils/akuntanLaporanPdfHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface CetakLaporanAkuntanViewProps {
   selectedDate: string;
@@ -812,17 +813,8 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
         )}
 
         {/* TANDA TANGAN RESMI */}
-        <div className="grid grid-cols-2 gap-6 pt-6 border-t border-slate-200 text-center text-xs">
-          <div>
-            <div className="text-slate-600">Disusun Oleh, Akuntan SPPG</div>
-            <div className="h-14" />
-            <div className="font-bold underline text-slate-900">Akuntan / Bagian Keuangan SPPG</div>
-          </div>
-          <div>
-            <div className="text-slate-600">Mengetahui, Kepala SPPG</div>
-            <div className="h-14" />
-            <div className="font-bold underline text-slate-900">Sri Rohayu, S.Pd</div>
-          </div>
+        <div className="pt-4 border-t border-slate-200">
+          <DocumentSignatures documentTypeId="laporan-keuangan" className="mt-2 pt-2" />
         </div>
       </div>
     </div>

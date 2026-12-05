@@ -13,7 +13,13 @@ import {
   MasterSignature
 } from '../types/documentTemplate';
 import { MasterDivisi } from '../types';
-import { resolveBastFasilitasSigners } from './divisiDistribusiHelper';
+import {
+  resolveBastFasilitasSigners,
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  buildOfficialThreeColumnSignatureHtml,
+  drawOfficialThreeColumnSignaturePdf
+} from './divisiDistribusiHelper';
 import { safeParseJson } from '../lib/safeJson';
 
 /**
@@ -859,13 +865,16 @@ export async function printRekapPicSekolahA4(
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
 
-  const sigList = resolveActiveSignaturesFromTemplate(config);
-  const sigImages = await Promise.all(
-    sigList.map(async (sig) => ({
-      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : '',
-      stampUrl: sig.stampImageUrl ? await loadImageAsPngDataUrl(sig.stampImageUrl) : ''
-    }))
-  );
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const [c1Sig, c1Stamp, c2Sig, c2Stamp, c3Sig, c3Stamp] = await Promise.all([
+    officialSigners.col1.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col1.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col1.stampImageUrl ? loadImageAsPngDataUrl(officialSigners.col1.stampImageUrl) : Promise.resolve(''),
+    officialSigners.col2.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col2.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col2.stampImageUrl ? loadImageAsPngDataUrl(officialSigners.col2.stampImageUrl) : Promise.resolve(''),
+    officialSigners.col3.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col3.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col3.stampImageUrl ? loadImageAsPngDataUrl(officialSigners.col3.stampImageUrl) : Promise.resolve('')
+  ]);
 
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
@@ -904,23 +913,16 @@ export async function printRekapPicSekolahA4(
           )
           .join('');
 
-  const sigColsHtml = sigList
-    .map((sig, i) => {
-      const imgs = sigImages[i];
-      const dateHeader = i === sigList.length - 1 ? `${escapeHtml(kotaLabel)}, ${escapeHtml(tglLabel)}<br/>` : '&nbsp;<br/>';
-      return `
-        <div class="sig-col">
-          <div class="sig-meta">${dateHeader}<strong>${escapeHtml(sig.keterangan || 'Mengetahui')}</strong><br/><span>${escapeHtml(sig.jabatan)}</span></div>
-          <div class="sig-area">
-            ${imgs?.stampUrl ? `<img src="${escapeHtml(imgs.stampUrl)}" class="sig-stamp" alt="Stempel" />` : ''}
-            ${imgs?.sigUrl ? `<img src="${escapeHtml(imgs.sigUrl)}" class="sig-img" alt="TTD" />` : ''}
-          </div>
-          <div class="sig-name">${escapeHtml(sig.nama)}</div>
-          ${sig.nip ? `<div class="sig-nip">NIP/ID: ${escapeHtml(sig.nip)}</div>` : ''}
-        </div>
-      `;
-    })
-    .join('');
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 22,
+    fontSizePt: '8.8pt',
+    gapHeightPx: 54,
+    imageMap: {
+      col1: { sigUrl: c1Sig, stampUrl: c1Stamp },
+      col2: { sigUrl: c2Sig, stampUrl: c2Stamp },
+      col3: { sigUrl: c3Sig, stampUrl: c3Stamp }
+    }
+  });
 
   const footerHtml = config.footer?.showFooter
     ? `<div class="doc-footer">
@@ -957,13 +959,6 @@ export async function printRekapPicSekolahA4(
     table.rpt .empty { text-align: center; font-style: italic; color: #64748b; padding: 14px; }
     table.rpt tfoot td { background: #f0fdfa; font-weight: 800; border-top: 2px solid #0f766e; color: #0f172a; }
     .terbilang-box { margin-top: 8px; padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-size: 8.5pt; font-style: italic; }
-    .sigs { display: grid; grid-template-columns: repeat(${sigList.length}, 1fr); gap: 16px; margin-top: 22px; text-align: center; page-break-inside: avoid; font-size: 8.8pt; }
-    .sig-meta { line-height: 1.35; }
-    .sig-area { position: relative; height: 58px; display: flex; align-items: center; justify-content: center; margin: 4px 0; }
-    .sig-img { max-height: 52px; max-width: 130px; object-fit: contain; position: relative; z-index: 2; }
-    .sig-stamp { max-height: 52px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 24%; z-index: 1; }
-    .sig-name { font-weight: 800; text-decoration: underline; }
-    .sig-nip { font-size: 7.8pt; color: #475569; }
     .doc-footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: #475569; }
     .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
   </style>
@@ -1006,7 +1001,7 @@ export async function printRekapPicSekolahA4(
   <div class="terbilang-box">
     <strong>Terbilang:</strong> "# ${escapeHtml(terbilang(totalInsentif))} Rupiah #"
   </div>
-  <div class="sigs">${sigColsHtml}</div>
+  ${sigBlockHtml}
   ${footerHtml}
 </body>
 </html>`;
@@ -1043,12 +1038,13 @@ export async function downloadRekapPicSekolahPdf(
 ): Promise<void> {
   const config = await resolveMasterDocumentTemplateConfig(options.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const sigList = resolveActiveSignaturesFromTemplate(config);
-  const sigImages = await Promise.all(
-    sigList.map(async (sig) => ({
-      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : ''
-    }))
-  );
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const [c1Sig, c2Sig, c3Sig] = await Promise.all([
+    officialSigners.col1.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col1.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col2.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col2.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col3.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col3.signatureImageUrl) : Promise.resolve('')
+  ]);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -1191,47 +1187,19 @@ export async function downloadRekapPicSekolahPdf(
   doc.setTextColor(30, 41, 59);
   doc.text(`Terbilang: "# ${terbilang(totalInsentif)} Rupiah #"`, marginX + 3, afterY + 6.2);
 
-  // Signatures block synced with Master Template
-  const sigY = afterY + 18;
-  const colW = (pageWidth - marginX * 2) / sigList.length;
-
-  sigList.forEach((sig, i) => {
-    const cx = marginX + colW * i + colW / 2;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.2);
-    doc.setTextColor(30, 41, 59);
-
-    if (i === sigList.length - 1) {
-      doc.text(`${kotaLabel}, ${tglLabel}`, cx, sigY - 4, { align: 'center' });
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.text(sig.keterangan || 'Mengetahui', cx, sigY, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    doc.text(sig.jabatan, cx, sigY + 4, { align: 'center' });
-
-    const imgData = sigImages[i]?.sigUrl;
-    if (imgData) {
-      try {
-        doc.addImage(imgData, getImageFormatFromDataUrl(imgData), cx - 14, sigY + 6, 28, 14);
-      } catch {
-        // ignore invalid signature image
-      }
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.2);
-    doc.text(sig.nama, cx, sigY + 24, { align: 'center' });
-    const nw = doc.getTextWidth(sig.nama);
-    doc.setDrawColor(30, 41, 59);
-    doc.setLineWidth(0.25);
-    doc.line(cx - nw / 2, sigY + 25, cx + nw / 2, sigY + 25);
-
-    if (sig.nip) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
-      doc.setTextColor(71, 85, 105);
-      doc.text(`NIP/ID: ${sig.nip}`, cx, sigY + 28.8, { align: 'center' });
+  // Signatures block synced with Master Divisi (3-column left-aligned Mengetahui)
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: afterY + 16,
+    marginLeft: marginX,
+    marginRight: marginX,
+    bottomMargin: 16,
+    fontName: 'helvetica',
+    fontSize: 8.4,
+    signatureSpaceMm: 20,
+    imageMap: {
+      col1: { sigUrl: c1Sig },
+      col2: { sigUrl: c2Sig },
+      col3: { sigUrl: c3Sig }
     }
   });
 
@@ -1605,13 +1573,16 @@ export async function printRekapFasilitasA4(
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
 
-  const sigList = resolveActiveSignaturesFromTemplate(config);
-  const sigImages = await Promise.all(
-    sigList.map(async (sig) => ({
-      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : '',
-      stampUrl: sig.stampImageUrl ? await loadImageAsPngDataUrl(sig.stampImageUrl) : ''
-    }))
-  );
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const [c1Sig, c1Stamp, c2Sig, c2Stamp, c3Sig, c3Stamp] = await Promise.all([
+    officialSigners.col1.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col1.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col1.stampImageUrl ? loadImageAsPngDataUrl(officialSigners.col1.stampImageUrl) : Promise.resolve(''),
+    officialSigners.col2.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col2.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col2.stampImageUrl ? loadImageAsPngDataUrl(officialSigners.col2.stampImageUrl) : Promise.resolve(''),
+    officialSigners.col3.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col3.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col3.stampImageUrl ? loadImageAsPngDataUrl(officialSigners.col3.stampImageUrl) : Promise.resolve('')
+  ]);
 
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const hasRangeMode = Boolean(options.startDate && options.endDate);
@@ -1695,24 +1666,16 @@ export async function printRekapFasilitasA4(
           )
           .join('');
 
-  const sigColsHtml = sigList
-    .map((sig, i) => {
-      const imgs = sigImages[i];
-      const dateHeader =
-        i === sigList.length - 1 ? `${escapeHtml(kotaLabel)}, ${escapeHtml(tglLabel)}<br/>` : '&nbsp;<br/>';
-      return `
-        <div class="sig-col">
-          <div class="sig-meta">${dateHeader}<strong>${escapeHtml(sig.keterangan || 'Mengetahui')}</strong><br/><span>${escapeHtml(sig.jabatan)}</span></div>
-          <div class="sig-area">
-            ${imgs?.stampUrl ? `<img src="${escapeHtml(imgs.stampUrl)}" class="sig-stamp" alt="Stempel" />` : ''}
-            ${imgs?.sigUrl ? `<img src="${escapeHtml(imgs.sigUrl)}" class="sig-img" alt="TTD" />` : ''}
-          </div>
-          <div class="sig-name">${escapeHtml(sig.nama)}</div>
-          ${sig.nip ? `<div class="sig-nip">NIP/ID: ${escapeHtml(sig.nip)}</div>` : ''}
-        </div>
-      `;
-    })
-    .join('');
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 22,
+    fontSizePt: '8.6pt',
+    gapHeightPx: 54,
+    imageMap: {
+      col1: { sigUrl: c1Sig, stampUrl: c1Stamp },
+      col2: { sigUrl: c2Sig, stampUrl: c2Stamp },
+      col3: { sigUrl: c3Sig, stampUrl: c3Stamp }
+    }
+  });
 
   const footerHtml = config.footer?.showFooter
     ? `<div class="doc-footer">
@@ -1757,13 +1720,6 @@ export async function printRekapFasilitasA4(
     table.rpt .empty { text-align: center; font-style: italic; color: #64748b; padding: 14px; }
     table.rpt tfoot td { background: #fffbeb; font-weight: 800; border-top: 2px solid #b45309; color: #0f172a; }
     .terbilang-box { margin-top: 8px; padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-size: 8.2pt; font-style: italic; }
-    .sigs { display: grid; grid-template-columns: repeat(${sigList.length}, 1fr); gap: 16px; margin-top: 22px; text-align: center; page-break-inside: avoid; font-size: 8.6pt; }
-    .sig-meta { line-height: 1.35; }
-    .sig-area { position: relative; height: 58px; display: flex; align-items: center; justify-content: center; margin: 4px 0; }
-    .sig-img { max-height: 52px; max-width: 130px; object-fit: contain; position: relative; z-index: 2; }
-    .sig-stamp { max-height: 52px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 24%; z-index: 1; }
-    .sig-name { font-weight: 800; text-decoration: underline; }
-    .sig-nip { font-size: 7.5pt; color: #475569; }
     .doc-footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: #475569; }
     .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
   </style>
@@ -1842,7 +1798,7 @@ export async function printRekapFasilitasA4(
   <div class="terbilang-box">
     <strong>Terbilang:</strong> "# ${escapeHtml(terbilang(totalInsentif))} Rupiah #"
   </div>
-  <div class="sigs">${sigColsHtml}</div>
+  ${sigBlockHtml}
   ${footerHtml}
 </body>
 </html>`;
@@ -1879,12 +1835,13 @@ export async function downloadRekapFasilitasPdf(
 ): Promise<void> {
   const config = await resolveMasterDocumentTemplateConfig(options.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const sigList = resolveActiveSignaturesFromTemplate(config);
-  const sigImages = await Promise.all(
-    sigList.map(async (sig) => ({
-      sigUrl: sig.signatureImageUrl ? await loadImageAsPngDataUrl(sig.signatureImageUrl) : ''
-    }))
-  );
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const [c1Sig, c2Sig, c3Sig] = await Promise.all([
+    officialSigners.col1.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col1.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col2.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col2.signatureImageUrl) : Promise.resolve(''),
+    officialSigners.col3.signatureImageUrl ? loadImageAsPngDataUrl(officialSigners.col3.signatureImageUrl) : Promise.resolve('')
+  ]);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -2141,47 +2098,19 @@ export async function downloadRekapFasilitasPdf(
   doc.setTextColor(30, 41, 59);
   doc.text(`Terbilang: "# ${terbilang(totalInsentif)} Rupiah #"`, marginX + 3, afterY + 6.2);
 
-  // Signatures block synced with Master Template
-  const sigY = afterY + 18;
-  const colW = (pageWidth - marginX * 2) / sigList.length;
-
-  sigList.forEach((sig, i) => {
-    const cx = marginX + colW * i + colW / 2;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.2);
-    doc.setTextColor(30, 41, 59);
-
-    if (i === sigList.length - 1) {
-      doc.text(`${kotaLabel}, ${tglLabel}`, cx, sigY - 4, { align: 'center' });
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.text(sig.keterangan || 'Mengetahui', cx, sigY, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    doc.text(sig.jabatan, cx, sigY + 4, { align: 'center' });
-
-    const imgData = sigImages[i]?.sigUrl;
-    if (imgData) {
-      try {
-        doc.addImage(imgData, getImageFormatFromDataUrl(imgData), cx - 14, sigY + 6, 28, 14);
-      } catch {
-        // ignore invalid signature image
-      }
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.2);
-    doc.text(sig.nama, cx, sigY + 24, { align: 'center' });
-    const nw = doc.getTextWidth(sig.nama);
-    doc.setDrawColor(30, 41, 59);
-    doc.setLineWidth(0.25);
-    doc.line(cx - nw / 2, sigY + 25, cx + nw / 2, sigY + 25);
-
-    if (sig.nip) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
-      doc.setTextColor(71, 85, 105);
-      doc.text(`NIP/ID: ${sig.nip}`, cx, sigY + 28.8, { align: 'center' });
+  // Signatures block synced with Master Divisi (3-column left-aligned Mengetahui)
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: afterY + 16,
+    marginLeft: marginX,
+    marginRight: marginX,
+    bottomMargin: 16,
+    fontName: 'helvetica',
+    fontSize: 8.4,
+    signatureSpaceMm: 20,
+    imageMap: {
+      col1: { sigUrl: c1Sig },
+      col2: { sigUrl: c2Sig },
+      col3: { sigUrl: c3Sig }
     }
   });
 

@@ -5,9 +5,13 @@ import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from './akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  drawOfficialThreeColumnSignaturePdf
+} from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface RekapPdfItem {
@@ -56,13 +60,8 @@ export const generateRekapHarianPdf = async ({
 }: ExportRekapHarianPdfParams): Promise<void> => {
   const config = await resolveMasterDocumentTemplateConfig(templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kotaLabel = String(config.profile.kabupaten || 'Probolinggo').replace(/^Kab\.?\s+/i, '').trim() || 'Probolinggo';
-  const penanggungJawab =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Kepala SPPG';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
   // Initialize Landscape A4 Document (297mm x 210mm)
   const doc = new jsPDF({
@@ -307,35 +306,16 @@ export const generateRekapHarianPdf = async ({
   });
 
   // 4. BAGIAN TANDA TANGAN / PENGESAHAN (DI AKHIR HALAMAN DOKUMEN)
-  let finalY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 8 : 160;
-
-  // Cek jika halaman tidak cukup ruang untuk tanda tangan (butuh minimal 35mm)
-  if (finalY + 36 > pageHeight) {
-    doc.addPage();
-    finalY = 20;
-  }
-
-  // Tanda Tangan 2 Kolom
-  const leftColX = marginX + 15;
-  const rightColX = pageWidth - marginX - 65;
-
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(51, 65, 85);
-
-  // Kolom Kiri
-  doc.text('Mengetahui / Verifikator Lapangan,', leftColX, finalY);
-  doc.text('Petugas Distribusi & Logistik SPPG', leftColX, finalY + 4.5);
-  doc.text('( .................................................... )', leftColX, finalY + 24);
-  doc.text(`Nama: ${userName}`, leftColX, finalY + 28);
-
-  // Kolom Kanan
-  doc.text(`${kotaLabel}, ${formattedDate || tanggal}`, rightColX, finalY);
-  doc.text('Penanggung Jawab Satuan Pelayanan (SPPG)', rightColX, finalY + 4.5);
-  doc.setFont('helvetica', 'bold');
-  doc.text(penanggungJawab, rightColX, finalY + 24);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`NIP / ID: ${config.profile.penanggungJawabNip || 'SPPG'}`, rightColX, finalY + 28);
+  const finalY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 8 : 160;
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: finalY,
+    marginLeft: marginX,
+    marginRight: marginX,
+    bottomMargin: 12,
+    fontName: 'helvetica',
+    fontSize: 8.5,
+    signatureSpaceMm: 20
+  });
 
   // Footer Dokumen Resmi
   const footerNote = config.footer?.customDocumentNote || 'Dokumen resmi Sistem Informasi SPPG Badan Gizi Nasional';

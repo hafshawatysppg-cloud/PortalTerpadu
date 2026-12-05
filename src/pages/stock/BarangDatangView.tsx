@@ -49,14 +49,20 @@ import {
 } from '../../utils/imageCompression';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
+import { DocumentSignatures } from '../../components/document/DocumentSignatures';
 import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from '../../utils/akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  buildOfficialThreeColumnSignatureHtml,
+  drawOfficialThreeColumnSignaturePdf
+} from '../../utils/divisiDistribusiHelper';
 
 interface BarangDatangViewProps {
   currentPath?: string;
@@ -161,14 +167,6 @@ function compressImage(file: File, maxWidth = 1280, maxHeight = 1280, quality = 
 export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath, onNavigate }) => {
   const { user } = useAuth();
   const { config: docTemplateConfig } = useDocumentTemplate();
-  const templateSigs = useMemo(() => resolveActiveSignaturesFromTemplate(docTemplateConfig), [docTemplateConfig]);
-  const masterKepalaSppgName =
-    templateSigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
-    docTemplateConfig.profile.penanggungJawabNama ||
-    'Sri Rohayu, S. Pd';
-  const masterKeuanganName =
-    templateSigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
-    'Muhammad Fadil, S. Akun';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -794,19 +792,18 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
       `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
     const kopHtml = buildMasterKopHtml(config, logoSrc);
-    const sigs = resolveActiveSignaturesFromTemplate(config);
-    const kepalaName =
-      sigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
-      config.profile.penanggungJawabNama ||
-      'Sri Rohayu, S. Pd';
-    const keuanganName =
-      sigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
-      'Muhammad Fadil, S. Akun';
+    const divisiList = await fetchMasterDivisiList();
+    const officialSigners = resolveOfficialReportSigners(divisiList, config);
+    const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+      marginTopPx: 24,
+      fontSizePt: '10pt',
+      gapHeightPx: 54
+    });
 
     const dateDetail = formatTanggalIndo(tanggalStr);
     const judul = getJudulFormulir();
     const labelJenis = getLabelJenis();
-    const namaPJ = user?.nama || user?.username || 'Qoidul Muttaqin';
+    const namaPJ = user?.nama || user?.username || officialSigners.col1.nama;
 
     const rowsHtml = itemsData.map((item, idx) => {
       const fotoHtml = isSafeImageSrc(item.dokumentasiUrl) ? `
@@ -1028,30 +1025,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
           </tbody>
         </table>
 
-        <div class="signature-section">
-          <div class="signature-title">Mengetahui,</div>
-          <div class="signature-grid">
-            <div class="signature-box">
-              <div>Kepala Lapangan</div>
-              <div class="signature-space"></div>
-              <div class="signature-name">${namaPJ}</div>
-            </div>
-            <div class="signature-box">
-              <div>Penata Layanan Operasional<br/>Keuangan</div>
-              <div class="signature-space"></div>
-              <div class="signature-name">${keuanganName}</div>
-            </div>
-          </div>
-          <div class="signature-center">
-            <div>Kepala SPPG</div>
-            <div class="signature-space">
-              <svg width="80" height="40" viewBox="0 0 100 50" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M10 35C25 15 35 45 45 20C55 5 60 40 75 25C85 15 90 30 95 20" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-            <div class="signature-name">${kepalaName}</div>
-          </div>
-        </div>
+        ${sigBlockHtml}
 
         <script>
           window.onload = function() {
@@ -1081,19 +1055,13 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       setSuccessToast('Sedang memproses dokumen PDF resmi & memuat foto dokumentasi...');
 
       const config = await resolveMasterDocumentTemplateConfig(docTemplateConfig);
-      const sigs = resolveActiveSignaturesFromTemplate(config);
-      const kepalaName =
-        sigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
-        config.profile.penanggungJawabNama ||
-        'Sri Rohayu, S. Pd';
-      const keuanganName =
-        sigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
-        'Muhammad Fadil, S. Akun';
+      const divisiList = await fetchMasterDivisiList();
+      const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
       const dateDetail = formatTanggalIndo(filterTanggal);
       const judul = getJudulFormulir();
       const labelJenis = getLabelJenis();
-      const namaPJ = user?.nama || user?.username || 'Qoidul Muttaqin';
+      const namaPJ = user?.nama || user?.username || officialSigners.col1.nama;
 
       // Preload Logo Resmi dari Master Template ke DataURL
       const logoDataUrl = await loadImageAsPngDataUrl(
@@ -1240,17 +1208,17 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
         }
       });
 
-      // 5. Bagian Tanda Tangan (Mengetahui)
+      // 5. Bagian Tanda Tangan (Mengetahui 3 kolom rata kiri sinkron Master Divisi)
       const lastY = (doc as any).lastAutoTable?.finalY || 180;
-      const pageHeight = doc.internal.pageSize.getHeight();
-
-      // Jika sisa halaman tidak cukup untuk tanda tangan (butuh ~50mm), tambahkan halaman baru
-      if (lastY + 52 > pageHeight) {
-        doc.addPage();
-        drawSignatures(doc, 20, namaPJ, keuanganName, kepalaName);
-      } else {
-        drawSignatures(doc, lastY + 8, namaPJ, keuanganName, kepalaName);
-      }
+      drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+        startY: lastY + 10,
+        marginLeft: 14,
+        marginRight: 14,
+        bottomMargin: 14,
+        fontName: 'helvetica',
+        fontSize: 9.5,
+        signatureSpaceMm: 20
+      });
 
       doc.save(`Formulir_Pemeriksaan_Bahan_Baku_Operasional_${filterTanggal}.pdf`);
       setSuccessToast(`PDF Formulir Pemeriksaan Bahan Baku & Operasional tanggal ${filterTanggal} berhasil diunduh!`);
@@ -1260,47 +1228,6 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
     } finally {
       setIsGeneratingPdf(false);
     }
-  };
-
-  // Helper untuk menggambar tanda tangan 3 pihak di PDF
-  const drawSignatures = (
-    doc: jsPDF,
-    startY: number,
-    namaPJ: string,
-    keuanganName: string,
-    kepalaName: string
-  ) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(0, 0, 0);
-
-    doc.text('Mengetahui,', 105, startY, { align: 'center' });
-
-    // Baris 1: Kepala Lapangan (Kiri) & Penata Layanan Operasional Keuangan (Kanan)
-    const yRow1 = startY + 8;
-    doc.text('Kepala Lapangan', 50, yRow1, { align: 'center' });
-    doc.text('Penata Layanan Operasional', 160, yRow1, { align: 'center' });
-    doc.text('Keuangan', 160, yRow1 + 4, { align: 'center' });
-
-    // Nama Pejabat Baris 1
-    const yName1 = yRow1 + 22;
-    doc.setFont('helvetica', 'bold');
-    doc.text(namaPJ, 50, yName1, { align: 'center' });
-    doc.text(keuanganName, 160, yName1, { align: 'center' });
-
-    // Baris 2: Kepala SPPG (Tengah Bawah)
-    const yRow2 = yName1 + 8;
-    doc.setFont('helvetica', 'normal');
-    doc.text('Kepala SPPG', 105, yRow2, { align: 'center' });
-
-    // Visual tanda tangan garis lengkung elegan
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.4);
-    doc.lines([[8, -6], [5, 10], [6, -8], [7, 6], [10, -4]], 90, yRow2 + 8, [1, 1]);
-
-    const yName2 = yRow2 + 18;
-    doc.setFont('helvetica', 'bold');
-    doc.text(kepalaName, 105, yName2, { align: 'center' });
   };
 
   // Handler Buka Lembar Cetak di Tab Baru (Metode 100% Anti-Gagal Tanpa Hambatan Iframe)
@@ -3385,35 +3312,8 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
               </tbody>
             </table>
 
-            {/* Bagian Tanda Tangan Mengetahui (3 Pihak Persis Screenshot PDF) */}
-            <div className="pt-2 text-xs">
-              <div className="text-center font-semibold mb-6">Mengetahui,</div>
-              <div className="flex justify-between px-10 text-center">
-                <div className="w-56 flex flex-col items-center">
-                  <div className="font-semibold text-slate-800">Kepala Lapangan</div>
-                  <div className="h-16 flex items-center justify-center"></div>
-                  <div className="font-extrabold text-slate-900">{user?.nama || user?.username || 'Qoidul Muttaqin'}</div>
-                </div>
-
-                <div className="w-56 flex flex-col items-center">
-                  <div className="font-semibold text-slate-800 leading-tight">
-                    Penata Layanan Operasional<br />Keuangan
-                  </div>
-                  <div className="h-16 flex items-center justify-center"></div>
-                  <div className="font-extrabold text-slate-900">{masterKeuanganName}</div>
-                </div>
-              </div>
-
-              <div className="mt-6 flex flex-col items-center text-center">
-                <div className="font-semibold text-slate-800">Kepala SPPG</div>
-                <div className="h-14 flex items-center justify-center">
-                  <svg width="80" height="35" viewBox="0 0 100 50" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M10 35C25 15 35 45 45 20C55 5 60 40 75 25C85 15 90 30 95 20" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <div className="font-extrabold text-slate-900">{masterKepalaSppgName}</div>
-              </div>
-            </div>
+            {/* Bagian Tanda Tangan Mengetahui */}
+            <DocumentSignatures documentTypeId="stock-laporan" className="pt-2" />
           </div>
         </div>
       )}
@@ -3508,34 +3408,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
         </table>
 
         {/* Kolom Tanda Tangan Mengetahui */}
-        <div className="pt-2 text-xs">
-          <div className="text-center font-semibold mb-6">Mengetahui,</div>
-          <div className="flex justify-between px-10 text-center">
-            <div className="w-56 flex flex-col items-center">
-              <div className="font-semibold text-slate-800">Kepala Lapangan</div>
-              <div className="h-16"></div>
-              <div className="font-extrabold text-slate-900">{user?.nama || user?.username || 'Qoidul Muttaqin'}</div>
-            </div>
-
-            <div className="w-56 flex flex-col items-center">
-              <div className="font-semibold text-slate-800 leading-tight">
-                Penata Layanan Operasional<br />Keuangan
-              </div>
-              <div className="h-16"></div>
-              <div className="font-extrabold text-slate-900">{masterKeuanganName}</div>
-            </div>
-          </div>
-
-          <div className="mt-6 flex flex-col items-center text-center">
-            <div className="font-semibold text-slate-800">Kepala SPPG</div>
-            <div className="h-14 flex items-center justify-center">
-              <svg width="80" height="35" viewBox="0 0 100 50" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M10 35C25 15 35 45 45 20C55 5 60 40 75 25C85 15 90 30 95 20" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </div>
-            <div className="font-extrabold text-slate-900">{masterKepalaSppgName}</div>
-          </div>
-        </div>
+        <DocumentSignatures documentTypeId="stock-laporan" className="pt-2" />
       </div>
     </div>
   );

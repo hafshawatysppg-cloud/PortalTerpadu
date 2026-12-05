@@ -19,7 +19,7 @@ import { MasterMenuRecord } from '../../types/masterMenu';
 import { printOrganoleptikA4, downloadOrganoleptikPdf } from '../../utils/organoleptikPdfHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
-import { resolveActiveSignaturesFromTemplate } from '../../utils/akuntanDocGenerator';
+import { DocumentSignatures } from '../document/DocumentSignatures';
 
 export interface OrganoleptikRow {
   no: number;
@@ -657,30 +657,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
           </div>
 
           {/* Tanda Tangan */}
-          <div className="grid grid-cols-2 text-xs text-center mt-8">
-            <div>
-              <p>Mengetahui</p>
-              <div className="h-16" />
-              <p className="font-bold">Fitria, S.ST</p>
-            </div>
-            <div>
-              <p>Pemeriksa</p>
-              <div className="h-16" />
-              <p className="font-semibold">{namaPemeriksa || '.......................................'}</p>
-            </div>
-          </div>
-
-          <div className="text-xs text-center mt-6">
-            <p>Kepala SPPG</p>
-            <div className="h-16" />
-            <p className="font-bold">
-              {resolveActiveSignaturesFromTemplate(docTemplateConfig).find((s) =>
-                String(s.jabatan || '').toLowerCase().includes('kepala')
-              )?.nama ||
-                docTemplateConfig.profile.penanggungJawabNama ||
-                'Sri Rohayu, S.Pd'}
-            </p>
-          </div>
+          <DocumentSignatures documentTypeId="laporan-gizi" className="mt-6 pt-2" />
         </div>
       )}
 

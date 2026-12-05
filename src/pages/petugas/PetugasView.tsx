@@ -60,6 +60,7 @@ import {
   resolveJabatanAndDivisiFromMaster
 } from '../../utils/masterDivisiJabatanHelper';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
+import { DocumentSignatures } from '../../components/document/DocumentSignatures';
 
 interface PetugasViewProps {
   currentPath?: string;
@@ -3697,26 +3698,10 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 </tbody>
               </table>
 
-              <div className="pt-8 grid grid-cols-2 text-center text-xs gap-8">
-                <div className="space-y-12">
-                  <p className="text-slate-600">Mengetahui,<br />Kepala SPPG Probolinggo,</p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline">{masterKepalaSppgName}</p>
-                    <p className="text-[10px] text-slate-500">Penanggung Jawab SPPG</p>
-                  </div>
-                </div>
-
-                <div className="space-y-12">
-                  <p className="text-slate-600">
-                    Probolinggo, {formatHariTanggalIndo(todayStr)}<br />
-                    Pengawas Keuangan & Kepegawaian,
-                  </p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline">{masterBendaharaName}</p>
-                    <p className="text-[10px] text-slate-500">Pengawas Keuangan SPPG</p>
-                  </div>
-                </div>
-              </div>
+              <DocumentSignatures
+                documentTypeId="laporan-keuangan"
+                divisiList={masterDivisiList}
+              />
             </div>
           </div>
         </div>
@@ -3841,26 +3826,10 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </table>
 
               {/* Tanda Tangan */}
-              <div className="pt-6 grid grid-cols-2 text-center text-xs gap-8">
-                <div className="space-y-12">
-                  <p className="text-slate-600">Mengetahui,<br />Kepala SPPG Krejengan Temenggungan</p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline">{masterKepalaSppgName}</p>
-                    <p className="text-[10px] text-slate-500">Penanggung Jawab Operasional</p>
-                  </div>
-                </div>
-
-                <div className="space-y-12">
-                  <p className="text-slate-600">
-                    Krejengan, {formatHariTanggalIndo(selectedTanggal)}<br />
-                    Pengawas Keuangan / Verifikator Absensi,
-                  </p>
-                  <div>
-                    <p className="font-bold text-slate-900 underline">{masterBendaharaName}</p>
-                    <p className="text-[10px] text-slate-500">Pengawas Keuangan &amp; Administrasi SPPG</p>
-                  </div>
-                </div>
-              </div>
+              <DocumentSignatures
+                documentTypeId="laporan-keuangan"
+                divisiList={masterDivisiList}
+              />
             </div>
           </div>
         </div>

@@ -70,31 +70,7 @@ import { BastSubView } from '../components/penerima/BastSubView';
 import { generateRekapHarianPdf } from '../utils/rekapHarianPdfGenerator';
 import { useDocumentTemplate } from '../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
-
-// Authentic stylized cursive signature for Sri Rohayu, S.Pd. (Kepala SPPG Probolinggo)
-const SriRohayuSignature: React.FC<{ className?: string }> = ({ className = 'h-12 w-auto' }) => (
-  <svg viewBox="0 0 160 65" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path
-      d="M32 46 C27 40, 20 26, 25 12 C28 3, 37 5, 41 15 C44 24, 42 36, 40 50 C39 56, 41 58, 45 52 C49 46, 53 34, 56 24 C58 18, 61 18, 62 25 C63 33, 61 46, 64 50 C66 53, 70 43, 74 34 C77 26, 82 24, 84 31 C86 38, 84 48, 88 51 C91 53, 95 44, 99 36 C103 28, 108 28, 111 34 C114 40, 113 48, 117 50 C121 52, 127 42, 133 33 C137 27, 141 30, 140 36 C139 44, 133 52, 125 56 C117 60, 101 61, 84 62 C64 63, 44 62, 24 61 C17 61, 13 60, 11 60"
-      stroke="#0f172a"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M37 17 C48 19, 68 20, 88 19 M76 11 C75 21, 74 33, 74 44"
-      stroke="#0f172a"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-    />
-    <path
-      d="M100 17 C106 13, 116 11, 120 17 C122 21, 118 29, 114 36"
-      stroke="#0f172a"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-    />
-  </svg>
-);
+import { DocumentSignatures } from '../components/document/DocumentSignatures';
 
 interface PenerimaManfaatViewProps {
   currentPath?: string;
@@ -2923,61 +2899,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
 
           {/* TANDA TANGAN RESMI & PENGESAHAN DOKUMEN CETAK (HANYA MUNCUL SAAT CETAK / PRINT PDF MEDIA PRINT) */}
           <div className="hidden print:block print-signatures print-avoid-break mt-6">
-            <div className="text-right text-[10pt] text-slate-700 mb-4 font-medium">
-              Probolinggo, {formattedPrintDate}
-            </div>
-
-            <div className="grid grid-cols-3 gap-6 text-center text-[9pt]">
-              {/* Petugas Distribusi & Lapangan */}
-              <div className="flex flex-col justify-between h-40">
-                <div>
-                  <div className="font-semibold text-slate-600">Disiapkan Oleh:</div>
-                  <div className="font-bold text-slate-900 mt-0.5">Petugas Distribusi & Lapangan</div>
-                  <div className="text-[8pt] text-slate-500">SPPG Hafshawaty 001 Genggong</div>
-                </div>
-                <div className="mt-auto">
-                  <div className="h-14 flex items-end justify-center font-serif italic text-slate-400 text-xs pb-1">
-                    ( Tanda Tangan Basah / Sah )
-                  </div>
-                  <div className="font-bold underline text-slate-900 uppercase">
-                    {masterDistribusiSignerName || 'Abdus Salam'}
-                  </div>
-                  <div className="text-[8pt] text-slate-500">ID Petugas: SPPG-DS-014</div>
-                </div>
-              </div>
-
-              {/* Nutrisionis / Ahli Gizi SPPG */}
-              <div className="flex flex-col justify-between h-40">
-                <div>
-                  <div className="font-semibold text-slate-600">Diverifikasi & Divalidasi:</div>
-                  <div className="font-bold text-slate-900 mt-0.5">Nutrisionis / Ahli Gizi SPPG</div>
-                  <div className="text-[8pt] text-slate-500">Penanggung Jawab Porsi & Standar Gizi</div>
-                </div>
-                <div className="mt-auto">
-                  <div className="h-14 flex items-end justify-center font-serif italic text-slate-400 text-xs pb-1">
-                    ( Tanda Tangan Basah / Sah )
-                  </div>
-                  <div className="font-bold underline text-slate-900 uppercase">Ahli Gizi SPPG Hafshawaty</div>
-                  <div className="text-[8pt] text-slate-500">STR. Gz. 3513-2024-0891</div>
-                </div>
-              </div>
-
-              {/* Kepala SPPG Kab. Probolinggo dengan Tanda Tangan Digital */}
-              <div className="flex flex-col justify-between h-40">
-                <div>
-                  <div className="font-semibold text-slate-600">Mengetahui & Menyetujui:</div>
-                  <div className="font-bold text-slate-900 mt-0.5">Kepala SPPG Kab. Probolinggo</div>
-                  <div className="text-[8pt] text-slate-500">Satuan Pelayanan Program Gizi</div>
-                </div>
-                <div className="flex flex-col items-center mt-auto">
-                  <div className="my-1 scale-90 -mb-1">
-                    <SriRohayuSignature />
-                  </div>
-                  <div className="font-bold underline text-slate-900 uppercase">Sri Rohayu, S.Pd.</div>
-                  <div className="text-[8pt] text-slate-500">NIP. 19850412 201101 2 008</div>
-                </div>
-              </div>
-            </div>
+            <DocumentSignatures documentTypeId="penerima-manfaat" className="mt-4 pt-2" />
 
             {/* Official Legal Footer */}
             <div className="print-official-footer flex items-center justify-between text-[8pt] text-slate-500 mt-6 pt-2 border-t border-slate-300">

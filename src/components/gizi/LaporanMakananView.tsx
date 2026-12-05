@@ -27,6 +27,7 @@ import {
 import { safeParseJson } from '../../lib/safeJson';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface LaporanMakananViewProps {
   currentPath: string;
@@ -629,17 +630,8 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
           )}
 
         {/* Footer Signature Preview */}
-        <div className="grid grid-cols-2 text-center pt-6 font-serif text-xs border-t border-slate-200">
-          <div>
-            <p>Petugas Pengawas / Ahli Gizi,</p>
-            <div className="h-14" />
-            <p className="font-bold">Fitria, S.ST</p>
-          </div>
-          <div>
-            <p>Mengetahui, Kepala SPPG</p>
-            <div className="h-14" />
-            <p className="font-bold">Sri Rohayu, S.Pd</p>
-          </div>
+        <div className="pt-4 border-t border-slate-200 font-serif">
+          <DocumentSignatures documentTypeId="laporan-gizi" className="mt-2 pt-2" />
         </div>
       </div>
 

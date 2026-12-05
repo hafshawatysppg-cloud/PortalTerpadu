@@ -9,9 +9,14 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from './akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  buildOfficialThreeColumnSignatureHtml,
+  drawOfficialThreeColumnSignaturePdf
+} from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface DateRangeFilterInfo {
@@ -261,12 +266,8 @@ export const exportMasterMenuToPdf = async (
 ) => {
   const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -347,26 +348,15 @@ export const exportMasterMenuToPdf = async (
     margin: { left: 14, right: 14 }
   });
 
-  let finalY = ((doc as any).lastAutoTable?.finalY || 200) + 12;
-  if (finalY > 245) {
-    doc.addPage('a4', 'portrait');
-    finalY = 25;
-  }
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(0, 0, 0);
-
-  doc.text('Disiapkan Oleh,', 40, finalY, { align: 'center' });
-  doc.text('Petugas Pengawas / Ahli Gizi', 40, finalY + 4.5, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text('Fitria, S.ST', 40, finalY + 24, { align: 'center' });
-
-  doc.setFont('times', 'normal');
-  doc.text('Disetujui Oleh,', 162, finalY, { align: 'center' });
-  doc.text('Kepala SPPG', 162, finalY + 4.5, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text(kepalaSppgName, 162, finalY + 24, { align: 'center' });
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: ((doc as any).lastAutoTable?.finalY || 200) + 12,
+    marginLeft: 14,
+    marginRight: 14,
+    bottomMargin: 14,
+    fontName: 'times',
+    fontSize: 9.5,
+    signatureSpaceMm: 20
+  });
 
   doc.save(`Master_Menu_SPPG${getFileSuffix(filterInfo)}.pdf`);
 };
@@ -383,12 +373,14 @@ export const printMasterMenuA4 = async (
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 26,
+    fontSizePt: '10pt',
+    gapHeightPx: 54,
+    fontFamily: '"Times New Roman", Times, serif'
+  });
 
   const sortedRecords = [...records].sort((a, b) =>
     a.tanggalPelaksanaan.localeCompare(b.tanggalPelaksanaan)
@@ -470,20 +462,7 @@ export const printMasterMenuA4 = async (
     </thead>
     <tbody>${rowsHtml}</tbody>
   </table>
-  <div class="sigs">
-    <div>
-      <div>Disiapkan Oleh,</div>
-      <div>Petugas Pengawas / Ahli Gizi</div>
-      <div class="sig-space"></div>
-      <p class="sig-name">Fitria, S.ST</p>
-    </div>
-    <div>
-      <div>Disetujui Oleh,</div>
-      <div>Kepala SPPG</div>
-      <div class="sig-space"></div>
-      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
-    </div>
-  </div>
+  ${sigBlockHtml}
 </body>
 </html>`;
 
@@ -725,12 +704,8 @@ export const exportSiklusMenuRangeToPdf = async (
 
   const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
   const sortedEntries = [...entries].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
 
   sortedEntries.forEach((entry, idx) => {
@@ -944,23 +919,15 @@ export const exportSiklusMenuRangeToPdf = async (
       margin: { left: 14, right: 14 }
     });
 
-    let sigY = ((doc as any).lastAutoTable?.finalY || 170) + 8;
-    if (sigY > 176) {
-      doc.addPage('a4', 'landscape');
-      sigY = 25;
-    }
-
-    doc.setFont('times', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(0, 0, 0);
-    doc.text('Ahli Gizi SPPG,', 55, sigY, { align: 'center' });
-    doc.setFont('times', 'bold');
-    doc.text('Fitria, S.ST', 55, sigY + 18, { align: 'center' });
-
-    doc.setFont('times', 'normal');
-    doc.text('Kepala SPPG,', 235, sigY, { align: 'center' });
-    doc.setFont('times', 'bold');
-    doc.text(kepalaSppgName, 235, sigY + 18, { align: 'center' });
+    drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+      startY: ((doc as any).lastAutoTable?.finalY || 170) + 8,
+      marginLeft: 14,
+      marginRight: 14,
+      bottomMargin: 12,
+      fontName: 'times',
+      fontSize: 8.5,
+      signatureSpaceMm: 18
+    });
   });
 
   doc.save(`Siklus_Menu_Gizi_SPPG${getFileSuffix(filterInfo)}.pdf`);
@@ -978,12 +945,14 @@ export const printSiklusMenuA4 = async (
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 18,
+    fontSizePt: '9pt',
+    gapHeightPx: 44,
+    fontFamily: '"Times New Roman", Times, serif'
+  });
 
   const sortedEntries = [...entries].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
 
@@ -1092,18 +1061,7 @@ export const printSiklusMenuA4 = async (
             ${renderPortionTableHtml('1. PORSI KECIL', entry.sasaranKecil || 'SD 1-3', entry.porsiKecil, cols)}
             ${renderPortionTableHtml('2. PORSI BESAR', entry.sasaranBesar || 'SMP/SMA', entry.porsiBesar, cols)}
           </div>
-          <div class="sigs">
-            <div>
-              <div>Ahli Gizi SPPG,</div>
-              <div class="sig-space"></div>
-              <p class="sig-name">Fitria, S.ST</p>
-            </div>
-            <div>
-              <div>Kepala SPPG,</div>
-              <div class="sig-space"></div>
-              <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
-            </div>
-          </div>
+          ${sigBlockHtml}
         </div>`;
     })
     .join('');

@@ -17,9 +17,14 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from './akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  buildOfficialThreeColumnSignatureHtml,
+  drawOfficialThreeColumnSignaturePdf
+} from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface LaporanAkuntanSections {
@@ -176,12 +181,13 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Kepala SPPG';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 20,
+    fontSizePt: '9pt',
+    gapHeightPx: 48
+  });
   const totals = computeTotals(params);
   const tglLabel = formatTanggalIndo(params.selectedDate);
   const printedAt = new Date().toLocaleDateString('id-ID', {
@@ -636,9 +642,6 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     .rpt-table .empty { text-align: center; font-style: italic; color: #64748b; padding: 8px; }
     .tot-row td { background: #f1f5f9; font-weight: 700; border-top: 1.5px solid #0f172a; }
     .sum-strip { display: flex; justify-content: space-between; gap: 10px; background: #f0fdfa; border: 1px solid #0f766e; padding: 5px 8px; font-size: 8pt; margin-top: 4px; page-break-inside: avoid; }
-    .sigs { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 20px; page-break-inside: avoid; font-size: 9pt; }
-    .sig-space { height: 48px; }
-    .sig-name { font-weight: 700; margin: 0; text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -654,18 +657,7 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     <div><strong>Dicetak Pada:</strong> ${escapeHtml(printedAt)}</div>
   </div>
   ${blocks.join('')}
-  <div class="sigs">
-    <div>
-      <div>Disusun Oleh, Akuntan SPPG</div>
-      <div class="sig-space"></div>
-      <p class="sig-name">Akuntan / Bagian Keuangan SPPG</p>
-    </div>
-    <div>
-      <div>Mengetahui, Kepala SPPG</div>
-      <div class="sig-space"></div>
-      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
-    </div>
-  </div>
+  ${sigBlockHtml}
 </body>
 </html>`;
 
@@ -715,12 +707,8 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
   const totals = computeTotals(params);
   const config = await resolveMasterDocumentTemplateConfig(params.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Kepala SPPG';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -1123,20 +1111,17 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
     );
   }
 
-  // Signature block
-  ensureSpace(34);
-  const sigY = currentY + 4;
-  doc.setFont('times', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Disusun Oleh, Akuntan SPPG', 52, sigY, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text('Akuntan / Bagian Keuangan SPPG', 52, sigY + 18, { align: 'center' });
-
-  doc.setFont('times', 'normal');
-  doc.text('Mengetahui, Kepala SPPG', 158, sigY, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text(kepalaSppgName, 158, sigY + 18, { align: 'center' });
+  // Signature block (3-column left-aligned Mengetahui synced with Master Divisi)
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: currentY + 6,
+    marginLeft: 12,
+    marginRight: 12,
+    bottomMargin: 14,
+    fontName: 'times',
+    fontSize: 9,
+    signatureSpaceMm: 20,
+    onAddPage: () => drawKop() + 4
+  });
 
   doc.save(`Laporan_Keuangan_Akuntan_SPPG_${params.selectedDate}.pdf`);
 };

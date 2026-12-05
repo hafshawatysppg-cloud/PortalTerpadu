@@ -5,9 +5,14 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from './akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  buildOfficialThreeColumnSignatureHtml,
+  drawOfficialThreeColumnSignaturePdf
+} from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface OrganoleptikPrintRow {
@@ -78,12 +83,14 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 22,
+    fontSizePt: '10pt',
+    gapHeightPx: 54,
+    fontFamily: '"Times New Roman", Times, serif'
+  });
 
   const displayRows =
     data.rows.length > 0
@@ -269,30 +276,6 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
       padding-left: 6px;
       row-gap: 1px;
     }
-    .signatures-top {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      text-align: center;
-      font-size: 10.5pt;
-      margin-top: 22px;
-      page-break-inside: avoid;
-    }
-    .signatures-bottom {
-      text-align: center;
-      font-size: 10.5pt;
-      margin-top: 18px;
-      page-break-inside: avoid;
-    }
-    .sig-space {
-      height: 54px;
-    }
-    .sig-name {
-      font-weight: 700;
-      margin: 0;
-    }
-    .sig-label {
-      margin: 0;
-    }
   </style>
 </head>
 <body>
@@ -377,24 +360,7 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
       </div>
     </div>
 
-    <div class="signatures-top">
-      <div>
-        <p class="sig-label">Mengetahui</p>
-        <div class="sig-space"></div>
-        <p class="sig-name">Fitria, S.ST</p>
-      </div>
-      <div>
-        <p class="sig-label">Pemeriksa</p>
-        <div class="sig-space"></div>
-        <p class="sig-name" style="font-weight: 600;">${escapeHtml(data.namaPemeriksa || '.......................................')}</p>
-      </div>
-    </div>
-
-    <div class="signatures-bottom">
-      <p class="sig-label">Kepala SPPG</p>
-      <div class="sig-space"></div>
-      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
-    </div>
+    ${sigBlockHtml}
   </div>
 </body>
 </html>`;
@@ -443,12 +409,8 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
 export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Promise<void> => {
   const config = await resolveMasterDocumentTemplateConfig(data.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -637,30 +599,16 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
     ny += 4.2;
   }
 
-  // 6. Tanda Tangan
-  let sy = Math.max(ny + 8, 222);
-  if (sy > 255) {
-    doc.addPage();
-    sy = 25;
-  }
-
-  const leftCenterX = marginX + contentWidth * 0.25;
-  const rightCenterX = marginX + contentWidth * 0.75;
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(10);
-  doc.text('Mengetahui', leftCenterX, sy, { align: 'center' });
-  doc.text('Pemeriksa', rightCenterX, sy, { align: 'center' });
-
-  doc.setFont('times', 'bold');
-  doc.text('Fitria, S.ST', leftCenterX, sy + 18, { align: 'center' });
-  doc.setFont('times', 'normal');
-  doc.text(data.namaPemeriksa || '.......................................', rightCenterX, sy + 18, { align: 'center' });
-
-  const bottomSy = sy + 27;
-  doc.text('Kepala SPPG', pageWidth / 2, bottomSy, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text(kepalaSppgName, pageWidth / 2, bottomSy + 18, { align: 'center' });
+  // 6. Tanda Tangan (3-kolom Mengetahui rata kiri sinkron Master Divisi)
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: Math.max(ny + 8, 218),
+    marginLeft: marginX,
+    marginRight: marginX,
+    bottomMargin: 14,
+    fontName: 'times',
+    fontSize: 10,
+    signatureSpaceMm: 20
+  });
 
   const fileDate = data.tanggalPemeriksaan || new Date().toISOString().split('T')[0];
   doc.save(`Checklist_Uji_Organoleptik_${fileDate}.pdf`);

@@ -1,111 +1,108 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
-import { MasterSignature } from '../../types/documentTemplate';
+import { MasterDivisi } from '../../types';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners
+} from '../../utils/divisiDistribusiHelper';
 
 export interface DocumentSignaturesProps {
   documentTypeId?: string;
   signatureIds?: string[];
   layout?: '1-kolom' | '2-kolom' | '3-kolom';
   cityDate?: string;
+  divisiList?: MasterDivisi[];
   className?: string;
 }
 
+const formatParenName = (name: string): string => {
+  const clean = String(name || '').trim();
+  if (!clean) return '(-)';
+  if (clean.startsWith('(') && clean.endsWith(')')) return clean;
+  return `(${clean})`;
+};
+
 export const DocumentSignatures: React.FC<DocumentSignaturesProps> = ({
-  documentTypeId,
-  signatureIds,
-  layout,
-  cityDate,
+  documentTypeId: _documentTypeId,
+  signatureIds: _signatureIds,
+  layout: _layout,
+  cityDate: _cityDate,
+  divisiList: externalDivisiList,
   className = ''
 }) => {
-  const { config, getDocTypeConfig } = useDocumentTemplate();
-  const docTypeConfig = documentTypeId ? getDocTypeConfig(documentTypeId) : undefined;
+  const { config } = useDocumentTemplate();
+  const [fetchedDivisiList, setFetchedDivisiList] = useState<MasterDivisi[]>([]);
 
-  // Determine active signatures to display
-  const targetIds = signatureIds || docTypeConfig?.selectedSignatureIds || [];
-  let displaySignatures: MasterSignature[] = [];
+  useEffect(() => {
+    if (Array.isArray(externalDivisiList) && externalDivisiList.length > 0) {
+      return;
+    }
+    let mounted = true;
+    const loadDivisi = (force = false) => {
+      fetchMasterDivisiList(force).then((list) => {
+        if (mounted && Array.isArray(list)) {
+          setFetchedDivisiList(list);
+        }
+      });
+    };
+    loadDivisi(false);
 
-  if (targetIds.length > 0) {
-    displaySignatures = targetIds
-      .map(id => config.signatures.find(s => s.id === id))
-      .filter((s): s is MasterSignature => Boolean(s && s.isActive));
-  } else {
-    // Default to active default signatures
-    displaySignatures = config.signatures.filter(s => s.isActive && s.isDefault);
-  }
+    const onRefresh = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ collection?: string }>).detail;
+      if (!detail?.collection || detail.collection === 'divisi') {
+        loadDivisi(true);
+      }
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', onRefresh);
+    return () => {
+      mounted = false;
+      window.removeEventListener('sppg-mysql-collection-refresh', onRefresh);
+    };
+  }, [externalDivisiList]);
 
-  if (displaySignatures.length === 0) {
-    return null;
-  }
+  const effectiveDivisiList =
+    Array.isArray(externalDivisiList) && externalDivisiList.length > 0
+      ? externalDivisiList
+      : fetchedDivisiList;
 
-  const effectiveLayout = layout || docTypeConfig?.signatureLayout || 
-    (displaySignatures.length === 1 ? '1-kolom' : displaySignatures.length === 3 ? '3-kolom' : '2-kolom');
-
-  const now = new Date();
-  const formattedToday = new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  }).format(now);
-
-  const locationDateStr = cityDate || `${config.profile.kabupaten.replace('Kab. ', '') || 'Probolinggo'}, ${formattedToday}`;
-
-  const gridColsClass = 
-    effectiveLayout === '1-kolom' ? 'grid-cols-1 justify-items-end' :
-    effectiveLayout === '3-kolom' ? 'grid-cols-1 sm:grid-cols-3' :
-    'grid-cols-1 sm:grid-cols-2';
+  const signers = resolveOfficialReportSigners(effectiveDivisiList, config);
+  const columns = [signers.col1, signers.col2, signers.col3];
 
   return (
-    <div className={`w-full mt-8 pt-4 page-break-inside-avoid text-slate-900 ${className}`}>
-      {/* CITY AND DATE HEADER (RIGHT-ALIGNED ON TOP IF MULTI-COLUMN) */}
-      <div className="flex justify-end mb-4 text-xs font-medium text-slate-700">
-        <span>{locationDateStr}</span>
+    <div
+      className={`w-full mt-8 pt-4 page-break-inside-avoid text-slate-900 text-left ${className}`}
+    >
+      <div className="text-xs font-bold text-slate-900 mb-1.5 text-left">
+        Mengetahui
       </div>
 
-      <div className={`grid ${gridColsClass} gap-8 text-center text-xs`}>
-        {displaySignatures.map((sig, idx) => (
-          <div key={sig.id || idx} className="flex flex-col items-center justify-between min-h-[140px]">
-            {/* JABATAN & KETERANGAN */}
-            <div className="space-y-0.5">
-              <span className="block text-slate-600 font-medium">
-                {sig.keterangan || 'Mengetahui,'}
-              </span>
-              <span className="block font-bold text-slate-900 uppercase">
-                {sig.jabatan}
-              </span>
+      <div className="grid grid-cols-3 gap-6 text-left text-xs items-start">
+        {columns.map((item, idx) => (
+          <div key={idx} className="flex flex-col items-start text-left">
+            <div className="leading-snug text-slate-900">
+              <span className="block font-normal">{item.roleLabel}</span>
+              <span className="block font-normal">{item.jabatan}</span>
             </div>
 
-            {/* SIGNATURE SPACE OR DIGITAL SIGNATURE IMAGE */}
-            <div className="h-16 my-2 flex items-center justify-center relative">
-              {sig.signatureImageUrl ? (
-                <img 
-                  src={sig.signatureImageUrl} 
-                  alt={`Tanda Tangan ${sig.nama}`} 
-                  className="max-h-14 max-w-[140px] object-contain"
+            <div className="h-14 my-1.5 w-full flex items-center justify-start relative">
+              {item.stampImageUrl && (
+                <img
+                  src={item.stampImageUrl}
+                  alt="Cap Resmi SPPG"
+                  className="max-h-12 max-w-12 object-contain opacity-80 pointer-events-none absolute left-10 z-0"
                 />
-              ) : (
-                <div className="w-32 h-14 border border-dashed border-transparent" />
               )}
-
-              {/* DIGITAL STAMP IF AVAILABLE */}
-              {sig.stampImageUrl && (
-                <img 
-                  src={sig.stampImageUrl} 
-                  alt="Cap Resmi SPPG" 
-                  className="absolute -right-4 -top-2 w-12 h-12 opacity-80 pointer-events-none"
+              {item.signatureImageUrl && (
+                <img
+                  src={item.signatureImageUrl}
+                  alt={`Tanda Tangan ${item.nama}`}
+                  className="max-h-12 max-w-[130px] object-contain relative z-10"
                 />
               )}
             </div>
 
-            {/* NAMA LENGKAP & NIP */}
-            <div className="space-y-0.5 w-full">
-              <span className="block font-bold text-slate-950 underline underline-offset-2">
-                {sig.nama}
-              </span>
-              {sig.nip && (
-                <span className="block text-[11px] font-mono text-slate-600">
-                  NIP. {sig.nip}
-                </span>
-              )}
+            <div className="font-bold text-slate-950 text-left">
+              {formatParenName(item.nama)}
             </div>
           </div>
         ))}
@@ -113,3 +110,4 @@ export const DocumentSignatures: React.FC<DocumentSignaturesProps> = ({
     </div>
   );
 };
+

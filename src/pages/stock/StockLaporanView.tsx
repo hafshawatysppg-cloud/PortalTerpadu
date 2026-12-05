@@ -24,9 +24,13 @@ import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from '../../utils/akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  drawOfficialThreeColumnSignaturePdf
+} from '../../utils/divisiDistribusiHelper';
 
 type QuickRange = 'Hari Ini' | 'Kemarin' | '7 Hari' | 'Bulan Ini' | 'Custom';
 
@@ -586,42 +590,18 @@ export const StockLaporanView: React.FC = () => {
       }
     });
 
-    let sigY = ((doc as any).lastAutoTable?.finalY || finalY + 30) + 12;
-    if (sigY > 235) {
-      doc.addPage();
-      sigY = 20;
-    }
+    const divisiList = await fetchMasterDivisiList();
+    const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
-    // Signatures Section (Mengetahui)
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Mengetahui', 12, sigY);
-
-    sigY += 6;
-    doc.text('Disusun Oleh', 35, sigY, { align: 'center' });
-    doc.text('Diperiksa Oleh', 105, sigY, { align: 'center' });
-    doc.text('Disetujui Oleh', 175, sigY, { align: 'center' });
-
-    sigY += 4;
-    doc.setFont('helvetica', 'normal');
-    doc.text('Asisten Lapangan', 35, sigY, { align: 'center' });
-    doc.text('Pengawas Keuangan', 105, sigY, { align: 'center' });
-    doc.text('Kepala SPPG', 175, sigY, { align: 'center' });
-
-    const sigs = resolveActiveSignaturesFromTemplate(config);
-    const kepalaSppgName =
-      sigs.find((s) => String(s.jabatan || '').toLowerCase().includes('kepala'))?.nama ||
-      config.profile.penanggungJawabNama ||
-      'SRI ROHAYU, S. Pd';
-    const pengawasName =
-      sigs.find((s) => /keuangan|bendahara|akuntan|pengawas/i.test(String(s.jabatan || '')))?.nama ||
-      'Muhammad Fadil, S. E';
-
-    sigY += 22;
-    doc.setFont('helvetica', 'bold');
-    doc.text('(Qoidul Muttaqin, M. E)', 35, sigY, { align: 'center' });
-    doc.text(`(${pengawasName})`, 105, sigY, { align: 'center' });
-    doc.text(`(${kepalaSppgName.toUpperCase()})`, 175, sigY, { align: 'center' });
+    drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+      startY: ((doc as any).lastAutoTable?.finalY || finalY + 30) + 12,
+      marginLeft: 12,
+      marginRight: 12,
+      bottomMargin: 14,
+      fontName: 'helvetica',
+      fontSize: 9,
+      signatureSpaceMm: 22
+    });
 
     doc.save(`Laporan_Stock_Opname_${startDate}_sd_${endDate}.pdf`);
   };

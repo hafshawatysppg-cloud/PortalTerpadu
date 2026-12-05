@@ -7,9 +7,14 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf,
-  resolveActiveSignaturesFromTemplate
+  drawMasterKopResmiPdf
 } from './akuntanDocGenerator';
+import {
+  fetchMasterDivisiList,
+  resolveOfficialReportSigners,
+  buildOfficialThreeColumnSignatureHtml,
+  drawOfficialThreeColumnSignaturePdf
+} from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
 export interface LaporanMakananSections {
@@ -137,12 +142,14 @@ export const printLaporanMakananA4 = async ({
     (await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl))) ||
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+    marginTopPx: 18,
+    fontSizePt: '9.5pt',
+    gapHeightPx: 46,
+    fontFamily: '"Times New Roman", Times, serif'
+  });
 
   const periodeStr = formatPeriodeText(startDate, endDate);
   const printDate = new Date().toLocaleDateString('id-ID', {
@@ -334,9 +341,6 @@ export const printLaporanMakananA4 = async ({
     .sesi-col { font-size: 11pt; }
     .b { font-weight: 700; }
     .empty { padding: 14px; font-style: italic; color: #555; text-align: center; }
-    .sigs { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 18px; page-break-inside: avoid; font-size: 9.5pt; }
-    .sig-space { height: 46px; }
-    .sig-name { font-weight: 700; margin: 0; }
   </style>
 </head>
 <body>
@@ -348,18 +352,7 @@ export const printLaporanMakananA4 = async ({
   </div>
   ${tableBlocks.join('')}
   ${docBlocks.join('')}
-  <div class="sigs">
-    <div>
-      <div>Petugas Pengawas / Ahli Gizi,</div>
-      <div class="sig-space"></div>
-      <p class="sig-name">Fitria, S.ST</p>
-    </div>
-    <div>
-      <div>Mengetahui, Kepala SPPG</div>
-      <div class="sig-space"></div>
-      <p class="sig-name">${escapeHtml(kepalaSppgName)}</p>
-    </div>
-  </div>
+  ${sigBlockHtml}
 </body>
 </html>`;
 
@@ -415,12 +408,8 @@ export const exportLaporanMakananToPdf = async ({
 }: LaporanMakananExportParams): Promise<void> => {
   const config = await resolveMasterDocumentTemplateConfig(templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
-  const kepalaSppgName =
-    resolveActiveSignaturesFromTemplate(config).find((s) =>
-      String(s.jabatan || '').toLowerCase().includes('kepala')
-    )?.nama ||
-    config.profile.penanggungJawabNama ||
-    'Sri Rohayu, S.Pd';
+  const divisiList = await fetchMasterDivisiList();
+  const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -714,25 +703,17 @@ export const exportLaporanMakananToPdf = async ({
     drawPhotoSection('4. DOKUMENTASI SUHU MASUK OMPRENG BAHAN PANGAN', omprengRecords);
   }
 
-  // Final Signature Block
-  let sigY = Math.max(currentY + 4, 175);
-  if (sigY > 176) {
-    doc.addPage('a4', 'landscape');
-    const nextY = drawKopHeader();
-    sigY = nextY + 6;
-  }
-
-  doc.setFont('times', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(0, 0, 0);
-  doc.text('Petugas Pengawas / Ahli Gizi,', 65, sigY, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text('Fitria, S.ST', 65, sigY + 18, { align: 'center' });
-
-  doc.setFont('times', 'normal');
-  doc.text('Mengetahui, Kepala SPPG', 230, sigY, { align: 'center' });
-  doc.setFont('times', 'bold');
-  doc.text(kepalaSppgName, 230, sigY + 18, { align: 'center' });
+  // Final Signature Block (3-column left-aligned Mengetahui synced with Master Divisi)
+  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    startY: Math.max(currentY + 4, 165),
+    marginLeft: 14,
+    marginRight: 14,
+    bottomMargin: 12,
+    fontName: 'times',
+    fontSize: 9,
+    signatureSpaceMm: 18,
+    onAddPage: () => drawKopHeader() + 4
+  });
 
   const suffix =
     startDate && endDate
