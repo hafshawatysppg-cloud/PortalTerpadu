@@ -119,32 +119,50 @@ export const StockLaporanView: React.FC = () => {
     });
   }, [movements, startDate, endDate]);
 
-  // Filtered Stock Barang List (including items purged from master stock that have transactions in period)
+  // Filtered Stock Barang List (always includes 0-stock items in master & historical items unless manually deleted via HAPUS-)
   const filteredBarang = useMemo(() => {
     const combinedList: MasterBarang[] = [...barangList];
     const existingIds = new Set(barangList.map(b => b.id));
     const existingCodes = new Set(barangList.map(b => b.kodeBarang));
 
-    movementsInPeriod.forEach(m => {
-      if ((m.jenis === 'Masuk' || m.jenis === 'Keluar') && !existingIds.has(m.barangId) && !existingCodes.has(m.kodeBarang)) {
-        existingIds.add(m.barangId);
-        existingCodes.add(m.kodeBarang);
-        combinedList.push({
-          id: m.barangId,
-          kodeBarang: m.kodeBarang,
-          namaBarang: m.namaBarang,
-          kategoriId: 'KAT-001',
-          kategoriNama: 'Bahan Baku',
-          gudangId: m.gudangId || 'GDG-001',
-          gudangNama: m.gudangNama || 'Gudang Utama',
-          satuan: m.satuan || 'Pcs',
-          stokSekarang: 0,
-          barcode: m.kodeBarang || '',
-          status: 'Arsip',
-          hargaSatuan: m.hargaSatuan || 0,
-          updatedAt: m.tanggal
-        });
+    // Group latest movement per barang key to recover items previously auto-purged when hitting 0
+    const latestByKey = new Map<string, StockMovement>();
+    const sortedMovements = [...movements].sort((a, b) =>
+      String(b.tanggal || b.createdAt || '').localeCompare(String(a.tanggal || a.createdAt || ''))
+    );
+
+    sortedMovements.forEach(m => {
+      const key = m.barangId || m.kodeBarang;
+      if (!key) return;
+      if (!latestByKey.has(key)) {
+        latestByKey.set(key, m);
       }
+    });
+
+    latestByKey.forEach(m => {
+      // Only skip if deliberately deleted via Master Barang delete action (HAPUS-*)
+      if ((m.referensiNota || '').startsWith('HAPUS-')) return;
+      if (existingIds.has(m.barangId) || existingCodes.has(m.kodeBarang)) return;
+
+      existingIds.add(m.barangId);
+      existingCodes.add(m.kodeBarang);
+
+      const isOpsHint = /operasional|ops/i.test(`${m.kodeBarang || ''} ${m.keterangan || ''}`);
+      combinedList.push({
+        id: m.barangId,
+        kodeBarang: m.kodeBarang,
+        namaBarang: m.namaBarang,
+        kategoriId: isOpsHint ? 'KAT-002' : 'KAT-001',
+        kategoriNama: isOpsHint ? 'Operasional' : 'Bahan Baku',
+        gudangId: m.gudangId || 'GDG-001',
+        gudangNama: m.gudangNama || 'Gudang Utama',
+        satuan: m.satuan || 'Pcs',
+        stokSekarang: Math.max(0, Number(m.sisaStock) || 0),
+        barcode: m.kodeBarang || '',
+        status: 'Aktif',
+        hargaSatuan: Number(m.hargaSatuan) || 0,
+        updatedAt: m.tanggal
+      });
     });
 
     return combinedList.filter(b => {
@@ -161,7 +179,7 @@ export const StockLaporanView: React.FC = () => {
 
       return matchKategori && matchSearch;
     });
-  }, [barangList, movementsInPeriod, selectedKategori, searchQuery]);
+  }, [barangList, movements, selectedKategori, searchQuery]);
 
   // Inbound (Barang Masuk) Movements in Selected Date Range
   const inboundMovementsInPeriod = useMemo(() => {
@@ -900,7 +918,11 @@ export const StockLaporanView: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4 text-center">
-                        <span className="px-3 py-1 bg-[#046c4e] text-white font-extrabold text-xs rounded-lg inline-block shadow-2xs">
+                        <span className={`px-3 py-1 font-extrabold text-xs rounded-lg inline-block shadow-2xs ${
+                          r.stockAkhir <= 0
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-[#046c4e] text-white'
+                        }`}>
                           {r.stockAkhir}
                         </span>
                       </td>

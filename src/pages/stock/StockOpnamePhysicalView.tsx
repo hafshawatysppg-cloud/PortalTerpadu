@@ -176,13 +176,13 @@ export const StockOpnamePhysicalView: React.FC = () => {
             <span className="px-2.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-extrabold uppercase rounded-full">
               Audit Fisik Persediaan
             </span>
-            <span className="text-xs text-slate-500">Auto-hapus Barang Kosong (0) Aktif</span>
+            <span className="text-xs text-slate-500">Pelacakan Stok 0 (Habis) Aktif</span>
           </div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <ClipboardCheck className="w-5 h-5 text-amber-600" /> Sesi Opname Fisik & Penyesuaian Stok
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Pelaksanaan audit hitung fisik barang gudang. Jika stok fisik 0, data barang otomatis terhapus dari Master Stok dan terekam di History Barang Keluar.
+            Pelaksanaan audit hitung fisik barang gudang. Jika stok fisik 0, barang tetap tampil dengan nilai stok 0 di Master Stok &amp; Laporan Stock Opname serta terekam di History Barang Keluar.
           </p>
         </div>
 
@@ -276,9 +276,9 @@ export const StockOpnamePhysicalView: React.FC = () => {
           <div className="p-3.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold">Ketentuan Otomatisasi Stock Opname:</span>
+              <span className="font-bold">Ketentuan Stock Opname (Stok 0):</span>
               <p className="mt-0.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
-                Apabila hasil hitung fisik barang diisi <strong>0</strong> (atau stok habis), sistem secara otomatis <strong>memindahkan barang ke arsip/status tidak aktif</strong> saat sesi disimpan, dan seluruh saldo pengeluarannya <strong>tetap terekam permanen pada History Barang Keluar</strong>.
+                Apabila hasil hitung fisik barang diisi <strong>0</strong> (atau stok habis), saldo sistem diperbarui ke <strong>0 (Stok Habis)</strong>, barang <strong>tetap tampil di Master Stok &amp; Laporan Stock Opname</strong>, dan pencatatannya terekam pada History Barang Keluar.
               </p>
             </div>
           </div>
@@ -348,7 +348,7 @@ export const StockOpnamePhysicalView: React.FC = () => {
                         {isZero && (
                           <div className="mt-1">
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
-                              <AlertTriangle className="w-2.5 h-2.5" /> Stok 0: Pindah ke Arsip & Rekam History Keluar
+                              <AlertTriangle className="w-2.5 h-2.5" /> Stok 0 (Habis) - Tetap Tampil di Laporan
                             </span>
                           </div>
                         )}
@@ -396,7 +396,7 @@ export const StockOpnamePhysicalView: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2">
             <p className="text-xs text-slate-500 italic">
-              * Menyimpan sesi opname fisik akan memperbarui saldo stok sistem. Barang dengan hasil hitung 0 otomatis dihapus & dicatat di History Keluar.
+              * Menyimpan sesi opname fisik akan memperbarui saldo stok sistem. Barang dengan hasil hitung 0 tetap tampil bernilai 0 di Master &amp; Laporan Stok serta dicatat di History Keluar.
             </p>
 
             <button

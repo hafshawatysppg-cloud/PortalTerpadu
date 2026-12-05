@@ -171,10 +171,8 @@ router.put('/barang/:id', async (req: Request, res: Response): Promise<void> => 
   if (namaBarang) item.namaBarang = namaBarang;
   if (satuan) item.satuan = satuan;
   if (typeof stokSekarang === 'number') {
-    item.stokSekarang = Number(stokSekarang);
-    if (item.stokSekarang <= 0 && !status) {
-      item.status = 'Arsip';
-    } else if (item.stokSekarang > 0 && item.status === 'Arsip') {
+    item.stokSekarang = Math.max(0, Number(stokSekarang));
+    if (item.status === 'Arsip' && !status) {
       item.status = 'Aktif';
     }
   }
@@ -302,10 +300,10 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
       tanggal: customTanggal
     });
 
-    const isPurged = result.updatedBarang && result.updatedBarang.stokSekarang <= 0;
-    if (isPurged) {
-      dbStore.barang = dbStore.barang.filter(b => b.id !== barangId);
-      await syncDeleteDoc('barang', barangId);
+    const isOutOfStock = Boolean(result.updatedBarang && result.updatedBarang.stokSekarang <= 0);
+    if (result.updatedBarang && result.updatedBarang.status === 'Arsip') {
+      result.updatedBarang.status = 'Aktif';
+      await syncSaveDoc('barang', barangId, result.updatedBarang, { name: petugas });
     }
 
     const txDateLabel = result.movement?.tanggal ? ` (Tanggal: ${result.movement.tanggal.split(' ')[0]})` : '';
@@ -314,21 +312,22 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
       petugas || 'Staf Opname',
       'Stock Opname',
       `Stok ${jenis}`,
-      isPurged
-        ? `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang}${txDateLabel} (Stok 0/Habis: Barang Otomatis Dihapus dari Master Data)`
+      isOutOfStock
+        ? `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang}${txDateLabel} (Stok 0 / Habis - Tetap Tampil di Master & Laporan Stok)`
         : `Transaksi Stok ${jenis} ${jumlah} - ${result.updatedBarang.namaBarang}${txDateLabel}`,
       req.ip
     );
 
     res.status(201).json({
       success: true,
-      message: isPurged
-        ? `Transaksi Pengeluaran Berhasil! Barang "${result.updatedBarang.namaBarang}" telah habis (0) dan otomatis dihapus dari inventaris aktif.`
+      message: isOutOfStock
+        ? `Transaksi Pengeluaran Berhasil! Stok "${result.updatedBarang.namaBarang}" kini 0 (Stok Habis) dan tetap tampil di Master Stok & Laporan Stock Opname.`
         : `Transaksi Stok ${jenis} Berhasil`,
       data: {
         movement: result.movement,
         barangUpdated: result.updatedBarang,
-        isPurged
+        isOutOfStock,
+        isPurged: false
       }
     });
   } catch (err: any) {
@@ -476,8 +475,8 @@ router.post('/opname-sessions', async (req: Request, res: Response): Promise<voi
       const stokLama = Number(b.stokSekarang) || 0;
       const selisih = it.stokFisik - stokLama;
 
-      // RULE: Jika stock barang kosong atau 0, otomatis dipindahkan ke arsip/status tidak aktif
-      // dan TETAP TEREKAM PADA HISTORY BARANG KELUAR!
+      // RULE: Jika stock barang kosong atau 0, stok dicatat sebagai 0 (Stok Habis) dan TETAP TAMPIL di Master & Laporan Stok
+      // serta tetap terekam pada History Barang Keluar.
       if (it.stokFisik <= 0) {
         const outQty = stokLama > 0 ? stokLama : 0;
         const nowIso = new Date().toISOString();
@@ -494,7 +493,7 @@ router.post('/opname-sessions', async (req: Request, res: Response): Promise<voi
           gudangId: b.gudangId || session.gudangId,
           gudangNama: b.gudangNama || session.gudangNama,
           referensiNota: session.kodeOpname,
-          keterangan: `Stock Opname (Stok 0) - Otomatis dipindahkan ke Arsip / Status Tidak Aktif. ${it.catatan || ''}`.trim(),
+          keterangan: `Stock Opname (Stok 0 / Habis). ${it.catatan || ''}`.trim(),
           tanggal: `${nowIso.split('T')[0]} ${new Date().toTimeString().slice(0, 5)}`,
           petugas: opPetugas,
           hargaSatuan: b.hargaSatuan || 0,
@@ -509,9 +508,9 @@ router.post('/opname-sessions', async (req: Request, res: Response): Promise<voi
         dbStore.stockMovements.unshift(zeroOutMovement);
         await syncSaveDoc('stockMovements', zeroOutMovement.id, zeroOutMovement, { name: opPetugas });
 
-        // Update item status to 'Arsip' and stokSekarang to 0
+        // Keep item in Master Barang with stokSekarang = 0 and status 'Aktif'
         b.stokSekarang = 0;
-        b.status = 'Arsip';
+        b.status = 'Aktif';
         b.updatedAt = nowIso;
         await syncSaveDoc('barang', b.id, b, { name: opPetugas });
 
@@ -539,7 +538,7 @@ router.post('/opname-sessions', async (req: Request, res: Response): Promise<voi
   await syncSaveDoc('opnameSessions', session.id, session, { name: opPetugas });
 
   const deleteMsg = autoDeletedCount > 0 
-    ? ` (${autoDeletedCount} item stok kosong/0 otomatis dipindahkan ke Arsip Tidak Aktif & dicatat di History Keluar: ${deletedItemsInfo.join(', ')})`
+    ? ` (${autoDeletedCount} item tercatat stok 0 / habis pada History Keluar dan tetap tampil di Master & Laporan Stok: ${deletedItemsInfo.join(', ')})`
     : '';
 
   dbStore.addLog('USER', opPetugas, 'Stock Opname', 'Finish Opname Physical', `Menyelesaikan Sesi Stock Opname Kode: ${session.kodeOpname}${deleteMsg}`, req.ip);
