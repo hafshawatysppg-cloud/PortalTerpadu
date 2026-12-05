@@ -31,7 +31,11 @@ import {
   History,
   Camera,
   Copy,
-  Shuffle
+  Shuffle,
+  Eye,
+  ExternalLink,
+  LogIn,
+  LogOut
 } from 'lucide-react';
 import {
   Petugas,
@@ -39,7 +43,8 @@ import {
   AbsensiPetugasItem,
   StatusAbsensi,
   MasterJabatan,
-  MasterDivisi
+  MasterDivisi,
+  AbsensiWajahRekapItem
 } from '../../types';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { AbsensiWajahGpsPanel } from '../../components/petugas/AbsensiWajahGpsPanel';
@@ -93,6 +98,11 @@ function formatHariTanggalIndo(dateStr: string): string {
   }
 }
 
+function isSafeImageSrc(src?: string): boolean {
+  if (!src) return false;
+  return src.startsWith('data:image/') || src.startsWith('https://') || src.startsWith('http://') || src.startsWith('/');
+}
+
 function resolveTabFromPath(path: string): 'daftar' | 'absensi' | 'absensi-gps' | 'riwayat' {
   if (path.includes('absensi-gps') || path.includes('scan-wajah')) return 'absensi-gps';
   if (path.includes('riwayat') || path.includes('slip-gaji')) return 'riwayat';
@@ -107,7 +117,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   );
 
   useEffect(() => {
-    setActiveTab(resolveTabFromPath(currentPath));
+    const nextTab = resolveTabFromPath(currentPath);
+    setActiveTab(nextTab);
   }, [currentPath]);
 
   const handleTabSwitch = (tab: 'daftar' | 'absensi' | 'absensi-gps' | 'riwayat') => {
@@ -187,6 +198,19 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   // State Rekap Absensi
   const [rekapAbsensi, setRekapAbsensi] = useState<RekapAbsensiHarian | null>(null);
   const [loadingAbsensi, setLoadingAbsensi] = useState<boolean>(false);
+  const [gpsRekapList, setGpsRekapList] = useState<AbsensiWajahRekapItem[]>([]);
+  const [loadingGpsRekap, setLoadingGpsRekap] = useState<boolean>(false);
+  const [gpsPhotoPreview, setGpsPhotoPreview] = useState<{
+    namaPetugas: string;
+    idPetugas: string;
+    tanggal: string;
+    jamAbsen: string;
+    jenisAbsen: 'MASUK' | 'PULANG';
+    fotoWajah: string;
+    latitude: number;
+    longitude: number;
+    jarakMeter: number;
+  } | null>(null);
   const [filterAbsensiStatus, setFilterAbsensiStatus] = useState<string>('Semua');
   const [searchAbsensi, setSearchAbsensi] = useState<string>('');
   const [isModalPrintAbsensiOpen, setIsModalPrintAbsensiOpen] = useState<boolean>(false);
@@ -258,12 +282,32 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
     onConfirm: () => {}
   });
 
+  const fetchGpsRekap = async (date: string) => {
+    setLoadingGpsRekap(true);
+    try {
+      const res = await fetch(`/api/absensi-petugas/rekap?tanggal=${encodeURIComponent(date)}`, {
+        headers: getAuthHeaders()
+      });
+      const json = await safeParseJson<{ success?: boolean; data?: AbsensiWajahRekapItem[] }>(res);
+      if (res.ok && json?.success && Array.isArray(json.data)) {
+        setGpsRekapList(json.data);
+      }
+    } catch {
+      // Non-blocking fallback
+    } finally {
+      setLoadingGpsRekap(false);
+    }
+  };
+
   const fetchAbsensi = async (date: string) => {
     setLoadingAbsensi(true);
     try {
-      const res = await fetch(`/api/petugas/absensi?tanggal=${date}`);
-      const data = await res.json();
-      if (data.success && data.data) {
+      const [resAbsensi] = await Promise.all([
+        fetch(`/api/petugas/absensi?tanggal=${encodeURIComponent(date)}`),
+        fetchGpsRekap(date)
+      ]);
+      const data = await safeParseJson<{ success?: boolean; data?: RekapAbsensiHarian }>(resAbsensi);
+      if (data?.success && data.data) {
         setRekapAbsensi(data.data);
       }
     } catch (err) {
@@ -291,18 +335,22 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       setLoading(true);
     }
     try {
-      const [resPetugasRaw, resRiwayatRaw, resAbsensiRaw, resJabatanRaw, resDivisiRaw] = await Promise.all([
+      const [resPetugasRaw, resRiwayatRaw, resAbsensiRaw, resGpsRekapRaw, resJabatanRaw, resDivisiRaw] = await Promise.all([
         fetch('/api/petugas'),
         fetch('/api/petugas/absensi/riwayat'),
         fetch(`/api/petugas/absensi?tanggal=${selectedTanggal}`),
+        fetch(`/api/absensi-petugas/rekap?tanggal=${encodeURIComponent(selectedTanggal)}`, {
+          headers: getAuthHeaders()
+        }).catch(() => null),
         fetch('/api/v1/master/jabatan').catch(() => null),
         fetch('/api/v1/master/divisi').catch(() => null)
       ]);
 
-      const [resPetugas, resRiwayat, resAbsensi, resJabatan, resDivisi] = await Promise.all([
+      const [resPetugas, resRiwayat, resAbsensi, resGpsRekap, resJabatan, resDivisi] = await Promise.all([
         safeParseJson(resPetugasRaw),
         safeParseJson(resRiwayatRaw),
         safeParseJson(resAbsensiRaw),
+        resGpsRekapRaw ? safeParseJson<{ success?: boolean; data?: AbsensiWajahRekapItem[] }>(resGpsRekapRaw) : Promise.resolve(null),
         resJabatanRaw ? safeParseJson(resJabatanRaw) : Promise.resolve(null),
         resDivisiRaw ? safeParseJson(resDivisiRaw) : Promise.resolve(null)
       ]);
@@ -315,6 +363,9 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       }
       if (resAbsensi?.success && resAbsensi.data) {
         setRekapAbsensi(resAbsensi.data);
+      }
+      if (resGpsRekap?.success && Array.isArray(resGpsRekap.data)) {
+        setGpsRekapList(resGpsRekap.data);
       }
       if (resJabatan?.success && Array.isArray(resJabatan.data)) {
         setMasterJabatanList(resJabatan.data);
@@ -1926,54 +1977,54 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
 
               {/* Action Buttons for Absensi */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <button
                   type="button"
                   onClick={handleOpenAddAbsensiPetugasModal}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 text-xs font-extrabold transition-all shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 text-xs font-extrabold transition-all shadow-xs cursor-pointer"
                   title="Edit atau tambahkan karyawan yang belum terdata absen pada tanggal ini"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  Edit / Tambah Karyawan
+                  <span>Edit / Tambah Karyawan</span>
                 </button>
 
                 <button
                   onClick={() => handleMarkAllAbsensi('Hadir')}
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold transition-all shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold transition-all shadow-xs cursor-pointer"
                   title="Set seluruh petugas menjadi Hadir"
                 >
                   <UserCheck className="w-3.5 h-3.5" />
-                  Tandai Semua Hadir
+                  <span>Tandai Semua Hadir</span>
                 </button>
 
                 <button
                   onClick={handleApplyDivisiJamKerjaAll}
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-bold transition-all shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-bold transition-all shadow-xs cursor-pointer"
                   title="Terapkan otomatis jam kerja masuk & keluar sesuai divisi masing-masing"
                 >
                   <Clock className="w-3.5 h-3.5" />
-                  Terapkan Jam Divisi
+                  <span>Terapkan Jam Divisi</span>
                 </button>
 
                 <button
                   onClick={() => setIsModalPrintAbsensiOpen(true)}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-bold transition-all shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-bold transition-all shadow-xs cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  Cetak Rekap Absensi
+                  <span>Cetak Rekap Absensi</span>
                 </button>
 
                 <button
                   onClick={() => handleSaveAndSyncAbsensi(true)}
                   disabled={isSavingAbsensi}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-extrabold shadow-md shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-60"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-extrabold shadow-md shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-60"
                 >
                   {isSavingAbsensi ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <CheckSquare className="w-3.5 h-3.5" />
                   )}
-                  Simpan & Update Gaji + Akuntan
+                  <span>Simpan & Update Gaji + Akuntan</span>
                 </button>
               </div>
             </div>
@@ -2014,18 +2065,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
               <button
                 onClick={() => handleSaveAndSyncAbsensi(false)}
                 disabled={isSavingAbsensi}
-                className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-50 text-xs cursor-pointer shadow-xs disabled:opacity-60"
+                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-50 text-xs cursor-pointer shadow-xs disabled:opacity-60 flex items-center justify-center"
               >
                 {isSavingAbsensi ? 'Menyimpan...' : 'Simpan Absensi'}
               </button>
               <button
                 onClick={() => handleSaveAndSyncAbsensi(true)}
                 disabled={isSavingAbsensi}
-                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-60"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
               >
                 <ArrowUpRight className="w-3.5 h-3.5" />
                 Simpan &amp; Buka Riwayat Absensi
@@ -2503,6 +2554,223 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
             </div>
           </div>
+
+          {/* HASIL REKAP ABSENSI GPS & SCAN WAJAH (MASUK & PULANG) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 shadow-xs overflow-hidden">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-emerald-50/40 dark:bg-emerald-950/20">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Camera className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>Hasil Rekap Absensi GPS &amp; Scan Wajah (Masuk &amp; Pulang)</span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold tabular-nums">
+                      {gpsRekapList.filter(g => g.statusKelengkapan === 'Lengkap').length} Lengkap •{' '}
+                      {gpsRekapList.filter(g => g.statusKelengkapan === 'Belum Pulang').length} Baru Masuk
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    Menampilkan hasil scan wajah &amp; lokasi GPS presensi <strong>MASUK</strong> dan <strong>PULANG</strong> pada tanggal {formatHariTanggalIndo(selectedTanggal)}.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void fetchGpsRekap(selectedTanggal)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingGpsRekap ? 'animate-spin' : ''}`} />
+                  <span>Segarkan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTabSwitch('absensi-gps')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Kelola GPS &amp; Log Lengkap</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-100/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-3 px-4 text-center w-12">No</th>
+                    <th className="py-3 px-4 text-center">ID PIN</th>
+                    <th className="py-3 px-4">Nama &amp; Jabatan</th>
+                    <th className="py-3 px-4">Scan Masuk (Wajah &amp; GPS)</th>
+                    <th className="py-3 px-4">Scan Pulang (Wajah &amp; GPS)</th>
+                    <th className="py-3 px-4 text-center">Status Kelengkapan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                  {loadingGpsRekap ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
+                        Memuat hasil scan wajah &amp; GPS masuk/pulang...
+                      </td>
+                    </tr>
+                  ) : gpsRekapList.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        <Camera className="w-7 h-7 mx-auto mb-2 opacity-40" />
+                        Belum ada hasil scan wajah &amp; GPS masuk atau pulang pada tanggal {formatHariTanggalIndo(selectedTanggal)}.
+                      </td>
+                    </tr>
+                  ) : (
+                    gpsRekapList.map((gpsItem, idx) => (
+                      <tr key={gpsItem.key} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                        <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                            {gpsItem.idPetugas}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900 dark:text-white">{gpsItem.namaPetugas}</div>
+                          <div className="text-[11px] text-slate-500">{gpsItem.jabatan}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {gpsItem.masuk ? (
+                            <div className="flex items-center gap-2.5">
+                              {isSafeImageSrc(gpsItem.masuk.fotoWajah) ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    gpsItem.masuk &&
+                                    setGpsPhotoPreview({
+                                      namaPetugas: gpsItem.namaPetugas,
+                                      idPetugas: gpsItem.idPetugas,
+                                      tanggal: gpsItem.masuk.tanggal,
+                                      jamAbsen: gpsItem.masuk.jamAbsen,
+                                      jenisAbsen: 'MASUK',
+                                      fotoWajah: gpsItem.masuk.fotoWajah,
+                                      latitude: gpsItem.masuk.latitude,
+                                      longitude: gpsItem.masuk.longitude,
+                                      jarakMeter: gpsItem.masuk.jarakMeter,
+                                    })
+                                  }
+                                  className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-9 h-9 border-2 border-emerald-400 shrink-0 cursor-pointer"
+                                  title="Perbesar foto masuk"
+                                >
+                                  <img src={gpsItem.masuk.fotoWajah} alt={`Masuk ${gpsItem.namaPetugas}`} className="w-full h-full object-cover" />
+                                  <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                    <Eye className="w-3.5 h-3.5 text-white" />
+                                  </span>
+                                </button>
+                              ) : null}
+                              <div>
+                                <div className="flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                                  <LogIn className="w-3 h-3" />
+                                  <span>{gpsItem.masuk.jamAbsen} WIB</span>
+                                </div>
+                                {gpsItem.isCarryOver && (
+                                  <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                    Masuk tgl {gpsItem.masuk.tanggal}
+                                  </div>
+                                )}
+                                <a
+                                  href={`https://www.google.com/maps?q=${gpsItem.masuk.latitude},${gpsItem.masuk.longitude}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-slate-500 hover:text-emerald-600 hover:underline"
+                                >
+                                  <span>Jarak {gpsItem.masuk.jarakMeter.toFixed(1)}m</span>
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] italic text-slate-400">Belum scan masuk</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {gpsItem.pulang ? (
+                            <div className="flex items-center gap-2.5">
+                              {isSafeImageSrc(gpsItem.pulang.fotoWajah) ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    gpsItem.pulang &&
+                                    setGpsPhotoPreview({
+                                      namaPetugas: gpsItem.namaPetugas,
+                                      idPetugas: gpsItem.idPetugas,
+                                      tanggal: gpsItem.pulang.tanggal,
+                                      jamAbsen: gpsItem.pulang.jamAbsen,
+                                      jenisAbsen: 'PULANG',
+                                      fotoWajah: gpsItem.pulang.fotoWajah,
+                                      latitude: gpsItem.pulang.latitude,
+                                      longitude: gpsItem.pulang.longitude,
+                                      jarakMeter: gpsItem.pulang.jarakMeter,
+                                    })
+                                  }
+                                  className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-9 h-9 border-2 border-indigo-400 shrink-0 cursor-pointer"
+                                  title="Perbesar foto pulang"
+                                >
+                                  <img src={gpsItem.pulang.fotoWajah} alt={`Pulang ${gpsItem.namaPetugas}`} className="w-full h-full object-cover" />
+                                  <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                    <Eye className="w-3.5 h-3.5 text-white" />
+                                  </span>
+                                </button>
+                              ) : null}
+                              <div>
+                                <div className="flex items-center gap-1 font-mono font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                                  <LogOut className="w-3 h-3" />
+                                  <span>{gpsItem.pulang.jamAbsen} WIB</span>
+                                </div>
+                                <a
+                                  href={`https://www.google.com/maps?q=${gpsItem.pulang.latitude},${gpsItem.pulang.longitude}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-slate-500 hover:text-indigo-600 hover:underline"
+                                >
+                                  <span>Jarak {gpsItem.pulang.jarakMeter.toFixed(1)}m</span>
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                              <Clock className="w-3 h-3" />
+                              <span>Menunggu Scan Pulang</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                                gpsItem.statusKelengkapan === 'Lengkap'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                              }`}
+                            >
+                              {gpsItem.statusKelengkapan === 'Lengkap'
+                                ? '✓ Lengkap (Masuk Draf Rekap)'
+                                : '• Baru Masuk (Belum Pulang)'}
+                            </span>
+                            {gpsItem.durasiKerja !== '-' && (
+                              <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                                Durasi: {gpsItem.durasiKerja}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 
@@ -2770,24 +3038,24 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       )}
 
       {/* TAB 4: REKAP ABSENSI SCAN WAJAH & PENGATURAN TITIK GPS SPPG (RADIUS 15M) */}
-      {activeTab === 'absensi-gps' && <AbsensiWajahGpsPanel onNotify={showNotif} />}
+      {activeTab === 'absensi-gps' && <AbsensiWajahGpsPanel onNotify={showNotif} divisiList={masterDivisiList} />}
 
       {/* ========================================================= */}
       {/* MODAL 1: TAMBAH / EDIT PETUGAS */}
       {/* ========================================================= */}
       {isModalPetugasOpen && editingPetugas && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-xl w-full max-h-[85dvh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shrink-0">
                   <Users className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate">
                     {isPetugasEditMode ? 'Edit Data Petugas' : 'Tambah Petugas Baru'}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 truncate">
                     Input data petugas tanpa batasan jumlah (mendukung 50+ data petugas)
                   </p>
                 </div>
@@ -2795,7 +3063,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               <button
                 type="button"
                 onClick={() => setIsModalPetugasOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3072,24 +3340,24 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
 
               {/* Sticky Modal Buttons */}
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
                 {isPetugasEditMode && editingPetugas.id ? (
                   <button
                     type="button"
                     onClick={() => handleDeletePetugas(editingPetugas as Petugas)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center gap-1.5 transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/50"
+                    className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/50"
                   >
                     <Trash2 className="w-4 h-4" />
                     <span>Hapus Petugas</span>
                   </button>
-                ) : <div />}
+                ) : <div className="hidden sm:block" />}
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => setIsModalPetugasOpen(false)}
                     disabled={isSavingPetugas}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
                   >
                     Batal
                   </button>
@@ -3098,7 +3366,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                       type="button"
                       disabled={isSavingPetugas}
                       onClick={(e) => handleSavePetugas(e, true)}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Plus className="w-4 h-4" />
                       {isSavingPetugas ? 'Menyimpan...' : 'Simpan & Tambah Lagi'}
@@ -3107,7 +3375,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   <button
                     type="submit"
                     disabled={isSavingPetugas}
-                    className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Save className="w-4 h-4" />
                     {isSavingPetugas ? 'Menyimpan...' : 'Simpan Data Petugas'}
@@ -3124,17 +3392,17 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       {/* ========================================================= */}
       {isModalAddAbsensiPetugasOpen && rekapAbsensi && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[85dvh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold shrink-0">
                   <UserPlus className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate">
                     Edit / Tambah Karyawan ke Absensi ({rekapAbsensi.tanggal})
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 truncate">
                     Tambahkan karyawan yang belum terdata absen agar otomatis memperbarui Gaji Harian &amp; Akuntan.
                   </p>
                 </div>
@@ -3142,18 +3410,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               <button
                 type="button"
                 onClick={() => setIsModalAddAbsensiPetugasOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Mode Switcher */}
-            <div className="px-5 pt-4 flex items-center gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-4 flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setAddAbsensiMode('existing')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                className={`flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                   addAbsensiMode === 'existing'
                     ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                     : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -3164,7 +3432,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               <button
                 type="button"
                 onClick={() => setAddAbsensiMode('manual')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                className={`flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                   addAbsensiMode === 'manual'
                     ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                     : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -3278,15 +3546,15 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   )}
                 </div>
 
-                <div className="pt-2 flex items-center justify-between gap-2 shrink-0">
+                <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
                   <span className="text-xs text-slate-500 tabular-nums">
                     Terpilih: <strong>{selectedMissingPetugasIds.length}</strong> karyawan
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setIsModalAddAbsensiPetugasOpen(false)}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       Batal
                     </button>
@@ -3298,7 +3566,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                           missingPetugasForAbsensi.filter(p => selectedMissingPetugasIds.includes(p.id))
                         )
                       }
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+                      className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
                     >
                       Tambahkan Terpilih ({selectedMissingPetugasIds.length})
                     </button>
@@ -3444,18 +3712,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   </span>
                 </label>
 
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setIsModalAddAbsensiPetugasOpen(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={isAddingManualToAbsensi}
-                    className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="w-full sm:w-auto min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <Save className="w-4 h-4" />
                     {isAddingManualToAbsensi ? 'Menambahkan...' : 'Tambahkan ke Absensi'}
@@ -3472,17 +3740,17 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       {/* ========================================================= */}
       {editingAbsensiRow && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[85dvh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shrink-0">
                   <Edit2 className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate">
                     Edit Data Absensi Karyawan
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 truncate">
                     Ubah tarif gaji harian, jabatan, status kehadiran, atau keterangan
                   </p>
                 </div>
@@ -3490,13 +3758,13 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               <button
                 type="button"
                 onClick={() => setEditingAbsensiRow(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditAbsensiRow} className="p-5 space-y-4">
+            <form onSubmit={handleSaveEditAbsensiRow} className="p-5 space-y-4 overflow-y-auto flex-1">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Nama Karyawan *
@@ -3614,17 +3882,17 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingAbsensiRow(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 flex items-center gap-1.5 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   Terapkan Perubahan
@@ -3639,31 +3907,31 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       {/* MODAL 5: CETAK DAFTAR PETUGAS SPPG */}
       {/* ========================================================= */}
       {isModalPrintDaftarOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto print-modal-root">
-          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200 print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
-            <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl max-h-[85dvh] overflow-y-auto my-auto border border-slate-200 print:max-h-none print:overflow-visible print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
+            <div className="p-3 sm:p-4 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
-                <Printer className="w-4 h-4 text-indigo-600" />
+                <Printer className="w-4 h-4 text-indigo-600 shrink-0" />
                 Cetak Master Daftar Petugas SPPG
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => window.print()}
-                  className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Cetak Dokumen
                 </button>
                 <button
                   onClick={() => setIsModalPrintDaftarOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            <div className="p-8 space-y-6 print:p-0">
+            <div className="p-4 sm:p-8 space-y-6 print:p-0">
               <GlobalReportHeader
                 documentTypeId="laporan-keuangan"
                 title="DAFTAR PETUGAS & BESARAN GAJI HARIAN"
@@ -3671,7 +3939,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 className="mb-4"
               />
 
-              <table className="w-full text-xs border border-slate-300">
+              <div className="w-full overflow-x-auto print:overflow-visible">
+                <table className="w-full text-xs border border-slate-300 min-w-[600px] print:min-w-0">
                 <thead>
                   <tr className="bg-slate-100 font-bold border-b border-slate-300 text-slate-800">
                     <th className="py-2 px-2 text-center w-12 border-r border-slate-300">Nomer</th>
@@ -3696,7 +3965,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     </tr>
                   ))}
                 </tbody>
-              </table>
+                </table>
+              </div>
 
               <DocumentSignatures
                 documentTypeId="laporan-keuangan"
@@ -3711,25 +3981,25 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
       {/* MODAL 6: CETAK REKAPITULASI ABSENSI HARIAN PETUGAS SPPG */}
       {/* ========================================================= */}
       {isModalPrintAbsensiOpen && rekapAbsensi && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto print-modal-root">
-          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl overflow-hidden my-6 border border-slate-200 print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white rounded-2xl max-w-4xl w-full text-slate-900 shadow-2xl max-h-[85dvh] overflow-y-auto my-auto border border-slate-200 print:max-h-none print:overflow-visible print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
             {/* Top Toolbar (hidden on print) */}
-            <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
+            <div className="p-3 sm:p-4 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
-                <Printer className="w-4 h-4 text-indigo-600" />
+                <Printer className="w-4 h-4 text-indigo-600 shrink-0" />
                 Pratinjau Lembar Rekapitulasi Absensi & Kehadiran Petugas SPPG
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => window.print()}
-                  className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="min-h-[44px] px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Cetak Lembar Absensi
                 </button>
                 <button
                   onClick={() => setIsModalPrintAbsensiOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -3737,7 +4007,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
             </div>
 
             {/* Document Body */}
-            <div className="p-8 space-y-6 font-sans print:p-0">
+            <div className="p-4 sm:p-8 space-y-6 font-sans print:p-0">
               {/* Header Kop Resmi */}
               <GlobalReportHeader
                 documentTypeId="laporan-keuangan"
@@ -3748,7 +4018,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               />
 
               {/* Attendance Statistics Summary Box */}
-              <div className="grid grid-cols-4 gap-3 text-center text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs print:grid-cols-4">
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                   <span className="text-slate-500 font-medium">Total Petugas:</span>
                   <div className="text-base font-bold text-slate-900">{rekapAbsensi.totalPetugas} Orang</div>
@@ -3774,7 +4044,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
 
               {/* Attendance Details Table */}
-              <table className="w-full text-xs border border-slate-300">
+              <div className="w-full overflow-x-auto print:overflow-visible">
+                <table className="w-full text-xs border border-slate-300 min-w-[680px] print:min-w-0">
                 <thead>
                   <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
                     <th className="py-2 px-2 text-center border-r border-slate-300 w-10">No</th>
@@ -3823,7 +4094,58 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     </tr>
                   ))}
                 </tbody>
-              </table>
+                </table>
+              </div>
+
+              {/* Lampiran Rekap GPS & Scan Wajah (Masuk & Pulang) bila ada */}
+              {gpsRekapList.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                    Hasil Verifikasi Scan Wajah &amp; GPS (Masuk &amp; Pulang)
+                  </div>
+                  <div className="w-full overflow-x-auto print:overflow-visible">
+                    <table className="w-full text-[11px] border border-slate-300 border-collapse min-w-[600px] print:min-w-0">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300 w-9">No</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300 w-16">ID PIN</th>
+                        <th className="py-1.5 px-2 text-left border-r border-slate-300">Nama Petugas</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Scan Masuk</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Jarak Masuk</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Scan Pulang</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Jarak Pulang</th>
+                        <th className="py-1.5 px-2 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {gpsRekapList.map((g, idx) => (
+                        <tr key={g.key}>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-200 font-bold">{idx + 1}</td>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono font-bold">{g.idPetugas}</td>
+                          <td className="py-1.5 px-2 border-r border-slate-200 font-bold">{g.namaPetugas}</td>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
+                            {g.masuk ? `${g.masuk.jamAbsen} WIB` : '-'}
+                            {g.isCarryOver && g.masuk ? ` (${g.masuk.tanggal})` : ''}
+                          </td>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
+                            {g.masuk ? `${g.masuk.jarakMeter.toFixed(1)}m` : '-'}
+                          </td>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
+                            {g.pulang ? `${g.pulang.jamAbsen} WIB` : '-'}
+                          </td>
+                          <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
+                            {g.pulang ? `${g.pulang.jarakMeter.toFixed(1)}m` : '-'}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-bold">
+                            {g.statusKelengkapan === 'Lengkap' ? `Lengkap (${g.durasiKerja})` : g.statusKelengkapan}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Tanda Tangan */}
               <DocumentSignatures
@@ -3835,19 +4157,77 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
         </div>
       )}
 
+      {/* Modal Pratinjau Foto Wajah Scan GPS */}
+      {gpsPhotoPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4"
+          onClick={() => setGpsPhotoPreview(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full max-h-[85dvh] overflow-y-auto border border-slate-200 dark:border-slate-800 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold text-slate-900 dark:text-white">
+                  {gpsPhotoPreview.namaPetugas} ({gpsPhotoPreview.idPetugas})
+                </div>
+                <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  {gpsPhotoPreview.tanggal} • {gpsPhotoPreview.jamAbsen} WIB • {gpsPhotoPreview.jenisAbsen}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGpsPhotoPreview(null)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 flex flex-col items-center gap-4">
+              {isSafeImageSrc(gpsPhotoPreview.fotoWajah) ? (
+                <img
+                  src={gpsPhotoPreview.fotoWajah}
+                  alt={`Foto ${gpsPhotoPreview.namaPetugas}`}
+                  className="w-64 h-64 rounded-full object-cover border-4 border-emerald-500"
+                />
+              ) : (
+                <div className="w-64 h-64 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                  <AlertCircle className="w-8 h-8" />
+                </div>
+              )}
+              <div className="w-full text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center justify-between">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                  Jarak: {gpsPhotoPreview.jarakMeter.toFixed(1)} meter
+                </span>
+                <a
+                  href={`https://www.google.com/maps?q=${gpsPhotoPreview.latitude},${gpsPhotoPreview.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                >
+                  <span>Buka Maps</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ========================================================= */}
       {/* MODAL 7: TAMBAH PETUGAS MASSAL (MENDUKUNG 50+ DATA SEKALIGUS) */}
       {/* ========================================================= */}
       {isModalBatchPetugasOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full max-h-[85dvh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
                   <UserPlus className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate">
                     Tambah Banyak Petugas Sekaligus (Input Massal)
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -3858,7 +4238,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               <button
                 type="button"
                 onClick={() => setIsModalBatchPetugasOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -4067,16 +4447,16 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between gap-3 shrink-0">
+            <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
               <div className="text-xs text-slate-500">
                 Total terhimpun saat ini: <strong>{petugasList.length}</strong> petugas
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setIsModalBatchPetugasOpen(false)}
                   disabled={isSavingBatch}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
@@ -4084,7 +4464,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   type="button"
                   disabled={isSavingBatch}
                   onClick={handleSaveBatchPetugas}
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Save className="w-4 h-4" />
                   {isSavingBatch

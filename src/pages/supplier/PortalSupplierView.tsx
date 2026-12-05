@@ -424,13 +424,13 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
     <div className="space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-2xl border flex items-center gap-3 text-xs font-bold transition-all ${
+        <div className={`fixed bottom-24 md:bottom-5 right-4 md:right-5 left-4 sm:left-auto z-50 px-4 py-3 rounded-2xl shadow-2xl border flex items-center gap-3 text-xs font-bold transition-all ${
           toastMessage.type === 'success' ? 'bg-emerald-900/95 text-emerald-100 border-emerald-700' :
           toastMessage.type === 'error' ? 'bg-rose-900/95 text-rose-100 border-rose-700' :
           'bg-blue-900/95 text-blue-100 border-blue-700'
         }`}>
           <Icons.CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{toastMessage.text}</span>
+          <span className="flex-1">{toastMessage.text}</span>
         </div>
       )}
 
@@ -1240,9 +1240,9 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       {/* MODAL: DETAIL ORDER SATUAN */}
       {/* ========================================================================= */}
       {selectedOrderToView && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-5 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[85dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="p-4 sm:p-5 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                   Rincian Dokumen PO ({selectedOrderToView.poType})
@@ -1255,15 +1255,16 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
               <button
                 type="button"
                 onClick={() => setSelectedOrderToView(null)}
-                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full cursor-pointer"
+                aria-label="Tutup Rincian PO"
               >
                 <Icons.X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5 max-h-[60vh] overflow-y-auto space-y-4">
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
               {/* Info Tanggal Pemesanan vs Target Tiba */}
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs">
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase block">Tanggal Pemesanan (Menu):</span>
                   <span className="font-black text-slate-900 dark:text-slate-100 text-xs flex items-center gap-1 mt-0.5">
@@ -1280,7 +1281,8 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                 </div>
               </div>
 
-              <table className="w-full text-xs text-left border-collapse">
+              <div className="w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full min-w-[540px] text-xs text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-extrabold uppercase text-[10px] border-b border-slate-200 dark:border-slate-700">
                     <th className="py-2.5 px-3 text-center w-12">No</th>
@@ -1314,13 +1316,14 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                   </tr>
                 </tfoot>
               </table>
+              </div>
             </div>
 
-            <div className="p-4 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-2">
+            <div className="p-4 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedOrderToView(null)}
-                className="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center"
               >
                 Tutup
               </button>
@@ -1333,17 +1336,17 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       {/* MODAL: CETAK SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN (PDF READY) */}
       {/* ========================================================================= */}
       {selectedGroupToPrint && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print-modal-root">
-          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-4xl overflow-hidden p-6 md:p-8 space-y-6 print:p-0 print:shadow-none print:rounded-none print:max-w-none">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[85dvh] overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 print:max-h-none print:overflow-visible print:p-0 print:shadow-none print:rounded-none print:max-w-none">
             <GlobalReportHeader
               documentTypeId="po-harian"
               title="SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN"
               showMetaGrid={false}
               className="mb-3"
             />
-            <div className="flex items-center justify-between border-b pb-4 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 print:hidden">
               <div className="flex items-center gap-3">
-                <Icons.Truck className="w-8 h-8 text-emerald-600" />
+                <Icons.Truck className="w-8 h-8 text-emerald-600 shrink-0" />
                 <div>
                   <h2 className="text-base font-black uppercase tracking-tight">
                     SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN
@@ -1358,7 +1361,7 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Icons.Printer className="w-4 h-4" />
                   <span>Cetak PDF</span>
@@ -1366,7 +1369,8 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                 <button
                   type="button"
                   onClick={() => setSelectedGroupToPrint(null)}
-                  className="p-2 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                  aria-label="Tutup Surat Jalan"
                 >
                   <Icons.X className="w-5 h-5" />
                 </button>
@@ -1374,7 +1378,7 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
             </div>
 
             {/* Vendor & Receiver Information */}
-            <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-200">
               <div>
                 <p className="font-bold text-slate-400 uppercase text-[10px]">Vendor Pengirim (Supplier):</p>
                 <p className="font-black text-slate-900 text-sm">{selectedGroupToPrint.supplierName}</p>
@@ -1405,7 +1409,8 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                 <Icons.Apple className="w-3.5 h-3.5 text-emerald-600" />
                 <span>1. Daftar Komoditas Bahan Baku Pangan Segar</span>
               </h4>
-              <table className="w-full text-xs text-left border-collapse border border-slate-200">
+              <div className="w-full overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[580px] print:min-w-0 text-xs text-left border-collapse border border-slate-200">
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 font-black uppercase text-[10px] border-b">
                     <th className="py-2 px-3 text-center w-10">No</th>
@@ -1429,6 +1434,7 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
 
             {/* TABEL 2: PERLENGKAPAN OPERASIONAL & KEMASAN */}
@@ -1438,7 +1444,8 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                   <Icons.Boxes className="w-3.5 h-3.5 text-amber-600" />
                   <span>2. Daftar Perlengkapan Operasional & Kemasan</span>
                 </h4>
-                <table className="w-full text-xs text-left border-collapse border border-slate-200">
+                <div className="w-full overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[580px] print:min-w-0 text-xs text-left border-collapse border border-slate-200">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 font-black uppercase text-[10px] border-b">
                       <th className="py-2 px-3 text-center w-10">No</th>
@@ -1462,11 +1469,12 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
 
             {/* Signature Area */}
-            <div className="grid grid-cols-3 gap-6 text-center text-xs pt-4 border-t">
+            <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 text-center text-xs pt-4 border-t">
               <div>
                 <p className="font-bold text-slate-500 text-[11px]">Dikeluarkan Oleh (Supplier):</p>
                 <div className="h-16"></div>

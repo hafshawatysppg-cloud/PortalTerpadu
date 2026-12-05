@@ -947,23 +947,23 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
             </div>
 
             {/* Bottom Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800 print:hidden">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 mb-24 md:mb-4 border-t border-slate-100 dark:border-slate-800 print:hidden">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={handleLoadSampleData}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset / Muat Contoh Gambar
                 </button>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition shadow-xs"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition shadow-xs cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   Print Preview
@@ -972,7 +972,7 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
                   type="button"
                   disabled={isSaving}
                   onClick={handleSave}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-extrabold shadow-md transition disabled:opacity-50"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-extrabold shadow-md transition disabled:opacity-50 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   {isSaving ? 'Menyimpan...' : 'Simpan Data Food Waste'}
@@ -1145,20 +1145,20 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
 
       {/* DETAIL MODAL FOR RECORD PREVIEW */}
       {selectedRecordForModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl border border-slate-200 dark:border-slate-800 animate-scale-in">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="text-lg font-black uppercase text-slate-900 dark:text-white">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full max-h-[85dvh] overflow-y-auto p-5 sm:p-8 space-y-6 shadow-2xl border border-slate-200 dark:border-slate-800 animate-scale-in">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-black uppercase text-slate-900 dark:text-white truncate">
                   {selectedRecordForModal.hariTanggalFormatted}
                 </h3>
-                <h4 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase">
+                <h4 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase truncate">
                   {selectedRecordForModal.sppgName}
                 </h4>
               </div>
               <button
                 onClick={() => setSelectedRecordForModal(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition cursor-pointer shrink-0 text-lg"
               >
                 &times;
               </button>

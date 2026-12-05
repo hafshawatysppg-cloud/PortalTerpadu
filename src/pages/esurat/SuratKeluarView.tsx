@@ -316,17 +316,17 @@ export const SuratKeluarView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2 mb-20 md:mb-0">
                 <button
                   type="button"
                   onClick={() => setDetailMode('detail')}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs cursor-pointer flex items-center justify-center"
                 >
                   Ajukan untuk Approval
                 </button>
@@ -365,7 +365,7 @@ export const SuratKeluarView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleApprove(selectedItem.id, 'Disetujui')}
-                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Approve</span>
@@ -373,7 +373,7 @@ export const SuratKeluarView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleApprove(selectedItem.id, 'Ditolak')}
-                      className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span>Tolak</span>
@@ -421,7 +421,7 @@ export const SuratKeluarView: React.FC = () => {
                 void handleGenerateNumber();
                 setDetailMode('create');
               }}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
               <span>Buat Draft Surat Keluar</span>

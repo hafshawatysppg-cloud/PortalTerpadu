@@ -722,11 +722,11 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
       {/* 7. MODAL: PENGATURAN NOMOR URUT SURAT BAST (ETIKA PERSURATAN) */}
       {/* ========================================================= */}
       {isConfigModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-lg rounded-3xl border border-slate-200 shadow-2xl overflow-hidden p-6 space-y-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-3xl border border-slate-200 shadow-2xl p-4 sm:p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-2xl">
+                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-2xl shrink-0">
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div>
@@ -741,7 +741,8 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsConfigModalOpen(false)}
-                className="p-1.5 hover:bg-slate-100 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center hover:bg-slate-100 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                aria-label="Tutup Pengaturan BAST"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -875,18 +876,18 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsConfigModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer flex items-center justify-center"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingConfig}
-                  className="px-5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white cursor-pointer shadow-xs transition-all disabled:opacity-50"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white cursor-pointer shadow-xs transition-all disabled:opacity-50 flex items-center justify-center"
                 >
                   {isSavingConfig ? 'Menyimpan...' : 'Simpan Pengaturan Nomor'}
                 </button>
@@ -1111,7 +1112,7 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
       {/* ========================================================= */}
       {previewDoc && (
         <div className="print-modal-root fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static">
-          <div className="bg-white w-full max-w-4xl rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] print:max-h-none print:shadow-none print:border-none print:w-full print:rounded-none">
+          <div className="bg-white w-full max-w-4xl rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col my-auto max-h-[85dvh] print:max-h-none print:shadow-none print:border-none print:w-full print:rounded-none">
             {/* Modal Header (Hidden on Print) */}
             <div className="p-4 md:p-5 bg-slate-900 text-white flex items-center justify-between print:hidden">
               <div className="flex items-center gap-3">
@@ -1500,9 +1501,9 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
       {/* 6. MODAL: EDIT / LENGKAPI DATA BAST & PIC SEKOLAH         */}
       {/* ========================================================= */}
       {(editDoc || isCreateModalOpen) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-xl rounded-3xl border border-slate-200 shadow-2xl overflow-hidden p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-xl max-h-[85dvh] rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
                   {editDoc ? 'Edit / Lengkapi Data BAST' : 'Buat Dokumen BAST Baru'}
@@ -1512,17 +1513,19 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setEditDoc(null);
                   setIsCreateModalOpen(false);
                 }}
-                className="p-1.5 hover:bg-slate-100 rounded-xl text-slate-400 hover:text-slate-700"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center hover:bg-slate-100 rounded-xl text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                aria-label="Tutup Form BAST"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="space-y-4 flex-1 overflow-y-auto pr-1">
               {/* Tanggal & Waktu */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1733,19 +1736,21 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
               <button
+                type="button"
                 onClick={() => {
                   setEditDoc(null);
                   setIsCreateModalOpen(false);
                 }}
-                className="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all cursor-pointer flex items-center justify-center"
               >
                 Batal
               </button>
               <button
+                type="button"
                 onClick={handleSaveEdit}
-                className="px-5 py-2 text-sm font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white transition-all"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 text-sm font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white transition-all cursor-pointer flex items-center justify-center"
               >
                 Simpan BAST
               </button>

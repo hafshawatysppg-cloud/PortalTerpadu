@@ -979,7 +979,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
           </div>
 
           {/* Table Footer Bar */}
-          <div className="px-5 py-4 bg-slate-50/90 dark:bg-slate-800/80 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="px-5 py-4 mb-20 md:mb-0 bg-slate-50/90 dark:bg-slate-800/80 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="text-xs text-slate-500 dark:text-slate-400 font-bold flex flex-wrap items-center gap-3">
               <span>Tanggal Masuk: <b className="text-slate-800 dark:text-slate-200 tabular-nums">{tanggalMasuk}</b></span>
               <span className="text-slate-300 dark:text-slate-700">|</span>
@@ -992,7 +992,7 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
               type="button"
               onClick={handleSubmit}
               disabled={submitting || readyCount === 0}
-              className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition flex items-center gap-2 shadow-md cursor-pointer ${
+              className={`w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-md cursor-pointer ${
                 submitting || readyCount === 0
                   ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed shadow-none'
                   : 'bg-emerald-600 hover:bg-emerald-700 text-white active:scale-[0.99]'
@@ -1007,18 +1007,18 @@ Daun Jeruk,0.25,Kg,Bahan Baku,,Gudang Utama,Import Excel (TEMPLATE)`;
 
       {/* IMPORT EXCEL/PDF MODAL */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl w-full max-w-2xl p-6 sm:p-7 space-y-5">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85dvh] overflow-y-auto p-5 sm:p-7 space-y-5">
             
             {/* Modal Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-extrabold text-slate-900 dark:text-slate-100 text-base sm:text-lg flex items-center gap-2.5">
                 <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Impor Massal Barang Masuk (100 Data)</span>
               </h3>
               <button
                 onClick={() => setIsImportModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-full transition cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

@@ -506,7 +506,7 @@ export const BarangKeluarView: React.FC = () => {
             <button
               type="submit"
               disabled={submitting || !selectedBarang || calculatedJumlahKeluar <= 0}
-              className={`w-full py-3.5 px-4 rounded-2xl font-black text-xs uppercase tracking-wider transition shadow-md ${
+              className={`w-full min-h-[44px] py-3.5 px-4 rounded-2xl font-black text-xs uppercase tracking-wider transition shadow-md cursor-pointer ${
                 submitting || !selectedBarang || calculatedJumlahKeluar <= 0
                   ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed shadow-none'
                   : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white active:scale-[0.99]'

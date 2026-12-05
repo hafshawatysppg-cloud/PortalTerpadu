@@ -1334,20 +1334,20 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       <div className="print:hidden space-y-6">
         {/* Toast Notifikasi */}
       {successToast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-emerald-600 text-white px-5 py-3.5 rounded-2xl shadow-xl border border-emerald-500 animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-6 left-4 sm:left-auto z-50 flex items-center gap-3 bg-emerald-600 text-white px-5 py-3.5 rounded-2xl shadow-xl border border-emerald-500 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-          <span className="text-sm font-semibold">{successToast}</span>
-          <button onClick={() => setSuccessToast(null)} className="ml-2 hover:opacity-80 text-emerald-100">
+          <span className="text-sm font-semibold flex-1">{successToast}</span>
+          <button onClick={() => setSuccessToast(null)} className="ml-2 min-w-[36px] min-h-[36px] flex items-center justify-center hover:opacity-80 text-emerald-100 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
       {errorToast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-rose-600 text-white px-5 py-3.5 rounded-2xl shadow-xl border border-rose-500 animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-6 left-4 sm:left-auto z-50 flex items-center gap-3 bg-rose-600 text-white px-5 py-3.5 rounded-2xl shadow-xl border border-rose-500 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span className="text-sm font-semibold">{errorToast}</span>
-          <button onClick={() => setErrorToast(null)} className="ml-2 hover:opacity-80 text-rose-100">
+          <span className="text-sm font-semibold flex-1">{errorToast}</span>
+          <button onClick={() => setErrorToast(null)} className="ml-2 min-w-[36px] min-h-[36px] flex items-center justify-center hover:opacity-80 text-rose-100 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -2021,16 +2021,16 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                 </div>
 
                 {/* TOMBOL SIMPAN */}
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="pt-4 mb-24 md:mb-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
                   <span className="text-xs text-slate-400">
                     * Pastikan data jumlah dan foto dokumentasi telah sesuai sebelum disimpan.
                   </span>
 
-                  <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
                     <button
                       type="submit"
                       disabled={submitting || isCompressingPhoto}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold text-sm shadow-lg shadow-emerald-600/25 transition-all disabled:opacity-50 cursor-pointer"
+                      className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold text-sm shadow-lg shadow-emerald-600/25 transition-all disabled:opacity-50 cursor-pointer"
                     >
                       {submitting ? (
                         <>
@@ -2053,11 +2053,11 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
                     <button
                       type="button"
                       onClick={() => switchTab('data')}
-                      className="inline-flex items-center gap-2 px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-750 font-bold text-xs transition cursor-pointer"
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-750 font-bold text-xs transition cursor-pointer"
                       title="Lihat semua riwayat kedatangan barang"
                     >
                       <TableProperties className="w-4 h-4 text-sky-600" />
-                      <span className="hidden sm:inline">Lihat Data Masuk ({items.length})</span>
+                      <span>Lihat Data Masuk ({items.length})</span>
                     </button>
                   </div>
                 </div>

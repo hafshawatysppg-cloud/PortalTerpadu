@@ -717,17 +717,17 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
     <div className="p-2 md:p-4 w-full space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-3 backdrop-blur-md transition-all ${
+        <div className={`fixed bottom-24 md:bottom-6 right-4 md:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-3 backdrop-blur-md transition-all ${
           toastMessage.type === 'success' 
             ? 'bg-emerald-900/90 text-emerald-100 border-emerald-700' 
             : toastMessage.type === 'error'
             ? 'bg-rose-900/90 text-rose-100 border-rose-700'
             : 'bg-slate-900/90 text-slate-100 border-slate-700'
         }`}>
-          {toastMessage.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-400" />}
-          {toastMessage.type === 'error' && <AlertTriangle className="w-5 h-5 text-rose-400" />}
-          {toastMessage.type === 'info' && <Info className="w-5 h-5 text-blue-400" />}
-          <span className="text-xs font-medium">{toastMessage.text}</span>
+          {toastMessage.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />}
+          {toastMessage.type === 'error' && <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />}
+          {toastMessage.type === 'info' && <Info className="w-5 h-5 text-blue-400 shrink-0" />}
+          <span className="text-xs font-medium flex-1">{toastMessage.text}</span>
         </div>
       )}
 
@@ -770,7 +770,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           {/* Tombol Buat Menu Baru (Form Kosong) */}
           <button
             onClick={handleCreateNewMenu}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer border border-indigo-500 hover:shadow-md"
+            className="min-h-[44px] md:min-h-0 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-indigo-500 hover:shadow-md"
             title="Buka form baru dengan data kosong untuk merancang menu baru"
           >
             <PlusCircle className="w-4 h-4 text-white" />
@@ -781,7 +781,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           {isPlanFinalized && (
             <button
               onClick={() => handleOpenRevisionModal()}
-              className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:from-amber-700 active:to-amber-800 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-2 transition-all cursor-pointer border border-amber-400 hover:shadow-md"
+              className="min-h-[44px] md:min-h-0 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:from-amber-700 active:to-amber-800 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer border border-amber-400 hover:shadow-md"
               title="Buka kunci status Final untuk merubah dan menyesuaikan bahan baku menu ini"
             >
               <Unlock className="w-4 h-4 text-white" />
@@ -793,7 +793,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           {isPlanFinalized ? (
             <button
               onClick={() => handleSavePlanByExecutionDate('Draft')}
-              className="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-90 transition-all"
+              className="min-h-[44px] md:min-h-0 px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-2 border border-slate-300 dark:border-slate-700 cursor-not-allowed opacity-90 transition-all"
               title={`Menu untuk tanggal pelaksanaan ${tanggalPelaksanaan} sudah DIFINALISASI & TERKUNCI. Klik tombol 'Buka Kunci / Revisi Menu' untuk mengedit.`}
             >
               <Lock className="w-4 h-4 text-amber-500" />
@@ -803,7 +803,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
             <button
               onClick={() => handleSavePlanByExecutionDate('Draft')}
               disabled={saving}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-2 transition-all cursor-pointer border border-emerald-500 hover:shadow-md"
+              className="min-h-[44px] md:min-h-0 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer border border-emerald-500 hover:shadow-md"
               title={`Simpan perencanaan menu khusus untuk tanggal pelaksanaan: ${tanggalPelaksanaan}`}
             >
               <CalendarCheck className="w-4 h-4 text-white animate-pulse" />
@@ -814,7 +814,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           <button
             onClick={handleResetToPdfOfficial}
             disabled={isPlanFinalized}
-            className={`px-3 py-2 text-xs font-semibold rounded-xl border flex items-center gap-1.5 transition-all ${
+            className={`min-h-[44px] md:min-h-0 px-3 py-2 text-xs font-semibold rounded-xl border flex items-center justify-center gap-1.5 transition-all ${
               isPlanFinalized 
                 ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 border-slate-200 dark:border-slate-800 cursor-not-allowed'
                 : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 cursor-pointer shadow-2xs'
@@ -1500,13 +1500,18 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
       {/* Modal Tambah Master Bahan */}
       {showAddBahanModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Tambah Bahan Pangan Baru
               </h3>
-              <button onClick={() => setShowAddBahanModal(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setShowAddBahanModal(false)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-xl cursor-pointer"
+                aria-label="Tutup Modal"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1556,17 +1561,17 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                 </div>
               </div>
 
-              <div className="pt-3 flex items-center justify-end gap-2">
+              <div className="pt-3 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddBahanModal(false)}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-semibold"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-semibold cursor-pointer flex items-center justify-center"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-semibold"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-semibold cursor-pointer flex items-center justify-center"
                 >
                   Simpan Bahan
                 </button>
@@ -1578,11 +1583,11 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
       {/* Modal Buka Kunci / Revisi Menu */}
       {showRevisionModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 rounded-xl border border-amber-200 dark:border-amber-800">
+                <div className="p-2.5 bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 rounded-xl border border-amber-200 dark:border-amber-800 shrink-0">
                   <Unlock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                 </div>
                 <div>
@@ -1595,8 +1600,10 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => setShowRevisionModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors rounded-xl cursor-pointer shrink-0"
+                aria-label="Tutup Modal"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1667,18 +1674,18 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                 </span>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowRevisionModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center justify-center"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={submittingRevision || !revisionReason.trim()}
-                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-2 transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
                   {submittingRevision ? (
                     <RefreshCw className="w-4 h-4 animate-spin text-white" />
@@ -1695,8 +1702,8 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
       {/* Modal Konfirmasi Hapus Perencanaan Menu */}
       {deleteModalPlan && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-5 space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-5 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -1726,12 +1733,12 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteModalPlan(null)}
                 disabled={isDeletingPlan}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer transition-all"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer transition-all flex items-center justify-center"
               >
                 Batal
               </button>
@@ -1739,7 +1746,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                 type="button"
                 onClick={handleConfirmDeletePlan}
                 disabled={isDeletingPlan}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isDeletingPlan ? 'Menghapus...' : 'Ya, Hapus Menu'}</span>

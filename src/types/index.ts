@@ -1094,6 +1094,31 @@ export interface AbsensiWajahRecord {
   createdAt?: string;
 }
 
+export interface AbsensiWajahRekapScanPoint {
+  id: string;
+  tanggal: string;
+  jamAbsen: string;
+  fotoWajah: string;
+  latitude: number;
+  longitude: number;
+  jarakMeter: number;
+  statusLokasi: string;
+}
+
+export interface AbsensiWajahRekapItem {
+  key: string;
+  idPetugas: string;
+  nomorPetugas: string;
+  namaPetugas: string;
+  jabatan: string;
+  tanggal: string;
+  masuk: AbsensiWajahRekapScanPoint | null;
+  pulang: AbsensiWajahRekapScanPoint | null;
+  isCarryOver: boolean;
+  durasiKerja: string;
+  statusKelengkapan: 'Lengkap' | 'Belum Pulang' | 'Pulang Saja';
+}
+
 export interface PengaturanLokasiSppg {
   id?: number;
   namaLokasi: string;

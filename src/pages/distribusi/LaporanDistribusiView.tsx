@@ -1570,11 +1570,11 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
             )}
 
             {/* Prominent Save Button at Bottom */}
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="pt-4 mb-24 md:mb-4 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all text-sm sm:text-base disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full min-h-[48px] py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all text-sm sm:text-base disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isSubmitting ? (
                   <>
@@ -1603,10 +1603,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
               {/* Presets & Custom Date Range */}
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
                   <button
                     onClick={() => handlePresetChange('today')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'today' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
@@ -1614,7 +1614,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   </button>
                   <button
                     onClick={() => handlePresetChange('week')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'week' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
@@ -1622,7 +1622,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   </button>
                   <button
                     onClick={() => handlePresetChange('month')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
@@ -1630,7 +1630,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   </button>
                   <button
                     onClick={() => handlePresetChange('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'all' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
@@ -1638,7 +1638,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-slate-500 font-medium">Dari:</span>
                   <input
                     type="date"
@@ -1663,10 +1663,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </div>
 
               {/* Action Buttons: Export & Print Out */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full lg:w-auto">
                 <button
                   onClick={() => setIsPrintModalOpen(true)}
-                  className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   Cetak & PDF Master Template
@@ -1875,18 +1875,18 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => void fetchDriversFromPetugas(true)}
-                className="px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 transition cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 Sinkronkan Daftar Petugas
               </button>
               <button
                 onClick={() => handleOpenDriverModal()}
-                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-2 transition cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Tambah Driver Baru
@@ -2120,23 +2120,23 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       {/* MODAL: PRINT PREVIEW MASTER TEMPLATE DOKUMEN */}
       {/* ========================================================================= */}
       {isPrintModalOpen && (
-        <div className="print-modal-root fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6">
-            <div className="bg-slate-900 p-4 text-white flex items-center justify-between no-print">
-              <div className="flex items-center gap-2">
-                <Printer className="w-5 h-5 text-blue-400" />
-                <span className="font-bold text-sm">Cetak Master Template Dokumen Laporan Distribusi</span>
+        <div className="print-modal-root fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full max-h-[85dvh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-800 my-auto print:max-h-none print:overflow-visible print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
+            <div className="bg-slate-900 p-3 sm:p-4 text-white flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 no-print">
+              <div className="flex items-center gap-2 min-w-0">
+                <Printer className="w-5 h-5 text-blue-400 shrink-0" />
+                <span className="font-bold text-xs sm:text-sm truncate">Cetak Master Template Dokumen Laporan Distribusi</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => window.print()}
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition"
+                  className="min-h-[44px] px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition cursor-pointer"
                 >
                   Print / Export PDF
                 </button>
                 <button
                   onClick={() => setIsPrintModalOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2144,7 +2144,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
             </div>
 
             {/* Print Document Content */}
-            <div className="p-8 bg-white text-slate-900 font-serif print:p-0">
+            <div className="p-4 sm:p-8 bg-white text-slate-900 font-serif print:p-0">
               {/* Kop Surat Master Template Dokumen */}
               <GlobalReportHeader
                 documentTypeId="laporan-distribusi"
@@ -2153,18 +2153,19 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               />
 
               <div className="my-6 space-y-4 text-xs font-sans">
-                <div className="flex justify-between items-center border-b pb-2">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 border-b pb-2 print:flex-row">
                   <div>
                     <p><span className="font-bold">Nomor Dokumen:</span> DIST/SPPG/{filterStartDate.replace(/-/g, '')}/001</p>
                     <p><span className="font-bold">Tanggal Cetak:</span> {new Date().toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
                   </div>
-                  <div className="text-right">
+                  <div className="sm:text-right print:text-right">
                     <p><span className="font-bold">Total Porsi Terdistribusi:</span> {totalPorsiTerdistribusi} Porsi</p>
                     <p><span className="font-bold">Total Laporan Selesai:</span> {totalLaporanSelesai} Lokasi</p>
                   </div>
                 </div>
 
-                <table className="w-full border-collapse border border-slate-300 text-xs">
+                <div className="w-full overflow-x-auto print:overflow-visible">
+                  <table className="w-full border-collapse border border-slate-300 text-xs min-w-[700px] print:min-w-0">
                   <thead>
                     <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
                       <th className="border border-slate-300 p-2 text-center w-8">No</th>
@@ -2232,6 +2233,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     ))}
                   </tbody>
                 </table>
+                </div>
 
                 {/* Tanda Tangan Master Template Dokumen */}
                 <div className="mt-8">
@@ -2252,18 +2254,23 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       {/* MODAL: TAMBAH / EDIT DRIVER */}
       {/* ========================================================================= */}
       {isDriverModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-8">
-            <div className="bg-blue-600 p-4 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[85dvh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="bg-blue-600 p-4 text-white flex items-center justify-between shrink-0">
               <h3 className="font-bold text-base">
                 {editingDriver ? 'Edit Data Driver' : 'Tambah Driver Baru'}
               </h3>
-              <button onClick={() => setIsDriverModalOpen(false)} className="text-white/80 hover:text-white">
+              <button
+                type="button"
+                onClick={() => setIsDriverModalOpen(false)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Tutup Modal Driver"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveDriver} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleSaveDriver} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
               <div>
                 <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Nama Lengkap Driver *</label>
                 <input
@@ -2376,17 +2383,17 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 />
               </div>
 
-              <div className="pt-3 border-t flex justify-end gap-2">
+              <div className="pt-3 border-t flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsDriverModalOpen(false)}
-                  className="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl font-semibold"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl font-semibold cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md cursor-pointer"
                 >
                   Simpan Driver
                 </button>

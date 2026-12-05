@@ -154,7 +154,7 @@ const PortalMain: React.FC = () => {
 
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white">
+      <div className="min-h-dvh bg-slate-900 flex flex-col items-center justify-center text-white px-4">
         <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
         <div className="mt-3 text-xs font-semibold tracking-wider uppercase text-slate-400">
           Memuat Single Sign-On Portal...
@@ -287,7 +287,7 @@ const PortalMain: React.FC = () => {
       currentPath.startsWith('/esurat'));
 
   return (
-    <div className="w-screen h-screen overflow-hidden print:w-auto print:h-auto print:overflow-visible bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">
+    <div className="w-full min-h-dvh h-dvh overflow-hidden print:w-auto print:h-auto print:overflow-visible bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <Header
         currentPath={currentPath}
         onToggleSidebar={handleToggleSidebar}
@@ -310,7 +310,7 @@ const PortalMain: React.FC = () => {
           className={
             isSplitViewRoute
               ? 'flex-1 min-w-0 min-h-0 overflow-hidden print:overflow-visible print:h-auto'
-              : 'flex-1 min-w-0 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 md:pb-6 print:p-0 print:overflow-visible print:h-auto'
+              : 'flex-1 min-w-0 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-28 md:pb-8 pb-safe-dock print:p-0 print:overflow-visible print:h-auto'
           }
         >
           <div className={isSplitViewRoute ? 'w-full h-full print:h-auto' : 'w-full space-y-6'}>

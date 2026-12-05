@@ -496,12 +496,12 @@ export const FirebaseSetupGuide: React.FC<FirebaseSetupGuideProps> = ({
   if (isModal) {
     return (
       <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-        <div className="bg-slate-50 dark:bg-slate-950 rounded-3xl max-w-4xl w-full p-6 relative shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto">
+        <div className="bg-slate-50 dark:bg-slate-950 rounded-3xl max-w-4xl w-full p-5 sm:p-6 relative shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85dvh] overflow-y-auto">
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+              className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>

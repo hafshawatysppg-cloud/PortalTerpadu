@@ -1789,7 +1789,7 @@ export const mysqlAbsensiPetugas = {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await activePool.execute<RowDataPacket[]>(
-      `SELECT * FROM absensi_petugas ${whereClause} ORDER BY tanggal DESC, jam_absen DESC, created_at DESC LIMIT 300`,
+      `SELECT * FROM absensi_petugas ${whereClause} ORDER BY tanggal DESC, jam_absen DESC, created_at DESC LIMIT 1000`,
       params
     );
     return rows.map((r) => ({

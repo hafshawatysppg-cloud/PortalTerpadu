@@ -1709,20 +1709,20 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
       {/* EDIT / DETAIL CHECKLIST MODAL */}
       {isEditModalOpen && editingRecord && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl animate-scale-up">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-3xl w-full max-h-[85dvh] overflow-y-auto p-5 sm:p-8 space-y-6 shadow-2xl animate-scale-up">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80 pb-4">
               <div>
                 <span className="text-[10px] font-bold text-blue-600 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-full">
                   Kelola Checklist Tugas
                 </span>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
                   {editingRecord.divisiNama} ({editingRecord.tanggal})
                 </h3>
               </div>
               <button
                 onClick={() => setIsEditModalOpen(false)}
-                className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1825,18 +1825,18 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
             </div>
 
             {/* Modal Actions */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition cursor-pointer"
                 >
                   Batal
                 </button>
                 {editingRecord && (
                   <button
                     onClick={() => handleDeleteRecord(editingRecord)}
-                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950 dark:hover:bg-rose-900 dark:text-rose-300 border border-rose-200/80 dark:border-rose-900/80 font-bold text-xs rounded-xl flex items-center gap-1.5 transition cursor-pointer"
+                    className="flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950 dark:hover:bg-rose-900 dark:text-rose-300 border border-rose-200/80 dark:border-rose-900/80 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Hapus Tugas</span>
@@ -1846,7 +1846,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
               <button
                 onClick={() => handleSaveRecord(editingRecord)}
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 shadow-md transition cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 <span>Simpan Perubahan</span>
@@ -1858,16 +1858,16 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
       {/* CREATE TASK MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-2xl w-full max-h-[85dvh] overflow-y-auto p-5 sm:p-8 space-y-6 shadow-2xl">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 shrink-0">
                   <Plus className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
                     Buat Tugas Divisi Baru
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1878,7 +1878,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
               <button
                 onClick={() => setIsCreateModalOpen(false)}
-                className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2033,11 +2033,11 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
             </div>
 
             {/* Modal Actions */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition cursor-pointer"
               >
                 Batal
               </button>
@@ -2045,7 +2045,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
               <button
                 type="button"
                 onClick={handleCreateTaskSubmit}
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center gap-2 shadow-md transition cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 <span>Simpan Tugas Divisi</span>
@@ -2057,7 +2057,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
       {/* FLOATING BULK ACTION BAR */}
       {selectedRecordIds.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 dark:bg-slate-900/95 text-white border border-slate-700/80 rounded-2xl px-5 py-3 shadow-2xl backdrop-blur-md flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[95vw] overflow-x-auto no-scrollbar">
+        <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 dark:bg-slate-900/95 text-white border border-slate-700/80 rounded-2xl px-4 sm:px-5 py-3 shadow-2xl backdrop-blur-md flex items-center gap-3 sm:gap-4 animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[94vw] overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-2 border-r border-slate-700 pr-4 shrink-0">
             <CheckSquare className="w-5 h-5 text-blue-400" />
             <span className="text-xs font-bold whitespace-nowrap">
@@ -2097,27 +2097,27 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
       {/* PDF PRINT PREVIEW MODAL */}
       {isPdfModalOpen && pdfPrintRecords.length > 0 && (
-        <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 print:hidden">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+        <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto print:p-0 print:bg-white">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-4xl w-full max-h-[85dvh] overflow-y-auto p-5 sm:p-8 space-y-6 shadow-2xl print:max-h-none print:rounded-none print:border-none print:shadow-none">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 print:hidden gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
                   {pdfPrintRecords.length === 1 
                     ? `Pratinjau PDF ${pdfPrintRecords[0].divisiNama}`
                     : `Pratinjau PDF Massal (${pdfPrintRecords.length} Tugas Divisi)`}
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={() => window.print()}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak PDF ({pdfPrintRecords.length})</span>
                 </button>
                 <button
                   onClick={() => setIsPdfModalOpen(false)}
-                  className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2189,14 +2189,14 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
       )}
       {/* EDIT TEMPLATE MODAL */}
       {isEditTemplateModalOpen && editingTemplate && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl animate-scale-up">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] max-w-2xl w-full max-h-[85dvh] overflow-y-auto p-5 sm:p-8 space-y-6 shadow-2xl animate-scale-up">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80 pb-4">
-              <div>
+              <div className="min-w-0">
                 <span className="text-[10px] font-bold text-blue-600 bg-blue-50 dark:bg-blue-950 px-2.5 py-1 rounded-full uppercase tracking-wider">
                   Pengaturan Template
                 </span>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
                   Edit Template Checklist {editingTemplate.divisiNama}
                 </h3>
               </div>
@@ -2206,7 +2206,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
                   setIsEditTemplateModalOpen(false);
                   setEditingTemplate(null);
                 }}
-                className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

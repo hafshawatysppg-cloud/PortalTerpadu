@@ -223,7 +223,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="w-9 h-9 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/90 dark:hover:bg-slate-800 rounded-xl transition-colors flex items-center justify-center border border-slate-200/80 dark:border-slate-700/80 cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:w-9 md:h-9 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/90 dark:hover:bg-slate-800 rounded-xl transition-colors flex items-center justify-center border border-slate-200/80 dark:border-slate-700/80 cursor-pointer shrink-0"
               title="Buka Semua Menu Portal"
               aria-label="Buka Menu Navigasi Lengkap"
             >
@@ -285,7 +285,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={triggerSearch}
-              className="h-9 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-full text-xs font-medium flex items-center gap-1.5 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-9 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               title="Pencarian Cepat (Ctrl+K)"
             >
               <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
@@ -329,7 +329,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="w-9 h-9 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:w-9 md:h-9 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
               title={darkMode ? 'Mode Terang' : 'Mode Gelap'}
               aria-label="Ubah tema tampilan"
             >
@@ -343,7 +343,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="notification-bell-btn"
                 onClick={() => setIsNotifOpen(!isNotifOpen)}
                 aria-label="Pusat Notifikasi"
-                className={`w-9 h-9 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full flex items-center justify-center transition-colors relative cursor-pointer ${
+                className={`min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:w-9 md:h-9 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full flex items-center justify-center transition-colors relative cursor-pointer ${
                   isNotifOpen ? 'bg-slate-100 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400' : ''
                 }`}
               >
@@ -351,7 +351,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {unreadNotifs > 0 && (
                   <span
                     id="notification-unread-badge"
-                    className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 bg-rose-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900 tabular-nums"
+                    className="absolute top-0.5 right-0.5 md:-top-0.5 md:-right-0.5 min-w-4 h-4 px-1 bg-rose-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900 tabular-nums"
                   >
                     {unreadNotifs > 99 ? '99+' : unreadNotifs}
                   </span>
@@ -369,7 +369,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/login')}
-                className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] md:min-h-0 md:h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Login</span>

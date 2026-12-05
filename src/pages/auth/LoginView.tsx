@@ -96,7 +96,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden overflow-y-auto bg-gradient-to-br from-[#0D1E54] via-[#0B1A4B] to-[#060F30] flex flex-col lg:flex-row lg:items-center">
+    <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto pb-[env(safe-area-inset-bottom,0px)] bg-gradient-to-br from-[#0D1E54] via-[#0B1A4B] to-[#060F30] flex flex-col lg:flex-row lg:items-center">
       {/* Mobile & Tablet Header + Clean Uncropped Team Photo */}
       <header className="lg:hidden w-full shrink-0 pt-5 px-4 sm:px-6 flex flex-col items-center">
         <div className="w-full max-w-[540px] text-left mb-3">

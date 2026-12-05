@@ -1142,23 +1142,23 @@ export const LaporanBbmView: React.FC = () => {
       {/* MODAL 1: TAMBAH TRANSAKSI BBM */}
       {/* ======================================= */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl my-8 overflow-hidden">
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85dvh] flex flex-col my-auto overflow-hidden">
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-gradient-to-r from-sky-900 to-slate-900 text-white flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-sky-900 to-slate-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 font-bold text-sm">
-                <Fuel className="w-5 h-5 text-amber-400" />
+                <Fuel className="w-5 h-5 text-amber-400 shrink-0" />
                 Input Transaksi Pengisian BBM
               </div>
               <button 
                 onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                className="text-slate-400 hover:text-white min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitLog} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSubmitLog} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
               {/* Form Error Alert */}
               {formError && (
                 <div className="p-3.5 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 flex items-start gap-2">
@@ -1377,18 +1377,18 @@ export const LaporanBbmView: React.FC = () => {
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 font-bold rounded-xl transition"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 font-bold rounded-xl transition cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-md transition flex items-center gap-2"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isSubmitting ? 'Menyimpan...' : 'Simpan Laporan BBM'}
                 </button>
@@ -1402,19 +1402,19 @@ export const LaporanBbmView: React.FC = () => {
       {/* MODAL 2: TAMBAH MASTER KENDARAAN */}
       {/* ======================================= */}
       {isKendaraanModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between font-bold text-sm">
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[85dvh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between font-bold text-sm shrink-0">
               <span className="flex items-center gap-2">
                 <Car className="w-4 h-4 text-sky-400" />
                 {editingKendaraanId ? 'Edit Master Kendaraan' : 'Tambah Master Kendaraan'}
               </span>
-              <button type="button" onClick={() => setIsKendaraanModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setIsKendaraanModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitKendaraan} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleSubmitKendaraan} className="p-5 space-y-3 text-xs overflow-y-auto flex-1">
               <div>
                 <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">Nama Kendaraan</label>
                 <input
@@ -1479,17 +1479,17 @@ export const LaporanBbmView: React.FC = () => {
                 </select>
               </div>
 
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsKendaraanModalOpen(false)}
-                  className="px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold rounded-xl cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold rounded-xl cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-md transition cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-md transition cursor-pointer"
                 >
                   {editingKendaraanId ? 'Perbarui Armada' : 'Simpan Armada'}
                 </button>
@@ -1503,18 +1503,18 @@ export const LaporanBbmView: React.FC = () => {
       {/* MODAL 3: LIGHTBOX FOTO STRUK */}
       {/* ======================================= */}
       {selectedStrukUrl && (
-        <div className="fixed inset-0 bg-slate-950/90 z-50 flex items-center justify-center p-4">
-          <div className="relative max-w-xl w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-hidden">
+        <div className="fixed inset-0 bg-slate-950/90 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="relative max-w-xl w-full max-h-[85dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-2xl p-4">
             <button
               onClick={() => setSelectedStrukUrl(null)}
-              className="absolute top-3 right-3 bg-slate-800 text-white p-1.5 rounded-full hover:bg-slate-700"
+              className="absolute top-2 right-2 bg-slate-800 text-white min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-slate-700 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
-            <div className="text-xs font-bold text-white mb-3 flex items-center gap-1.5">
+            <div className="text-xs font-bold text-white mb-3 flex items-center gap-1.5 pr-12">
               <Receipt className="w-4 h-4 text-amber-400" /> Foto Struk Pembelian BBM
             </div>
-            <img src={selectedStrukUrl} alt="Struk BBM" className="w-full h-auto max-h-[70vh] object-contain rounded-xl border border-slate-700" />
+            <img src={selectedStrukUrl} alt="Struk BBM" className="w-full h-auto max-h-[65dvh] object-contain rounded-xl border border-slate-700" />
           </div>
         </div>
       )}
@@ -1523,8 +1523,8 @@ export const LaporanBbmView: React.FC = () => {
       {/* MODAL 4: PRINT & PDF REPORT VIEW */}
       {/* ======================================= */}
       {isPrintModalOpen && (
-        <div className="print-modal-root fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl p-8 space-y-6 overflow-hidden my-8">
+        <div className="print-modal-root fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85dvh] overflow-y-auto p-4 sm:p-8 space-y-6 my-auto print:max-h-none print:overflow-visible print:shadow-none print:p-0 print:max-w-none print:rounded-none">
             {/* Header Instansi dari Master Template Dokumen */}
             <GlobalReportHeader
               documentTypeId="bbm-laporan"
@@ -1535,7 +1535,7 @@ export const LaporanBbmView: React.FC = () => {
             />
 
             {/* Summary Metrics Row */}
-            <div className="grid grid-cols-4 gap-4 p-4 bg-slate-100 rounded-xl text-xs font-semibold">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 p-4 bg-slate-100 rounded-xl text-xs font-semibold print:grid-cols-4">
               <div>
                 <span className="text-slate-500 text-[10px]">Total Transaksi:</span>
                 <div className="font-bold text-sm">{logs.length} Nota</div>
@@ -1595,17 +1595,17 @@ export const LaporanBbmView: React.FC = () => {
             <GlobalReportFooter documentTypeId="bbm-laporan" />
 
             {/* Modal Actions */}
-            <div className="pt-4 border-t flex items-center justify-end gap-3">
+            <div className="pt-4 border-t flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 print:hidden">
               <button
                 onClick={() => setIsPrintModalOpen(false)}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 font-bold rounded-xl text-xs"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 hover:bg-slate-300 font-bold rounded-xl text-xs cursor-pointer"
               >
                 Tutup
               </button>
 
               <button
                 onClick={() => window.print()}
-                className="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-2"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Printer className="w-4 h-4" /> Cetak / Download PDF
               </button>

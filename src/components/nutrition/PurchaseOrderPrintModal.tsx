@@ -58,13 +58,13 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
   };
 
   return (
-    <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div className="print-modal-root fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-start md:items-center justify-center p-2 pt-16 sm:p-4 sm:pt-16 overflow-y-auto print:p-0 print:block">
       {/* Modal Toolbar */}
-      <div className="fixed top-4 right-4 z-50 flex items-center gap-2 print:hidden">
+      <div className="fixed top-3 right-3 sm:top-4 sm:right-4 z-50 flex items-center gap-2 print:hidden">
         <button
           type="button"
           onClick={handlePrint}
-          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-all cursor-pointer"
+          className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-all cursor-pointer"
         >
           <Icons.Printer className="w-4 h-4" />
           <span>Cetak / Save PDF ({docsToRender.length} Halaman)</span>
@@ -72,7 +72,8 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
         <button
           type="button"
           onClick={onClose}
-          className="p-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl shadow-lg transition-all cursor-pointer"
+          className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl shadow-lg transition-all cursor-pointer"
+          aria-label="Tutup Preview PO"
         >
           <Icons.X className="w-5 h-5" />
         </button>
@@ -109,7 +110,7 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
               />
 
               {/* Metadata Section */}
-              <div className="grid grid-cols-2 gap-4 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 mt-3">
                 <div className="border border-slate-900 text-[11px]">
                   <div className="bg-blue-950 text-white px-2 py-1 font-extrabold uppercase text-[10px] flex justify-between">
                     <span>JUMLAH PENERIMA MANFAAT</span>
@@ -154,7 +155,7 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
               </div>
 
               {/* Supplier & Ship To Side-by-Side */}
-              <div className="grid grid-cols-2 gap-4 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 mt-3">
                 <div className="border border-slate-900">
                   <div className="bg-blue-950 text-white px-2 py-1 font-extrabold uppercase text-[10px]">
                     SUPPLIER (PEMBAYARAN HARIAN)
@@ -197,7 +198,7 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
               </div>
 
               {/* Pemesan & Estimasi Kedatangan Harian */}
-              <div className="grid grid-cols-2 gap-4 text-[11px] mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-[11px] mt-3">
                 <div className="border border-slate-900">
                   <div className="bg-blue-950 text-white px-2 py-1 font-extrabold uppercase text-[10px]">
                     PEMESAN
@@ -237,8 +238,8 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
               )}
 
               {/* Table */}
-              <div className="border border-slate-900 overflow-hidden mt-3">
-                <table className="w-full text-left border-collapse text-[10.5px]">
+              <div className="border border-slate-900 overflow-x-auto print:overflow-visible mt-3">
+                <table className="w-full min-w-[640px] print:min-w-0 text-left border-collapse text-[10.5px]">
                   <thead>
                     <tr className="bg-blue-950 text-white font-extrabold uppercase border-b border-slate-900 text-center">
                       <th className="py-1.5 px-1 border-r border-slate-800 w-8">No</th>
@@ -280,7 +281,7 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
               </div>
 
               {/* Total & Additional Notes */}
-              <div className="grid grid-cols-2 gap-4 items-end mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 items-end mt-3">
                 <div className="border border-slate-900 p-2 min-h-[48px] bg-slate-50">
                   <span className="font-bold text-[10px] text-slate-600 block uppercase mb-1">Catatan Pembayaran Harian:</span>
                   <p className="text-[10.5px] text-slate-800 font-medium">

@@ -3,24 +3,74 @@ import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   Eye,
   LocateFixed,
+  LogIn,
+  LogOut,
   MapPin,
+  Printer,
   RefreshCw,
   Save,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
-import { AbsensiWajahRecord, PengaturanLokasiSppg } from '../../types';
+import {
+  AbsensiWajahRecord,
+  AbsensiWajahRekapItem,
+  MasterDivisi,
+  PengaturanLokasiSppg,
+} from '../../types';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import { safeParseJson } from '../../lib/safeJson';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface AbsensiWajahGpsPanelProps {
   onNotify?: (type: 'success' | 'error', text: string) => void;
+  divisiList?: MasterDivisi[];
+}
+
+interface PreviewPhotoPayload {
+  namaPetugas: string;
+  idPetugas: string;
+  jabatan: string;
+  tanggal: string;
+  jamAbsen: string;
+  jenisAbsen: 'MASUK' | 'PULANG';
+  fotoWajah: string;
+  latitude: number;
+  longitude: number;
+  jarakMeter: number;
+}
+
+function getWibTodayStr(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function formatTanggalIndo(dateStr: string): string {
+  if (!dateStr || dateStr === 'ALL') return 'Semua Tanggal';
+  try {
+    const d = new Date(`${dateStr}T00:00:00`);
+    return d.toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    return dateStr;
+  }
 }
 
 function isSafeImageSrc(src?: string): boolean {
@@ -34,8 +84,11 @@ function escapeCsvCell(raw: unknown): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNotify }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({
+  onNotify,
+  divisiList: externalDivisiList,
+}) => {
+  const todayStr = getWibTodayStr();
 
   // Lokasi SPPG Settings
   const [lokasi, setLokasi] = useState<PengaturanLokasiSppg>({
@@ -52,15 +105,24 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
   const [isLocatingNow, setIsLocatingNow] = useState<boolean>(false);
   const [isSavingLokasi, setIsSavingLokasi] = useState<boolean>(false);
 
-  // Attendance Logs
+  // Master Divisi fallback for signatures
+  const [localDivisiList, setLocalDivisiList] = useState<MasterDivisi[]>([]);
+  const resolvedDivisiList =
+    externalDivisiList && externalDivisiList.length > 0 ? externalDivisiList : localDivisiList;
+
+  // Attendance Logs & Paired Rekap
+  const [viewMode, setViewMode] = useState<'rekap' | 'log'>('rekap');
+  const [rekapItems, setRekapItems] = useState<AbsensiWajahRekapItem[]>([]);
   const [records, setRecords] = useState<AbsensiWajahRecord[]>([]);
   const [loadingRecords, setLoadingRecords] = useState<boolean>(true);
   const [filterTanggal, setFilterTanggal] = useState<string>(todayStr);
   const [showAllDates, setShowAllDates] = useState<boolean>(false);
   const [filterJenis, setFilterJenis] = useState<'Semua' | 'MASUK' | 'PULANG'>('Semua');
+  const [filterKelengkapan, setFilterKelengkapan] = useState<'Semua' | 'Lengkap' | 'Belum Pulang'>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [previewRecord, setPreviewRecord] = useState<AbsensiWajahRecord | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<PreviewPhotoPayload | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AbsensiWajahRecord | null>(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
 
   const notify = useCallback(
     (type: 'success' | 'error', text: string) => {
@@ -85,22 +147,49 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
     }
   }, []);
 
+  useEffect(() => {
+    if (externalDivisiList && externalDivisiList.length > 0) return;
+    fetch('/api/v1/master/divisi')
+      .then((res) => (res.ok ? safeParseJson<{ success?: boolean; data?: MasterDivisi[] }>(res) : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data)) {
+          setLocalDivisiList(json.data);
+        }
+      })
+      .catch(() => {});
+  }, [externalDivisiList]);
+
   const fetchRecords = useCallback(async () => {
     setLoadingRecords(true);
     try {
-      const params = new URLSearchParams();
-      if (!showAllDates && filterTanggal) params.set('tanggal', filterTanggal);
-      if (filterJenis !== 'Semua') params.set('jenisAbsen', filterJenis);
-      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      const logParams = new URLSearchParams();
+      if (!showAllDates && filterTanggal) logParams.set('tanggal', filterTanggal);
+      if (filterJenis !== 'Semua') logParams.set('jenisAbsen', filterJenis);
+      if (searchQuery.trim()) logParams.set('search', searchQuery.trim());
 
-      const res = await fetch(`/api/absensi-petugas?${params.toString()}`, {
-        headers: getAuthHeaders(),
-      });
-      const json = await safeParseJson<{ success?: boolean; data?: AbsensiWajahRecord[]; message?: string }>(res);
-      if (res.ok && json?.success && Array.isArray(json.data)) {
-        setRecords(json.data);
-      } else if (!res.ok) {
-        notify('error', json?.message || `Gagal memuat data absensi wajah (HTTP ${res.status})`);
+      const rekapParams = new URLSearchParams();
+      if (showAllDates) rekapParams.set('all', 'true');
+      else if (filterTanggal) rekapParams.set('tanggal', filterTanggal);
+      if (searchQuery.trim()) rekapParams.set('search', searchQuery.trim());
+
+      const [resLogs, resRekap] = await Promise.all([
+        fetch(`/api/absensi-petugas?${logParams.toString()}`, { headers: getAuthHeaders() }),
+        fetch(`/api/absensi-petugas/rekap?${rekapParams.toString()}`, { headers: getAuthHeaders() }),
+      ]);
+
+      const [jsonLogs, jsonRekap] = await Promise.all([
+        safeParseJson<{ success?: boolean; data?: AbsensiWajahRecord[]; message?: string }>(resLogs),
+        safeParseJson<{ success?: boolean; data?: AbsensiWajahRekapItem[]; message?: string }>(resRekap),
+      ]);
+
+      if (resLogs.ok && jsonLogs?.success && Array.isArray(jsonLogs.data)) {
+        setRecords(jsonLogs.data);
+      } else if (!resLogs.ok) {
+        notify('error', jsonLogs?.message || `Gagal memuat data absensi wajah (HTTP ${resLogs.status})`);
+      }
+
+      if (resRekap.ok && jsonRekap?.success && Array.isArray(jsonRekap.data)) {
+        setRekapItems(jsonRekap.data);
       }
     } catch {
       notify('error', 'Gagal menghubungi server untuk memuat data absensi.');
@@ -115,6 +204,16 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
 
   useEffect(() => {
     void fetchRecords();
+  }, [fetchRecords]);
+
+  useEffect(() => {
+    const onUpdated = () => {
+      void fetchRecords();
+    };
+    window.addEventListener('sppg-absensi-wajah-updated', onUpdated);
+    return () => {
+      window.removeEventListener('sppg-absensi-wajah-updated', onUpdated);
+    };
   }, [fetchRecords]);
 
   const saveLokasiToServer = async (payload: {
@@ -202,9 +301,72 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
     });
   };
 
+  const filteredRekapItems = useMemo(() => {
+    if (filterKelengkapan === 'Semua') return rekapItems;
+    return rekapItems.filter((item) => item.statusKelengkapan === filterKelengkapan);
+  }, [rekapItems, filterKelengkapan]);
+
   const handleExportCsv = () => {
+    if (viewMode === 'rekap') {
+      if (filteredRekapItems.length === 0) {
+        notify('error', 'Tidak ada data rekap absensi Masuk & Pulang untuk diekspor.');
+        return;
+      }
+
+      const headers = [
+        'No',
+        'Tanggal',
+        'ID Petugas',
+        'Nama Petugas',
+        'Jabatan',
+        'Tanggal Masuk',
+        'Jam Masuk (WIB)',
+        'Jarak Masuk (Meter)',
+        'Tanggal Pulang',
+        'Jam Pulang (WIB)',
+        'Jarak Pulang (Meter)',
+        'Durasi Kerja',
+        'Status Kelengkapan',
+      ];
+
+      const lines = [
+        headers.map(escapeCsvCell).join(','),
+        ...filteredRekapItems.map((r, idx) =>
+          [
+            idx + 1,
+            r.tanggal,
+            r.idPetugas,
+            r.namaPetugas,
+            r.jabatan,
+            r.masuk?.tanggal || '-',
+            r.masuk?.jamAbsen || '-',
+            r.masuk ? r.masuk.jarakMeter.toFixed(2) : '-',
+            r.pulang?.tanggal || '-',
+            r.pulang?.jamAbsen || '-',
+            r.pulang ? r.pulang.jarakMeter.toFixed(2) : '-',
+            r.durasiKerja,
+            r.statusKelengkapan,
+          ]
+            .map(escapeCsvCell)
+            .join(',')
+        ),
+      ];
+
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `rekap-absensi-gps-masuk-pulang-${showAllDates ? 'semua' : filterTanggal}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      notify('success', `Berhasil mengekspor ${filteredRekapItems.length} baris rekap Masuk & Pulang ke CSV.`);
+      return;
+    }
+
     if (records.length === 0) {
-      notify('error', 'Tidak ada data absensi untuk diekspor.');
+      notify('error', 'Tidak ada log scan absensi untuk diekspor.');
       return;
     }
 
@@ -247,12 +409,12 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `rekap-absensi-wajah-gps-${showAllDates ? 'semua' : filterTanggal}.csv`;
+    link.download = `log-absensi-wajah-gps-${showAllDates ? 'semua' : filterTanggal}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    notify('success', `Berhasil mengekspor ${records.length} baris absensi ke file CSV.`);
+    notify('success', `Berhasil mengekspor ${records.length} baris log absensi ke file CSV.`);
   };
 
   const handleConfirmDelete = async () => {
@@ -264,8 +426,9 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
       });
       const json = await safeParseJson<{ success?: boolean; message?: string }>(res);
       if (res.ok && json?.success) {
-        setRecords((prev) => prev.filter((r) => r.id !== deleteTarget.id));
         notify('success', 'Catatan absensi scan wajah berhasil dihapus.');
+        await fetchRecords();
+        window.dispatchEvent(new CustomEvent('sppg-absensi-wajah-updated', { detail: { tanggal: deleteTarget.tanggal } }));
       } else {
         notify('error', json?.message || `Gagal menghapus catatan (HTTP ${res.status}).`);
       }
@@ -277,11 +440,19 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
   };
 
   const stats = useMemo(() => {
-    const masuk = records.filter((r) => r.jenisAbsen === 'MASUK').length;
-    const pulang = records.filter((r) => r.jenisAbsen === 'PULANG').length;
-    const uniqueIds = new Set(records.map((r) => r.idPetugas)).size;
-    return { total: records.length, masuk, pulang, uniqueIds };
-  }, [records]);
+    const masukCount = rekapItems.filter((r) => Boolean(r.masuk)).length;
+    const pulangCount = rekapItems.filter((r) => Boolean(r.pulang)).length;
+    const lengkapCount = rekapItems.filter((r) => r.statusKelengkapan === 'Lengkap').length;
+    const belumPulangCount = rekapItems.filter((r) => r.statusKelengkapan === 'Belum Pulang').length;
+    return {
+      totalRekap: rekapItems.length,
+      masukCount,
+      pulangCount,
+      lengkapCount,
+      belumPulangCount,
+      totalLogs: records.length,
+    };
+  }, [rekapItems, records.length]);
 
   return (
     <div className="space-y-6">
@@ -395,49 +566,85 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
       {/* 2. KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Log Scan</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Petugas Terdata Scan</div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
-            {stats.total}
+            {stats.totalRekap}
           </div>
+          <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">{stats.totalLogs} total transaksi scan</div>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-            Absen Masuk
+            Scan Masuk
           </div>
           <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
-            {stats.masuk}
+            {stats.masukCount}
+          </div>
+          <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
+            {stats.belumPulangCount} belum scan pulang
           </div>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            Absen Pulang
+            Scan Pulang
           </div>
           <div className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-1">
-            {stats.pulang}
+            {stats.pulangCount}
           </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Tervalidasi di area SPPG</div>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Petugas Unik</div>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
-            {stats.uniqueIds}
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+            Lengkap (Masuk &amp; Pulang)
           </div>
+          <div className="text-2xl font-extrabold text-teal-600 dark:text-teal-400 tabular-nums mt-1">
+            {stats.lengkapCount}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Otomatis masuk draf Rekap Harian</div>
         </div>
       </div>
 
-      {/* 3. Log Table */}
+      {/* 3. Rekap Paired & Log Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Camera className="w-5 h-5 text-emerald-600" />
-              <span>Rekap Hasil Absensi Scan Wajah &amp; GPS</span>
+              <span>Rekap Hasil Absensi GPS &amp; Scan Wajah (Masuk &amp; Pulang)</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Daftar kehadiran petugas yang diverifikasi melalui PIN 4 karakter, foto wajah langsung, dan jarak GPS SPPG.
+              Ringkasan pasangan absen MASUK dan PULANG beserta bukti foto wajah langsung, waktu WIB, dan jarak GPS dari SPPG.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* View Mode Toggle */}
+            <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setViewMode('rekap')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  viewMode === 'rekap'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Rekap Masuk &amp; Pulang ({rekapItems.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('log')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  viewMode === 'log'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Log Transaksi ({records.length})</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => void fetchRecords()}
@@ -445,6 +652,14 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingRecords ? 'animate-spin' : ''}`} />
               <span>Muat Ulang</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Cetak Rekap</span>
             </button>
             <button
               type="button"
@@ -487,168 +702,405 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
               />
               <span>Semua Tanggal</span>
             </label>
-            <select
-              value={filterJenis}
-              onChange={(e) => setFilterJenis(e.target.value as 'Semua' | 'MASUK' | 'PULANG')}
-              className="px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-            >
-              <option value="Semua">Semua Jenis</option>
-              <option value="MASUK">MASUK</option>
-              <option value="PULANG">PULANG</option>
-            </select>
+            {viewMode === 'rekap' ? (
+              <select
+                value={filterKelengkapan}
+                onChange={(e) => setFilterKelengkapan(e.target.value as 'Semua' | 'Lengkap' | 'Belum Pulang')}
+                className="px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              >
+                <option value="Semua">Semua Status</option>
+                <option value="Lengkap">Lengkap (Masuk &amp; Pulang)</option>
+                <option value="Belum Pulang">Baru Masuk (Belum Pulang)</option>
+              </select>
+            ) : (
+              <select
+                value={filterJenis}
+                onChange={(e) => setFilterJenis(e.target.value as 'Semua' | 'MASUK' | 'PULANG')}
+                className="px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              >
+                <option value="Semua">Semua Jenis</option>
+                <option value="MASUK">MASUK</option>
+                <option value="PULANG">PULANG</option>
+              </select>
+            )}
           </div>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-100/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
-                <th className="py-3 px-4 text-center w-12">No</th>
-                <th className="py-3 px-4">Waktu Absen</th>
-                <th className="py-3 px-4 text-center">ID Petugas</th>
-                <th className="py-3 px-4">Nama &amp; Jabatan</th>
-                <th className="py-3 px-4 text-center">Jenis</th>
-                <th className="py-3 px-4 text-center">Foto Wajah</th>
-                <th className="py-3 px-4">Lokasi GPS &amp; Jarak</th>
-                <th className="py-3 px-4 text-center w-20">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-              {loadingRecords ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
-                    Memuat data absensi scan wajah...
-                  </td>
+        {/* Table Content */}
+        {viewMode === 'rekap' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-100/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-3 px-4 text-center w-12">No</th>
+                  <th className="py-3 px-4 text-center">ID PIN</th>
+                  <th className="py-3 px-4">Petugas &amp; Tanggal</th>
+                  <th className="py-3 px-4">Absen Masuk (Wajah &amp; GPS)</th>
+                  <th className="py-3 px-4">Absen Pulang (Wajah &amp; GPS)</th>
+                  <th className="py-3 px-4 text-center">Durasi &amp; Status</th>
                 </tr>
-              ) : records.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
-                    <Camera className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                    Belum ada catatan absensi scan wajah pada filter tanggal ini.
-                  </td>
-                </tr>
-              ) : (
-                records.map((rec, idx) => (
-                  <tr key={rec.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                    <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
-                      {idx + 1}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                        {rec.jamAbsen} WIB
-                      </div>
-                      <div className="text-[11px] font-mono tabular-nums text-slate-500">{rec.tanggal}</div>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
-                        {rec.idPetugas}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{rec.namaPetugas}</div>
-                      <div className="text-[11px] text-slate-500">{rec.jabatan}</div>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold ${
-                          rec.jenisAbsen === 'MASUK'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                            : 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
-                        }`}
-                      >
-                        {rec.jenisAbsen}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      {isSafeImageSrc(rec.fotoWajah) ? (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewRecord(rec)}
-                          className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-11 h-11 border-2 border-emerald-300 dark:border-emerald-700 cursor-pointer"
-                          title="Klik untuk memperbesar foto wajah"
-                        >
-                          <img
-                            src={rec.fotoWajah}
-                            alt={`Wajah ${rec.namaPetugas}`}
-                            className="w-full h-full object-cover"
-                          />
-                          <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                            <Eye className="w-4 h-4 text-white" />
-                          </span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">Tidak ada foto</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{rec.jarakMeter.toFixed(1)} meter</span>
-                      </div>
-                      <a
-                        href={`https://www.google.com/maps?q=${rec.latitude},${rec.longitude}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-indigo-600 dark:text-indigo-400 hover:underline mt-0.5"
-                      >
-                        <span>
-                          {rec.latitude.toFixed(6)}, {rec.longitude.toFixed(6)}
-                        </span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(rec)}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
-                        title="Hapus log absensi"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                {loadingRecords ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
+                      Memuat rekap absensi GPS scan wajah...
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : filteredRekapItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <Camera className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                      Belum ada hasil rekap absensi scan wajah masuk/pulang pada filter ini.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRekapItems.map((item, idx) => (
+                    <tr key={item.key} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="py-3.5 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3.5 px-4 text-center">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                          {item.idPetugas}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-slate-900 dark:text-white">{item.namaPetugas}</div>
+                        <div className="text-[11px] text-slate-500">{item.jabatan}</div>
+                        <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5">{item.tanggal}</div>
+                      </td>
+
+                      {/* MASUK Column */}
+                      <td className="py-3.5 px-4">
+                        {item.masuk ? (
+                          <div className="flex items-center gap-3">
+                            {isSafeImageSrc(item.masuk.fotoWajah) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  item.masuk &&
+                                  setPreviewPhoto({
+                                    namaPetugas: item.namaPetugas,
+                                    idPetugas: item.idPetugas,
+                                    jabatan: item.jabatan,
+                                    tanggal: item.masuk.tanggal,
+                                    jamAbsen: item.masuk.jamAbsen,
+                                    jenisAbsen: 'MASUK',
+                                    fotoWajah: item.masuk.fotoWajah,
+                                    latitude: item.masuk.latitude,
+                                    longitude: item.masuk.longitude,
+                                    jarakMeter: item.masuk.jarakMeter,
+                                  })
+                                }
+                                className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-10 h-10 border-2 border-emerald-400 shrink-0 cursor-pointer"
+                                title="Perbesar foto masuk"
+                              >
+                                <img
+                                  src={item.masuk.fotoWajah}
+                                  alt={`Masuk ${item.namaPetugas}`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                  <Eye className="w-3.5 h-3.5 text-white" />
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
+                                <LogIn className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                                <span>{item.masuk.jamAbsen} WIB</span>
+                              </div>
+                              {item.isCarryOver && (
+                                <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                  Lanjutan tgl {item.masuk.tanggal}
+                                </div>
+                              )}
+                              <a
+                                href={`https://www.google.com/maps?q=${item.masuk.latitude},${item.masuk.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:underline mt-0.5"
+                              >
+                                <MapPin className="w-3 h-3 text-emerald-600" />
+                                <span>{item.masuk.jarakMeter.toFixed(1)}m</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] italic text-slate-400">Belum ada scan masuk</span>
+                        )}
+                      </td>
+
+                      {/* PULANG Column */}
+                      <td className="py-3.5 px-4">
+                        {item.pulang ? (
+                          <div className="flex items-center gap-3">
+                            {isSafeImageSrc(item.pulang.fotoWajah) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  item.pulang &&
+                                  setPreviewPhoto({
+                                    namaPetugas: item.namaPetugas,
+                                    idPetugas: item.idPetugas,
+                                    jabatan: item.jabatan,
+                                    tanggal: item.pulang.tanggal,
+                                    jamAbsen: item.pulang.jamAbsen,
+                                    jenisAbsen: 'PULANG',
+                                    fotoWajah: item.pulang.fotoWajah,
+                                    latitude: item.pulang.latitude,
+                                    longitude: item.pulang.longitude,
+                                    jarakMeter: item.pulang.jarakMeter,
+                                  })
+                                }
+                                className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-10 h-10 border-2 border-indigo-400 shrink-0 cursor-pointer"
+                                title="Perbesar foto pulang"
+                              >
+                                <img
+                                  src={item.pulang.fotoWajah}
+                                  alt={`Pulang ${item.namaPetugas}`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                  <Eye className="w-3.5 h-3.5 text-white" />
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="w-10 h-10 rounded-full bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
+                                <LogOut className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 font-mono font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
+                                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                                <span>{item.pulang.jamAbsen} WIB</span>
+                              </div>
+                              <a
+                                href={`https://www.google.com/maps?q=${item.pulang.latitude},${item.pulang.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 hover:text-indigo-600 hover:underline mt-0.5"
+                              >
+                                <MapPin className="w-3 h-3 text-indigo-600" />
+                                <span>{item.pulang.jarakMeter.toFixed(1)}m</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                            <Clock className="w-3 h-3" />
+                            <span>Menunggu Scan Pulang</span>
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Durasi & Status */}
+                      <td className="py-3.5 px-4 text-center">
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                              item.statusKelengkapan === 'Lengkap'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                                : item.statusKelengkapan === 'Belum Pulang'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                                : 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>
+                              {item.statusKelengkapan === 'Lengkap'
+                                ? 'Lengkap (Masuk & Pulang)'
+                                : item.statusKelengkapan === 'Belum Pulang'
+                                ? 'Baru Masuk'
+                                : 'Pulang Saja'}
+                            </span>
+                          </span>
+                          {item.durasiKerja !== '-' && (
+                            <span className="text-[11px] font-mono font-semibold text-slate-500 tabular-nums">
+                              Durasi: {item.durasiKerja}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-100/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 text-xs uppercase font-bold tracking-wider border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-3 px-4 text-center w-12">No</th>
+                  <th className="py-3 px-4">Waktu Absen</th>
+                  <th className="py-3 px-4 text-center">ID Petugas</th>
+                  <th className="py-3 px-4">Nama &amp; Jabatan</th>
+                  <th className="py-3 px-4 text-center">Jenis</th>
+                  <th className="py-3 px-4 text-center">Foto Wajah</th>
+                  <th className="py-3 px-4">Lokasi GPS &amp; Jarak</th>
+                  <th className="py-3 px-4 text-center w-20">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                {loadingRecords ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
+                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
+                      Memuat data absensi scan wajah...
+                    </td>
+                  </tr>
+                ) : records.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
+                      <Camera className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                      Belum ada catatan absensi scan wajah pada filter tanggal ini.
+                    </td>
+                  </tr>
+                ) : (
+                  records.map((rec, idx) => (
+                    <tr key={rec.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                          {rec.jamAbsen} WIB
+                        </div>
+                        <div className="text-[11px] font-mono tabular-nums text-slate-500">{rec.tanggal}</div>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                          {rec.idPetugas}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900 dark:text-white">{rec.namaPetugas}</div>
+                        <div className="text-[11px] text-slate-500">{rec.jabatan}</div>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                            rec.jenisAbsen === 'MASUK'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                              : 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                          }`}
+                        >
+                          {rec.jenisAbsen}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        {isSafeImageSrc(rec.fotoWajah) ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewPhoto({
+                                namaPetugas: rec.namaPetugas,
+                                idPetugas: rec.idPetugas,
+                                jabatan: rec.jabatan,
+                                tanggal: rec.tanggal,
+                                jamAbsen: rec.jamAbsen,
+                                jenisAbsen: rec.jenisAbsen,
+                                fotoWajah: rec.fotoWajah,
+                                latitude: rec.latitude,
+                                longitude: rec.longitude,
+                                jarakMeter: rec.jarakMeter,
+                              })
+                            }
+                            className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-11 h-11 border-2 border-emerald-300 dark:border-emerald-700 cursor-pointer"
+                            title="Klik untuk memperbesar foto wajah"
+                          >
+                            <img
+                              src={rec.fotoWajah}
+                              alt={`Wajah ${rec.namaPetugas}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                              <Eye className="w-4 h-4 text-white" />
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Tidak ada foto</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{rec.jarakMeter.toFixed(1)} meter</span>
+                        </div>
+                        <a
+                          href={`https://www.google.com/maps?q=${rec.latitude},${rec.longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-indigo-600 dark:text-indigo-400 hover:underline mt-0.5"
+                        >
+                          <span>
+                            {rec.latitude.toFixed(6)}, {rec.longitude.toFixed(6)}
+                          </span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(rec)}
+                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                          title="Hapus log absensi"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Preview Face Photo Modal */}
-      {previewRecord && (
+      {previewPhoto && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
-          onClick={() => setPreviewRecord(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4"
+          onClick={() => setPreviewPhoto(null)}
         >
           <div
-            className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full max-h-[85dvh] flex flex-col border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
               <div>
                 <div className="text-sm font-bold text-slate-900 dark:text-white">
-                  {previewRecord.namaPetugas} ({previewRecord.idPetugas})
+                  {previewPhoto.namaPetugas} ({previewPhoto.idPetugas})
                 </div>
                 <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                  {previewRecord.tanggal} • {previewRecord.jamAbsen} WIB • {previewRecord.jenisAbsen}
+                  {previewPhoto.tanggal} • {previewPhoto.jamAbsen} WIB • {previewPhoto.jenisAbsen}
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewRecord(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                onClick={() => setPreviewPhoto(null)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Tutup Foto"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 flex flex-col items-center gap-4">
-              {isSafeImageSrc(previewRecord.fotoWajah) ? (
+            <div className="p-5 flex flex-col items-center gap-4 overflow-y-auto flex-1">
+              {isSafeImageSrc(previewPhoto.fotoWajah) ? (
                 <img
-                  src={previewRecord.fotoWajah}
-                  alt={`Foto ${previewRecord.namaPetugas}`}
+                  src={previewPhoto.fotoWajah}
+                  alt={`Foto ${previewPhoto.namaPetugas}`}
                   className="w-64 h-64 rounded-full object-cover border-4 border-emerald-500"
                 />
               ) : (
@@ -658,10 +1110,10 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
               )}
               <div className="w-full text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center justify-between">
                 <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                  Jarak: {previewRecord.jarakMeter.toFixed(1)} meter
+                  Jarak: {previewPhoto.jarakMeter.toFixed(1)} meter
                 </span>
                 <a
-                  href={`https://www.google.com/maps?q=${previewRecord.latitude},${previewRecord.longitude}`}
+                  href={`https://www.google.com/maps?q=${previewPhoto.latitude},${previewPhoto.longitude}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
@@ -670,6 +1122,140 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({ onNo
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Print Modal: Rekap Absensi GPS Scan Wajah (Masuk & Pulang) */}
+      {isPrintModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto print-modal-root">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[85dvh] flex flex-col text-slate-900 shadow-2xl overflow-hidden border border-slate-200 print:max-h-none print:overflow-visible print:block print:shadow-none print:border-none print:my-0 print:max-w-none print:rounded-none">
+            <div className="p-3 sm:p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 print:hidden">
+              <span className="text-xs font-bold text-slate-700 flex items-center gap-2">
+                <Printer className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="line-clamp-1">Pratinjau Cetak Rekap Absensi GPS &amp; Scan Wajah (Masuk &amp; Pulang)</span>
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Cetak / Simpan PDF</span>
+                  <span className="sm:hidden">Cetak</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPrintModalOpen(false)}
+                  className="min-w-[44px] min-h-[44px] -mr-1 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Tutup Preview Cetak"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-8 space-y-5 font-sans overflow-y-auto flex-1 print:overflow-visible print:p-0">
+              <GlobalReportHeader
+                documentTypeId="laporan-keuangan"
+                title="REKAPITULASI ABSENSI PETUGAS (SCAN WAJAH & GPS MASUK / PULANG)"
+                subTitle={
+                  showAllDates
+                    ? 'PERIODE: SEMUA TANGGAL TERCATAT'
+                    : `HARI & TANGGAL: ${formatTanggalIndo(filterTanggal).toUpperCase()}`
+                }
+                showMetaGrid={false}
+                className="mb-3"
+              />
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3 text-center text-xs">
+                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                  <span className="text-slate-500 font-medium">Total Petugas Scan:</span>
+                  <div className="text-base font-bold text-slate-900 tabular-nums">{stats.totalRekap} Orang</div>
+                </div>
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg">
+                  <span className="text-emerald-700 font-medium">Scan Masuk:</span>
+                  <div className="text-base font-bold text-emerald-800 tabular-nums">{stats.masukCount} Orang</div>
+                </div>
+                <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-lg">
+                  <span className="text-indigo-700 font-medium">Scan Pulang:</span>
+                  <div className="text-base font-bold text-indigo-800 tabular-nums">{stats.pulangCount} Orang</div>
+                </div>
+                <div className="p-2.5 bg-teal-50 border border-teal-200 rounded-lg">
+                  <span className="text-teal-700 font-medium">Lengkap (Masuk &amp; Pulang):</span>
+                  <div className="text-base font-bold text-teal-900 tabular-nums">{stats.lengkapCount} Orang</div>
+                </div>
+              </div>
+
+              <div className="w-full overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[680px] print:min-w-0 text-xs border border-slate-300 border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
+                    <th className="py-2 px-2 text-center border-r border-slate-300 w-10">No</th>
+                    <th className="py-2 px-2 text-center border-r border-slate-300 w-16">ID PIN</th>
+                    <th className="py-2 px-3 text-left border-r border-slate-300">Nama &amp; Jabatan</th>
+                    <th className="py-2 px-2 text-center border-r border-slate-300">Tanggal</th>
+                    <th className="py-2 px-2 text-center border-r border-slate-300">Scan Masuk</th>
+                    <th className="py-2 px-2 text-center border-r border-slate-300">Jarak Masuk</th>
+                    <th className="py-2 px-2 text-center border-r border-slate-300">Scan Pulang</th>
+                    <th className="py-2 px-2 text-center border-r border-slate-300">Jarak Pulang</th>
+                    <th className="py-2 px-2 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredRekapItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-6 text-center text-slate-400">
+                        Tidak ada data scan wajah &amp; GPS pada filter yang dipilih.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRekapItems.map((it, idx) => (
+                      <tr key={it.key}>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-bold tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-mono font-bold">
+                          {it.idPetugas}
+                        </td>
+                        <td className="py-2 px-3 border-r border-slate-200">
+                          <div className="font-bold text-slate-900">{it.namaPetugas}</div>
+                          <div className="text-[10px] text-slate-600">{it.jabatan}</div>
+                        </td>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-mono tabular-nums">
+                          {it.tanggal}
+                        </td>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-mono tabular-nums">
+                          {it.masuk ? `${it.masuk.jamAbsen} WIB` : '-'}
+                          {it.isCarryOver && it.masuk ? ` (${it.masuk.tanggal})` : ''}
+                        </td>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-mono tabular-nums">
+                          {it.masuk ? `${it.masuk.jarakMeter.toFixed(1)} m` : '-'}
+                        </td>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-mono tabular-nums">
+                          {it.pulang ? `${it.pulang.jamAbsen} WIB` : '-'}
+                        </td>
+                        <td className="py-2 px-2 text-center border-r border-slate-200 font-mono tabular-nums">
+                          {it.pulang ? `${it.pulang.jarakMeter.toFixed(1)} m` : '-'}
+                        </td>
+                        <td className="py-2 px-2 text-center font-bold">
+                          {it.statusKelengkapan === 'Lengkap'
+                            ? `Lengkap (${it.durasiKerja})`
+                            : it.statusKelengkapan}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              </div>
+
+              <DocumentSignatures
+                documentTypeId="laporan-keuangan"
+                divisiList={resolvedDivisiList}
+              />
             </div>
           </div>
         </div>

@@ -653,7 +653,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       {/* Toast Notification */}
       {toastMessage && (
         <div
-          className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-300 ${
+          className={`fixed bottom-24 md:bottom-6 right-4 md:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-sm font-semibold transition-all duration-300 ${
             toastMessage.type === 'success'
               ? 'bg-emerald-600 text-white'
               : toastMessage.type === 'error'
@@ -668,8 +668,8 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
           ) : (
             <Info className="w-5 h-5 shrink-0" />
           )}
-          <span>{toastMessage.text}</span>
-          <button onClick={() => setToastMessage(null)} className="ml-2 hover:opacity-80">
+          <span className="flex-1">{toastMessage.text}</span>
+          <button onClick={() => setToastMessage(null)} className="ml-2 min-w-[36px] min-h-[36px] flex items-center justify-center hover:opacity-80 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1347,13 +1347,13 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
           </div>
 
           {/* Form Bottom Bar */}
-          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-4 mb-24 md:mb-4">
             <div className="text-xs text-slate-500">
               * Data akan disimpan ke tabel dan galeri dokumentasi tanggal{' '}
               <strong>{formatTanggalTable(formTanggal)}</strong> untuk <strong>{makananPokokSesi}</strong>.
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -1366,7 +1366,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                   setProteinNabatiFoto('');
                   setSayuranFoto('');
                 }}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs hover:bg-slate-200 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs hover:bg-slate-200 cursor-pointer flex items-center justify-center"
               >
                 Reset Isian
               </button>
@@ -1374,7 +1374,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-extrabold text-xs shadow-md shadow-emerald-600/20 transition cursor-pointer flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-extrabold text-xs shadow-md shadow-emerald-600/20 transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSubmitting ? (
                   <>
@@ -1920,13 +1920,13 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
       {lightboxImage && (
         <div
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 cursor-pointer"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden max-w-3xl w-full text-white shadow-2xl relative"
+            className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden max-w-3xl w-full max-h-[85dvh] flex flex-col text-white shadow-2xl relative"
           >
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between shrink-0">
               <div>
                 <h4 className="font-bold text-sm">{lightboxImage.title}</h4>
                 {lightboxImage.suhu && (
@@ -1938,18 +1938,19 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup Preview"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 bg-black flex items-center justify-center max-h-[75vh] overflow-hidden">
+            <div className="p-4 bg-black flex items-center justify-center overflow-y-auto flex-1">
               {isSafeImageSrc(lightboxImage.url) && (
                 <img
                   src={lightboxImage.url}
                   alt="Detail Suhu"
                   referrerPolicy="no-referrer"
-                  className="max-h-[70vh] max-w-full object-contain"
+                  className="max-h-[65dvh] max-w-full object-contain"
                 />
               )}
             </div>

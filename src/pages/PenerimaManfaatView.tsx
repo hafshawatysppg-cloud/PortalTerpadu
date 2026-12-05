@@ -4521,18 +4521,18 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
       {/* MODAL: AUDIT LOG HISTORY */}
       {showAuditModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-3xl rounded-3xl border border-slate-200 shadow-2xl p-6 space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <History className="w-5 h-5 text-slate-600" />
-                <h3 className="text-lg font-bold text-slate-900">Audit Trail Log Perubahan Data</h3>
+          <div className="bg-white w-full max-w-3xl rounded-3xl border border-slate-200 shadow-2xl p-4 sm:p-6 space-y-4 max-h-[85dvh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <History className="w-5 h-5 text-slate-600 shrink-0" />
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">Audit Trail Log Perubahan Data</h3>
               </div>
-              <button onClick={() => setShowAuditModal(false)} className="p-1.5 text-slate-400 hover:text-slate-600">
+              <button onClick={() => setShowAuditModal(false)} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-600 shrink-0">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="overflow-y-auto flex-1">
+            <div className="overflow-y-auto overflow-x-auto flex-1">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200/80 font-bold uppercase text-slate-500">
@@ -4586,7 +4586,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
       {/* MODAL: DETAIL REKAP HARIAN (LIHAT & CETAK PDF) */}
       {detailModalRekap && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
-          <div className="bg-white w-full max-w-5xl rounded-3xl border border-slate-200 shadow-2xl p-5 sm:p-7 space-y-5 max-h-[92vh] flex flex-col my-auto">
+          <div className="bg-white w-full max-w-5xl rounded-3xl border border-slate-200 shadow-2xl p-4 sm:p-7 space-y-5 max-h-[85dvh] flex flex-col my-auto">
             {/* Modal Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
@@ -5117,7 +5117,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
       {/* MODAL: FORM BUAT PENERIMA MANFAAT */}
       {isBuatPenerimaModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-4xl rounded-3xl border border-slate-200 shadow-2xl p-6 space-y-5 max-h-[90vh] flex flex-col">
+          <div className="bg-white w-full max-w-4xl rounded-3xl border border-slate-200 shadow-2xl p-4 sm:p-6 space-y-5 max-h-[85dvh] overflow-y-auto flex flex-col">
             
             {/* Modal Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">

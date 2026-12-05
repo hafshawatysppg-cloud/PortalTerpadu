@@ -319,8 +319,8 @@ export const StockOpnamePhysicalView: React.FC = () => {
           </div>
 
           {/* Interactive Table for Counting */}
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <table className="w-full text-left border-collapse text-xs">
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs min-w-[680px]">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
                   <th className="p-3">Kode SKU</th>
@@ -394,14 +394,14 @@ export const StockOpnamePhysicalView: React.FC = () => {
             </table>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2 mb-6 md:mb-0">
             <p className="text-xs text-slate-500 italic">
               * Menyimpan sesi opname fisik akan memperbarui saldo stok sistem. Barang dengan hasil hitung 0 otomatis dihapus &amp; dicatat di History Keluar.
             </p>
 
             <button
               onClick={handleSubmitSession}
-              className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <Save className="w-4 h-4" /> Selesaikan & Penyesuaian Stok System
             </button>

@@ -3410,13 +3410,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Tombol Simpan / Edit */}
               {isRabBahanBakuLocked ? (
                 <button
                   type="button"
                   onClick={handleEditRabBahanBaku}
-                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   title="Klik untuk membuka kunci dan merevisi harga satuan"
                 >
                   <Edit className="w-3.5 h-3.5" />
@@ -3426,7 +3426,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleSimpanRabBahanBaku}
-                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   title="Klik untuk menyimpan dan mengunci data RAB Bahan Baku"
                 >
                   <Save className="w-3.5 h-3.5" />
@@ -3757,7 +3757,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleTambahBarisOpBarang}
-                  className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
                   title="Tambah barang operasional baru"
                 >
                   <Plus className="w-3.5 h-3.5 text-teal-600" />
@@ -3768,7 +3768,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleEditRabOpBarang}
-                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   title="Klik untuk membuka kunci dan merevisi data RAB Operasional"
                 >
                   <Edit className="w-3.5 h-3.5" />
@@ -3778,7 +3778,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleSimpanRabOpBarang}
-                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   title="Klik untuk menyimpan dan mengunci data RAB Operasional"
                 >
                   <Save className="w-3.5 h-3.5" />
@@ -3797,7 +3797,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   exportTableToExcel(data, headers, 'RAB_Operasional_Barang_SPPG', 'RAB Op Barang');
                   triggerToast('RAB Operasional Barang berhasil diekspor!');
                 }}
-                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>Export Excel</span>
@@ -4131,7 +4131,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={() => handleEditRincianPetugas(selectedDate)}
-                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                     title="Buka kunci dan edit data rincian petugas tanggal ini"
                   >
                     <Edit className="w-3.5 h-3.5" />
@@ -4142,7 +4142,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     type="button"
                     onClick={handleSimpanRincianPetugas}
                     disabled={gajiKaryawan.length === 0}
-                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-50"
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-50"
                     title="Simpan rincian petugas tanggal ini ke Rekap Gaji Harian dan kunci"
                   >
                     <Save className="w-3.5 h-3.5" />
@@ -4153,7 +4153,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               <button
                 type="button"
                 onClick={() => generateSlipGajiExcel(syncedGajiKaryawan, `Gaji Karyawan ${selectedDate}`)}
-                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>Export Excel</span>
@@ -5362,7 +5362,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleEditOperasionalLainnya}
-                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   title="Klik untuk membuka kunci dan merevisi data Operasional Lainnya"
                 >
                   <Edit className="w-3.5 h-3.5" />
@@ -5372,7 +5372,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleSimpanOperasionalLainnya}
-                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   title="Klik untuk menyimpan dan mengunci data Operasional Lainnya"
                 >
                   <Save className="w-3.5 h-3.5" />
@@ -6249,7 +6249,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleSimpanRealisasiBb}
-                  className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center"
+                  className="w-full sm:w-auto min-h-[44px] md:min-h-0 px-3.5 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Simpan Data</span>
@@ -6283,7 +6283,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={handleEditRealisasiBb}
-                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   >
                     <Edit className="w-3.5 h-3.5" />
                     <span>Edit Data</span>
@@ -6292,7 +6292,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={handleSimpanRealisasiBb}
-                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>Simpan Data</span>
@@ -6550,7 +6550,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={handleSimpanRealisasiOp}
-                  className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center"
+                  className="w-full sm:w-auto min-h-[44px] md:min-h-0 px-3.5 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Simpan Data</span>
@@ -6584,7 +6584,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={handleEditRealisasiOp}
-                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   >
                     <Edit className="w-3.5 h-3.5" />
                     <span>Edit Data</span>
@@ -6593,7 +6593,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={handleSimpanRealisasiOp}
-                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>Simpan Data</span>
@@ -6921,21 +6921,23 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
       {/* MODAL PREVIEW SLIP GAJI */}
       {(selectedSlipKaryawan || selectedSlipStaf) && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-teal-600" />
+                <Receipt className="w-5 h-5 text-teal-600 shrink-0" />
                 <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
                   Preview Slip Gaji Resmi SPPG
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setSelectedSlipKaryawan(null);
                   setSelectedSlipStaf(null);
                 }}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-full cursor-pointer shrink-0"
+                aria-label="Tutup Preview Slip Gaji"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -6946,7 +6948,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               const isKaryawan = Boolean(selectedSlipKaryawan);
               return (
                 <div className="space-y-4 text-xs">
-                  <div className="bg-teal-50 dark:bg-teal-950/50 p-3.5 rounded-2xl border border-teal-200 dark:border-teal-800 flex justify-between items-center">
+                  <div className="bg-teal-50 dark:bg-teal-950/50 p-3.5 rounded-2xl border border-teal-200 dark:border-teal-800 flex justify-between items-center gap-2">
                     <div>
                       <div className="font-black text-sm text-teal-950 dark:text-teal-200">{item.nama}</div>
                       <div className="text-[11px] text-teal-700 dark:text-teal-400 font-bold">
@@ -6955,7 +6957,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                       </div>
                       <div className="text-[10px] text-slate-400">NIK: {item.nik}</div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                         {item.statusBayar}
                       </span>
@@ -6985,7 +6987,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                     <button
                       type="button"
                       onClick={() => generateSlipGajiPdf(item, isKaryawan ? 'KARYAWAN' : 'STAF', docTemplateConfig)}
-                      className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                      className="w-full min-h-[44px] py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                     >
                       <Download className="w-4 h-4" />
                       <span>Download Dokumen Slip Gaji (PDF)</span>
@@ -7000,18 +7002,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
       {/* MODAL PREVIEW KWITANSI */}
       {selectedKwitansi && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <FileCheck2 className="w-5 h-5 text-teal-600" />
+                <FileCheck2 className="w-5 h-5 text-teal-600 shrink-0" />
                 <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
                   Preview Kwitansi Pembayaran Insentif PIC
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedKwitansi(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-full cursor-pointer shrink-0"
+                aria-label="Tutup Preview Kwitansi"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -7043,11 +7047,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <div className="text-[10px] text-slate-400">Penerima: {selectedKwitansi.namaPic}</div>
               </div>
 
-              <div className="pt-3 flex items-center gap-2">
+              <div className="pt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <button
                   type="button"
                   onClick={() => printKwitansiPicA5(selectedKwitansi, docTemplateConfig)}
-                  className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak</span>
@@ -7055,7 +7059,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={() => generateKwitansiPdf(selectedKwitansi, docTemplateConfig)}
-                  className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  className="w-full sm:flex-1 min-h-[44px] py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download Kwitansi Resmi (PDF)</span>
@@ -7068,18 +7072,20 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
       {/* MODAL PREVIEW BERITA ACARA */}
       {selectedBeritaAcara && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <FileSignature className="w-5 h-5 text-teal-600" />
+                <FileSignature className="w-5 h-5 text-teal-600 shrink-0" />
                 <h3 className="font-black text-sm text-slate-900 dark:text-slate-100">
                   Detail Berita Acara Fasilitas (BAST)
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedBeritaAcara(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-full cursor-pointer shrink-0"
+                aria-label="Tutup Detail Berita Acara"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -7094,11 +7100,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center gap-2">
+              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <button
                   type="button"
                   onClick={() => printBeritaAcaraFasilitasA4(selectedBeritaAcara, docTemplateConfig, effectiveDivisiList)}
-                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  className="w-full sm:flex-1 min-h-[44px] py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak BAST (Kop Resmi)</span>
@@ -7106,7 +7112,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 <button
                   type="button"
                   onClick={() => generateBeritaAcaraFasilitasPdf(selectedBeritaAcara, docTemplateConfig, effectiveDivisiList)}
-                  className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  className="w-full sm:flex-1 min-h-[44px] py-2.5 bg-rose-700 hover:bg-rose-800 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download PDF (Kop Resmi)</span>

@@ -319,12 +319,12 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
     <div className="space-y-4">
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs font-bold text-white print:hidden ${
+          className={`fixed bottom-24 md:bottom-5 right-4 md:right-5 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs font-bold text-white print:hidden ${
             toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
           }`}
         >
-          {toast.type === 'success' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-          <span>{toast.text}</span>
+          {toast.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+          <span className="flex-1">{toast.text}</span>
         </div>
       )}
 
@@ -509,11 +509,11 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-3 mb-20 md:mb-0">
             <button
               type="button"
               onClick={handleAddRow}
-              className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Baris Makanan</span>
@@ -521,7 +521,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
 
             <button
               type="submit"
-              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs"
             >
               <Save className="w-4 h-4" />
               <span>Simpan & Lihat Print Out</span>
@@ -579,7 +579,8 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
           </table>
 
           {/* Tabel Checklist */}
-          <table className="w-full border-collapse border border-black text-xs mb-4">
+          <div className="w-full overflow-x-auto print:overflow-visible mb-4">
+          <table className="w-full min-w-[600px] print:min-w-0 border-collapse border border-black text-xs">
             <thead>
               <tr>
                 <th rowSpan={2} className="border border-black px-2 py-1.5 w-10 text-center font-bold">
@@ -629,6 +630,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
               </tr>
             </tbody>
           </table>
+          </div>
 
           {/* Catatan & Skor */}
           <div className="text-[11px] space-y-2 mb-6">

@@ -645,13 +645,13 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
       {lightboxImage && (
         <div
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 cursor-pointer"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden max-w-3xl w-full text-white shadow-2xl"
+            className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden max-w-3xl w-full max-h-[85dvh] flex flex-col text-white shadow-2xl"
           >
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between shrink-0">
               <div>
                 <h4 className="font-bold text-sm">{lightboxImage.title}</h4>
                 {lightboxImage.suhu && lightboxImage.suhu !== '-' && (
@@ -663,16 +663,17 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup Preview"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 bg-black flex items-center justify-center max-h-[75vh] overflow-hidden">
+            <div className="p-4 bg-black flex items-center justify-center overflow-y-auto flex-1">
               <img
                 src={lightboxImage.url}
                 alt={lightboxImage.title}
-                className="max-h-[70vh] max-w-full object-contain"
+                className="max-h-[65dvh] max-w-full object-contain"
               />
             </div>
           </div>

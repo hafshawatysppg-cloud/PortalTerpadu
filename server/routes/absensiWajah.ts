@@ -11,7 +11,7 @@ import {
 import { dbStore } from '../services/store';
 import { syncDeleteDocNow, syncSaveDocNow, syncSaveBatchNow, saveSnapshotToDiskNow } from '../services/syncService';
 import { AuthRequest, requireAuth } from '../middleware/auth';
-import { AbsensiWajahRecord } from '../../src/types';
+import { AbsensiWajahRecord, AbsensiWajahRekapItem, AbsensiWajahRekapScanPoint } from '../../src/types';
 
 function getWibDateStr(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -308,6 +308,278 @@ lokasiSppgRouter.put('/', requireAuth, handleUpdateLokasiSppg);
 
 export const absensiPetugasRouter = Router();
 
+function toScanPoint(rec: AbsensiWajahRecord): AbsensiWajahRekapScanPoint {
+  return {
+    id: rec.id,
+    tanggal: rec.tanggal,
+    jamAbsen: rec.jamAbsen,
+    fotoWajah: rec.fotoWajah,
+    latitude: rec.latitude,
+    longitude: rec.longitude,
+    jarakMeter: rec.jarakMeter,
+    statusLokasi: rec.statusLokasi,
+  };
+}
+
+function computeDurasiKerja(
+  masuk: AbsensiWajahRekapScanPoint | null,
+  pulang: AbsensiWajahRekapScanPoint | null
+): string {
+  if (!masuk || !pulang) return '-';
+  try {
+    const normTime = (t: string) => {
+      const parts = String(t || '').trim().split(':');
+      const hh = (parts[0] || '00').padStart(2, '0');
+      const mm = (parts[1] || '00').padStart(2, '0');
+      const ss = (parts[2] || '00').padStart(2, '0');
+      return `${hh}:${mm}:${ss}`;
+    };
+    const startMs = Date.parse(`${masuk.tanggal}T${normTime(masuk.jamAbsen)}Z`);
+    const endMs = Date.parse(`${pulang.tanggal}T${normTime(pulang.jamAbsen)}Z`);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return '-';
+    const totalMinutes = Math.round((endMs - startMs) / 60_000);
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return hours > 0 ? `${hours}j ${mins}m` : `${mins}m`;
+  } catch {
+    return '-';
+  }
+}
+
+async function getMergedAbsensiWajahList(filters?: {
+  tanggal?: string;
+  dates?: string[];
+  jenisAbsen?: string;
+  search?: string;
+}): Promise<AbsensiWajahRecord[]> {
+  const byId = new Map<string, AbsensiWajahRecord>();
+  const dateSet =
+    Array.isArray(filters?.dates) && filters.dates.length > 0
+      ? new Set(filters.dates.map((d) => String(d || '').trim()).filter(Boolean))
+      : null;
+
+  for (const rec of dbStore.getAbsensiWajahList({
+    tanggal: dateSet ? undefined : filters?.tanggal,
+    jenisAbsen: filters?.jenisAbsen,
+    search: filters?.search,
+  })) {
+    if (dateSet && !dateSet.has(rec.tanggal)) continue;
+    byId.set(rec.id, rec);
+  }
+
+  try {
+    const mysqlRows = await mysqlAbsensiPetugas.list(filters);
+    if (Array.isArray(mysqlRows) && mysqlRows.length > 0) {
+      dbStore.mergeAbsensiWajahRecords(mysqlRows);
+      for (const rec of mysqlRows) {
+        byId.set(rec.id, rec);
+      }
+    }
+  } catch {
+    // Keep dbStore records on MySQL unavailability
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    const tCmp = String(b.tanggal).localeCompare(String(a.tanggal));
+    if (tCmp !== 0) return tCmp;
+    return String(b.jamAbsen).localeCompare(String(a.jamAbsen));
+  });
+}
+
+function buildPairedRekapItems(
+  allScans: AbsensiWajahRecord[],
+  options: { targetTanggal?: string; search?: string }
+): AbsensiWajahRekapItem[] {
+  const petugasList = dbStore.getPetugasList();
+  const petugasByCode = new Map(
+    petugasList.filter((p) => p.idPetugas).map((p) => [p.idPetugas!.trim().toUpperCase(), p])
+  );
+  const petugasByNama = new Map(
+    petugasList.filter((p) => p.nama).map((p) => [p.nama.trim().toLowerCase(), p])
+  );
+
+  const resolveOfficer = (rec: AbsensiWajahRecord) => {
+    const codeUpper = String(rec.idPetugas || '').trim().toUpperCase();
+    const nameLower = String(rec.namaPetugas || '').trim().toLowerCase();
+    const matched =
+      (codeUpper ? petugasByCode.get(codeUpper) : undefined) ||
+      (nameLower ? petugasByNama.get(nameLower) : undefined);
+    const groupKey = matched
+      ? `PTG:${matched.id}`
+      : codeUpper
+      ? `CODE:${codeUpper}`
+      : `NAME:${nameLower}`;
+    return {
+      groupKey,
+      idPetugas: codeUpper || matched?.idPetugas || '-',
+      nomorPetugas: matched?.nomor || '-',
+      namaPetugas: matched?.nama || rec.namaPetugas,
+      jabatan: matched?.jabatan || rec.jabatan || 'Staf Operasional',
+    };
+  };
+
+  const rekapRows: AbsensiWajahRekapItem[] = [];
+
+  if (options.targetTanggal) {
+    const tanggal = options.targetTanggal;
+    const priorDates = new Set([
+      shiftDateString(tanggal, -3),
+      shiftDateString(tanggal, -2),
+      shiftDateString(tanggal, -1),
+    ]);
+
+    const priorScans = allScans
+      .filter((r) => priorDates.has(r.tanggal))
+      .sort((a, b) => `${a.tanggal}T${a.jamAbsen}`.localeCompare(`${b.tanggal}T${b.jamAbsen}`));
+
+    const openCarryOverByGroup = new Map<string, AbsensiWajahRecord | null>();
+    for (const rec of priorScans) {
+      const info = resolveOfficer(rec);
+      if (rec.jenisAbsen === 'PULANG') {
+        openCarryOverByGroup.set(info.groupKey, null);
+      } else {
+        openCarryOverByGroup.set(info.groupKey, rec);
+      }
+    }
+
+    const todayScans = allScans
+      .filter((r) => r.tanggal === tanggal)
+      .sort((a, b) => `${a.tanggal}T${a.jamAbsen}`.localeCompare(`${b.tanggal}T${b.jamAbsen}`));
+
+    const groupedToday = new Map<
+      string,
+      {
+        idPetugas: string;
+        nomorPetugas: string;
+        namaPetugas: string;
+        jabatan: string;
+        masuk: AbsensiWajahRecord | null;
+        pulang: AbsensiWajahRecord | null;
+      }
+    >();
+
+    for (const rec of todayScans) {
+      const info = resolveOfficer(rec);
+      let entry = groupedToday.get(info.groupKey);
+      if (!entry) {
+        entry = {
+          idPetugas: info.idPetugas,
+          nomorPetugas: info.nomorPetugas,
+          namaPetugas: info.namaPetugas,
+          jabatan: info.jabatan,
+          masuk: null,
+          pulang: null,
+        };
+        groupedToday.set(info.groupKey, entry);
+      }
+      if (rec.jenisAbsen === 'PULANG') {
+        entry.pulang = rec;
+      } else if (!entry.masuk) {
+        entry.masuk = rec;
+      }
+    }
+
+    for (const [groupKey, entry] of groupedToday.entries()) {
+      const carryOverMasuk = !entry.masuk && entry.pulang ? openCarryOverByGroup.get(groupKey) || null : null;
+      const effectiveMasuk = entry.masuk || carryOverMasuk;
+      const masukPoint = effectiveMasuk ? toScanPoint(effectiveMasuk) : null;
+      const pulangPoint = entry.pulang ? toScanPoint(entry.pulang) : null;
+      const statusKelengkapan: AbsensiWajahRekapItem['statusKelengkapan'] =
+        masukPoint && pulangPoint ? 'Lengkap' : masukPoint ? 'Belum Pulang' : 'Pulang Saja';
+
+      rekapRows.push({
+        key: `${groupKey}:${tanggal}`,
+        idPetugas: entry.idPetugas,
+        nomorPetugas: entry.nomorPetugas,
+        namaPetugas: entry.namaPetugas,
+        jabatan: entry.jabatan,
+        tanggal,
+        masuk: masukPoint,
+        pulang: pulangPoint,
+        isCarryOver: Boolean(carryOverMasuk),
+        durasiKerja: computeDurasiKerja(masukPoint, pulangPoint),
+        statusKelengkapan,
+      });
+    }
+  } else {
+    // All dates mode: pair chronological MASUK -> PULANG sessions per officer
+    const chronological = [...allScans].sort((a, b) =>
+      `${a.tanggal}T${a.jamAbsen}`.localeCompare(`${b.tanggal}T${b.jamAbsen}`)
+    );
+    const openSessionByGroup = new Map<string, AbsensiWajahRekapItem>();
+
+    for (const rec of chronological) {
+      const info = resolveOfficer(rec);
+      if (rec.jenisAbsen === 'MASUK') {
+        const prevOpen = openSessionByGroup.get(info.groupKey);
+        if (prevOpen && prevOpen.masuk && prevOpen.masuk.tanggal === rec.tanggal) {
+          continue;
+        }
+        const masukPoint = toScanPoint(rec);
+        const row: AbsensiWajahRekapItem = {
+          key: `${info.groupKey}:${rec.tanggal}:${rec.id}`,
+          idPetugas: info.idPetugas,
+          nomorPetugas: info.nomorPetugas,
+          namaPetugas: info.namaPetugas,
+          jabatan: info.jabatan,
+          tanggal: rec.tanggal,
+          masuk: masukPoint,
+          pulang: null,
+          isCarryOver: false,
+          durasiKerja: '-',
+          statusKelengkapan: 'Belum Pulang',
+        };
+        rekapRows.push(row);
+        openSessionByGroup.set(info.groupKey, row);
+      } else {
+        const pulangPoint = toScanPoint(rec);
+        const openRow = openSessionByGroup.get(info.groupKey);
+        if (openRow && !openRow.pulang) {
+          openRow.pulang = pulangPoint;
+          openRow.tanggal = rec.tanggal;
+          openRow.isCarryOver = Boolean(openRow.masuk && openRow.masuk.tanggal < rec.tanggal);
+          openRow.durasiKerja = computeDurasiKerja(openRow.masuk, pulangPoint);
+          openRow.statusKelengkapan = 'Lengkap';
+          openSessionByGroup.delete(info.groupKey);
+        } else {
+          rekapRows.push({
+            key: `${info.groupKey}:${rec.tanggal}:${rec.id}`,
+            idPetugas: info.idPetugas,
+            nomorPetugas: info.nomorPetugas,
+            namaPetugas: info.namaPetugas,
+            jabatan: info.jabatan,
+            tanggal: rec.tanggal,
+            masuk: null,
+            pulang: pulangPoint,
+            isCarryOver: false,
+            durasiKerja: '-',
+            statusKelengkapan: 'Pulang Saja',
+          });
+        }
+      }
+    }
+  }
+
+  const searchLower = options.search?.trim().toLowerCase() || '';
+  const filtered = searchLower
+    ? rekapRows.filter(
+        (r) =>
+          r.namaPetugas.toLowerCase().includes(searchLower) ||
+          r.idPetugas.toLowerCase().includes(searchLower) ||
+          r.jabatan.toLowerCase().includes(searchLower) ||
+          r.nomorPetugas.toLowerCase().includes(searchLower)
+      )
+    : rekapRows;
+
+  return filtered.sort((a, b) => {
+    const tCmp = String(b.tanggal).localeCompare(String(a.tanggal));
+    if (tCmp !== 0) return tCmp;
+    const aTime = a.pulang?.jamAbsen || a.masuk?.jamAbsen || '';
+    const bTime = b.pulang?.jamAbsen || b.masuk?.jamAbsen || '';
+    return String(bTime).localeCompare(String(aTime));
+  });
+}
+
 /**
  * GET /api/absensi-petugas
  * Admin endpoint to list face + GPS attendance records.
@@ -318,16 +590,7 @@ absensiPetugasRouter.get('/', requireAuth, async (req: AuthRequest, res: Respons
     const jenisAbsen = typeof req.query.jenisAbsen === 'string' ? req.query.jenisAbsen.trim() : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
 
-    let list: AbsensiWajahRecord[] | null = null;
-    try {
-      list = await mysqlAbsensiPetugas.list({ tanggal, jenisAbsen, search });
-    } catch {
-      list = null;
-    }
-
-    if (!Array.isArray(list)) {
-      list = dbStore.getAbsensiWajahList({ tanggal, jenisAbsen, search });
-    }
+    const list = await getMergedAbsensiWajahList({ tanggal, jenisAbsen, search });
 
     return res.json({
       success: true,
@@ -339,6 +602,44 @@ absensiPetugasRouter.get('/', requireAuth, async (req: AuthRequest, res: Respons
     return res.status(500).json({
       success: false,
       message: 'Gagal mengambil riwayat absensi scan wajah.',
+    });
+  }
+});
+
+/**
+ * GET /api/absensi-petugas/rekap
+ * Admin endpoint to retrieve paired MASUK & PULANG face + GPS attendance recap per officer.
+ */
+absensiPetugasRouter.get('/rekap', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const showAll = req.query.all === 'true' || req.query.all === '1';
+    const rawTanggal = typeof req.query.tanggal === 'string' ? req.query.tanggal.trim() : '';
+    const targetTanggal = showAll ? undefined : rawTanggal || getWibDateStr();
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
+
+    const queryDates = targetTanggal
+      ? [
+          targetTanggal,
+          shiftDateString(targetTanggal, -1),
+          shiftDateString(targetTanggal, -2),
+          shiftDateString(targetTanggal, -3),
+        ]
+      : undefined;
+
+    const allScans = await getMergedAbsensiWajahList(queryDates ? { dates: queryDates } : undefined);
+    const paired = buildPairedRekapItems(allScans, { targetTanggal, search });
+
+    return res.json({
+      success: true,
+      tanggal: targetTanggal || 'ALL',
+      total: paired.length,
+      data: paired,
+    });
+  } catch (error: any) {
+    console.error('Error fetching rekap absensi gps:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal menyusun rekap absensi GPS scan wajah masuk dan pulang.',
     });
   }
 });

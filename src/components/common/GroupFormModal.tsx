@@ -997,7 +997,7 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
-      <div className="bg-white w-full max-w-5xl rounded-3xl border border-slate-200 shadow-2xl p-5 sm:p-7 space-y-6 max-h-[92vh] overflow-y-auto my-auto">
+      <div className="bg-white w-full max-w-5xl rounded-3xl border border-slate-200 shadow-2xl p-4 sm:p-7 space-y-6 max-h-[85dvh] overflow-y-auto my-auto">
         {/* Modal Header */}
         <div className="flex items-start justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
