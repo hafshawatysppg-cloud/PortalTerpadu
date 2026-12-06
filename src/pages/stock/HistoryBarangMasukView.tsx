@@ -9,12 +9,13 @@ import autoTable from 'jspdf-autotable';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
-  drawMasterKopResmiPdf
+  createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
 
 export const HistoryBarangMasukView: React.FC = () => {
@@ -110,12 +111,14 @@ export const HistoryBarangMasukView: React.FC = () => {
       resolveLetterheadLogoUrl(config.letterhead.logoUrl)
     );
     const doc = new jsPDF('landscape');
-    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
       marginLeft: 14,
       marginRight: 14,
-      topY: 10
+      topY: 10,
+      compact: false,
+      extraAfterKopMm: 2
     });
-    const titleY = afterKopY + 3;
+    const titleY = kopCtrl.firstAfterKopY + 3;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(15, 23, 42);
@@ -141,8 +144,12 @@ export const HistoryBarangMasukView: React.FC = () => {
       head: [tableColumn],
       body: tableRows,
       startY: titleY + 10,
+      margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 14 },
       theme: 'grid',
-      styles: { fontSize: 8 }
+      styles: { fontSize: 8 },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
+      }
     });
 
     const d = new Date();
@@ -291,21 +298,25 @@ export const HistoryBarangMasukView: React.FC = () => {
       </div>
 
       {/* PRINT DOCUMENT */}
-      <div className="hidden print:block text-slate-900 bg-white p-2 font-sans space-y-4">
-        <GlobalReportHeader
-          documentTypeId="stock-laporan"
-          title="LAPORAN RIWAYAT BARANG MASUK"
-          subTitle="Rekapitulasi Penerimaan & Penambahan Stok Gudang"
-          documentDate={periodLabel}
-          metadata={[
-            { label: 'Periode Tanggal', value: periodLabel },
-            { label: 'Total Transaksi', value: `${filtered.length} Transaksi` },
-            { label: 'Total Volume Masuk', value: `+${totalVolume.toLocaleString('id-ID')} Pcs/Kg` },
-            { label: 'Total Nilai', value: `Rp ${totalNilai.toLocaleString('id-ID')}` }
-          ]}
-        />
-
-        <table className="w-full border-collapse border border-slate-900 text-[10px]">
+      <div className="hidden print:block text-slate-900 bg-white p-2 font-sans">
+        <PrintableReportShell
+          kop={
+            <GlobalReportHeader
+              documentTypeId="stock-laporan"
+              title="LAPORAN RIWAYAT BARANG MASUK"
+              subTitle="Rekapitulasi Penerimaan & Penambahan Stok Gudang"
+              documentDate={periodLabel}
+              metadata={[
+                { label: 'Periode Tanggal', value: periodLabel },
+                { label: 'Total Transaksi', value: `${filtered.length} Transaksi` },
+                { label: 'Total Volume Masuk', value: `+${totalVolume.toLocaleString('id-ID')} Pcs/Kg` },
+                { label: 'Total Nilai', value: `Rp ${totalNilai.toLocaleString('id-ID')}` }
+              ]}
+            />
+          }
+        >
+          <div className="space-y-4">
+            <table className="w-full border-collapse border border-slate-900 text-[10px]">
           <thead>
             <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
               <th className="border border-slate-900 p-1.5 w-8">No</th>
@@ -344,8 +355,10 @@ export const HistoryBarangMasukView: React.FC = () => {
           </tbody>
         </table>
 
-        <DocumentSignatures documentTypeId="stock-laporan" />
-        <GlobalReportFooter documentTypeId="stock-laporan" />
+            <DocumentSignatures documentTypeId="stock-laporan" />
+            <GlobalReportFooter documentTypeId="stock-laporan" />
+          </div>
+        </PrintableReportShell>
       </div>
     </div>
   );

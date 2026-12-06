@@ -28,6 +28,7 @@ import { FoodWasteRecord, FoodWasteItem } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
+import { PrintableReportShell } from '../components/document/PrintableReportShell';
 
 interface FoodWasteViewProps {
   currentPath?: string;
@@ -701,13 +702,19 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
           </div>
 
           {/* TABLE DISPLAY - Exact reproduction of user image layout */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5 print:p-0 print:border-none print:shadow-none">
-            <GlobalReportHeader
-              documentTypeId="laporan-distribusi"
-              title="LAPORAN PENCATATAN & EVALUASI FOOD WASTE"
-              showMetaGrid={false}
-              className="hidden print:block mb-4"
-            />
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm print:p-0 print:border-none print:shadow-none">
+            <PrintableReportShell
+              kopOnlyOnPrint
+              kop={
+                <GlobalReportHeader
+                  documentTypeId="laporan-distribusi"
+                  title="LAPORAN PENCATATAN & EVALUASI FOOD WASTE"
+                  showMetaGrid={false}
+                  className="mb-4"
+                />
+              }
+            >
+              <div className="space-y-5">
             {/* Header Document Table */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
               <div>
@@ -980,6 +987,8 @@ export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNav
               </div>
             </div>
             <GlobalReportFooter documentTypeId="laporan-distribusi" className="hidden print:block mt-6" />
+              </div>
+            </PrintableReportShell>
           </div>
         </div>
       )}

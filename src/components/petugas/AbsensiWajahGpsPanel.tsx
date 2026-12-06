@@ -30,6 +30,7 @@ import { safeParseJson } from '../../lib/safeJson';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { DocumentSignatures } from '../document/DocumentSignatures';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 
 interface AbsensiWajahGpsPanelProps {
   onNotify?: (type: 'success' | 'error', text: string) => void;
@@ -1157,18 +1158,23 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({
               </div>
             </div>
 
-            <div className="p-4 sm:p-8 space-y-5 font-sans overflow-y-auto flex-1 print:overflow-visible print:p-0">
-              <GlobalReportHeader
-                documentTypeId="laporan-keuangan"
-                title="REKAPITULASI ABSENSI PETUGAS (SCAN WAJAH & GPS MASUK / PULANG)"
-                subTitle={
-                  showAllDates
-                    ? 'PERIODE: SEMUA TANGGAL TERCATAT'
-                    : `HARI & TANGGAL: ${formatTanggalIndo(filterTanggal).toUpperCase()}`
+            <div className="p-4 sm:p-8 font-sans overflow-y-auto flex-1 print:overflow-visible print:p-0">
+              <PrintableReportShell
+                kop={
+                  <GlobalReportHeader
+                    documentTypeId="laporan-keuangan"
+                    title="REKAPITULASI ABSENSI PETUGAS (SCAN WAJAH & GPS MASUK / PULANG)"
+                    subTitle={
+                      showAllDates
+                        ? 'PERIODE: SEMUA TANGGAL TERCATAT'
+                        : `HARI & TANGGAL: ${formatTanggalIndo(filterTanggal).toUpperCase()}`
+                    }
+                    showMetaGrid={false}
+                    className="mb-3"
+                  />
                 }
-                showMetaGrid={false}
-                className="mb-3"
-              />
+              >
+                <div className="space-y-5">
 
               <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3 text-center text-xs">
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
@@ -1256,6 +1262,8 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({
                 documentTypeId="laporan-keuangan"
                 divisiList={resolvedDivisiList}
               />
+                </div>
+              </PrintableReportShell>
             </div>
           </div>
         </div>

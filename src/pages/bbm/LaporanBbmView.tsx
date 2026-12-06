@@ -45,6 +45,7 @@ import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 
 const BBM_AXIS_TICK_11 = { fontSize: 11 };
 const BBM_AXIS_TICK_10 = { fontSize: 10 };
@@ -1524,17 +1525,21 @@ export const LaporanBbmView: React.FC = () => {
       {/* ======================================= */}
       {isPrintModalOpen && (
         <div className="print-modal-root fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85dvh] overflow-y-auto p-4 sm:p-8 space-y-6 my-auto print:max-h-none print:overflow-visible print:shadow-none print:p-0 print:max-w-none print:rounded-none">
-            {/* Header Instansi dari Master Template Dokumen */}
-            <GlobalReportHeader
-              documentTypeId="bbm-laporan"
-              metadata={[
-                { label: 'Periode Laporan', value: `Tahun ${filterTahun || '2026'} ${filterBulan ? `Bulan ${filterBulan}` : ''}` },
-                { label: 'Klasifikasi', value: 'Dokumen Resmi Logistik BBM' }
-              ]}
-            />
-
-            {/* Summary Metrics Row */}
+          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85dvh] overflow-y-auto p-4 sm:p-8 my-auto print:max-h-none print:overflow-visible print:shadow-none print:p-0 print:max-w-none print:rounded-none">
+            <PrintableReportShell
+              kop={
+                <GlobalReportHeader
+                  documentTypeId="bbm-laporan"
+                  metadata={[
+                    { label: 'Periode Laporan', value: `Tahun ${filterTahun || '2026'} ${filterBulan ? `Bulan ${filterBulan}` : ''}` },
+                    { label: 'Klasifikasi', value: 'Dokumen Resmi Logistik BBM' }
+                  ]}
+                  className="mb-4"
+                />
+              }
+            >
+              <div className="space-y-6">
+                {/* Summary Metrics Row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 p-4 bg-slate-100 rounded-xl text-xs font-semibold print:grid-cols-4">
               <div>
                 <span className="text-slate-500 text-[10px]">Total Transaksi:</span>
@@ -1593,9 +1598,11 @@ export const LaporanBbmView: React.FC = () => {
             {/* Signature Block & Footer dari Master Template Dokumen */}
             <DocumentSignatures documentTypeId="bbm-laporan" />
             <GlobalReportFooter documentTypeId="bbm-laporan" />
+              </div>
+            </PrintableReportShell>
 
             {/* Modal Actions */}
-            <div className="pt-4 border-t flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 print:hidden">
+            <div className="pt-4 mt-6 border-t flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 print:hidden">
               <button
                 onClick={() => setIsPrintModalOpen(false)}
                 className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 hover:bg-slate-300 font-bold rounded-xl text-xs cursor-pointer"

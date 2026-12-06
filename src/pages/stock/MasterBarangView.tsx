@@ -13,7 +13,7 @@ import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
-  drawMasterKopResmiPdf
+  createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
 
 export const MasterBarangView: React.FC = () => {
@@ -314,12 +314,14 @@ export const MasterBarangView: React.FC = () => {
       minute: '2-digit'
     });
 
-    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
       marginLeft: 14,
       marginRight: 14,
-      topY: 10
+      topY: 10,
+      compact: false,
+      extraAfterKopMm: 2
     });
-    const titleY = afterKopY + 3;
+    const titleY = kopCtrl.firstAfterKopY + 3;
 
     // Document Title & Summary
     doc.setFont('helvetica', 'bold');
@@ -370,7 +372,7 @@ export const MasterBarangView: React.FC = () => {
 
     autoTable(doc, {
       startY: titleY + 9,
-      margin: { left: 14, right: 14 },
+      margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 14 },
       head: [[
         'No',
         'Kode SKU',
@@ -411,17 +413,23 @@ export const MasterBarangView: React.FC = () => {
         8: { cellWidth: 18, halign: 'center' },
         9: { cellWidth: 'auto' }
       },
-      didDrawPage: (data) => {
-        const pageCount = doc.getNumberOfPages();
-        doc.setFontSize(8);
-        doc.setTextColor(100, 116, 139);
-        doc.text(
-          `Dicetak dari Sistem Manajemen SPPG • Halaman ${data.pageNumber} dari ${pageCount}`,
-          14,
-          doc.internal.pageSize.getHeight() - 8
-        );
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
       }
     });
+
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `Dicetak dari Sistem Manajemen SPPG • Halaman ${i} dari ${totalPages}`,
+        14,
+        doc.internal.pageSize.getHeight() - 8
+      );
+    }
 
     doc.save(`Master_Stok_SPPG_${todayStr}.pdf`);
     setFeedback({ type: 'success', message: `Laporan Master Stok (${filteredItems.length} item) berhasil diekspor ke PDF!` });

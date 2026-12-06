@@ -32,6 +32,7 @@ import {
 } from '../../utils/akuntanLaporanPdfHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface CetakLaporanAkuntanViewProps {
@@ -266,14 +267,18 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
       </div>
 
       {/* A4 DOCUMENT PREVIEW SHEET */}
-      <div className="bg-white text-slate-900 border border-slate-300 rounded-2xl shadow-lg p-5 sm:p-8 max-w-5xl mx-auto space-y-6">
-        {/* KOP SURAT SPPG */}
-        <GlobalReportHeader
-          documentTypeId="laporan-keuangan"
-          showMetaGrid={false}
-          showOfficialBadge={false}
-          className="mb-2"
-        />
+      <div className="bg-white text-slate-900 border border-slate-300 rounded-2xl shadow-lg p-5 sm:p-8 max-w-5xl mx-auto print:border-none print:shadow-none print:p-0 print:max-w-none">
+        <PrintableReportShell
+          kop={
+            <GlobalReportHeader
+              documentTypeId="laporan-keuangan"
+              showMetaGrid={false}
+              showOfficialBadge={false}
+              className="mb-4"
+            />
+          }
+        >
+          <div className="space-y-6">
 
         {/* REPORT HEADER */}
         <div className="text-center space-y-1">
@@ -817,6 +822,8 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
         <div className="pt-4 border-t border-slate-200">
           <DocumentSignatures documentTypeId="laporan-keuangan" className="mt-2 pt-2" />
         </div>
+          </div>
+        </PrintableReportShell>
       </div>
     </div>
   );

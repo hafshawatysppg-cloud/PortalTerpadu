@@ -6,7 +6,9 @@ import {
   resolveLetterheadLogoUrl,
   resolveMasterDocumentTemplateConfig,
   terbilang,
-  waitForIframeAndPrint
+  waitForIframeAndPrint,
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop
 } from './akuntanDocGenerator';
 import {
   formatTanggalIndoLong,
@@ -345,6 +347,7 @@ const BAST_FASILITAS_PRINT_CSS = `
   .sig-name {
     text-decoration: underline;
   }
+  ${REPEATING_KOP_PRINT_CSS}
 `;
 
 function renderBeritaAcaraFasilitasSheet(
@@ -385,8 +388,9 @@ function renderBeritaAcaraFasilitasSheet(
 
   return `
     <div class="slip-sheet">
-      ${kopHtml}
-
+      ${wrapPrintBodyWithRepeatingKop(
+        kopHtml,
+        `
       <div class="doc-header-block">
         <div class="doc-title-line1">${escapeHtml(titleLines.line1)}</div>
         <div class="doc-title-line2">${escapeHtml(titleLines.line2)}</div>
@@ -489,6 +493,8 @@ function renderBeritaAcaraFasilitasSheet(
           </td>
         </tr>
       </table>
+      `
+      )}
     </div>
   `;
 }
@@ -766,6 +772,14 @@ function drawBeritaAcaraFasilitasPdfPage(
   const closingLines = doc.splitTextToSize(getBastFasilitasClosingText(), contentWidth);
   doc.text(closingLines, marginX, y);
   y += closingLines.length * 5 + 9;
+  if (y + 38 > doc.internal.pageSize.getHeight() - 15) {
+    doc.addPage();
+    y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft: marginX,
+      marginRight: marginX,
+      topY: 10
+    }) + 2;
+  }
 
   // Two-column signature block
   const rightColX = marginX + contentWidth * 0.58;

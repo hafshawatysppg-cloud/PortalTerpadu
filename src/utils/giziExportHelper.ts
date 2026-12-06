@@ -9,7 +9,10 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf
+  drawMasterKopResmiPdf,
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop,
+  createPdfRepeatingKopController
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
@@ -279,12 +282,15 @@ export const exportMasterMenuToPdf = async (
     a.tanggalPelaksanaan.localeCompare(b.tanggalPelaksanaan)
   );
 
-  // Kop Surat resmi dari Master Template Dokumen
-  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  // Kop Surat resmi dari Master Template Dokumen (berulang tiap halaman)
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: 14,
     marginRight: 14,
-    topY: 9
+    topY: 9,
+    compact: false,
+    extraAfterKopMm: 2
   });
+  const afterKopY = kopCtrl.firstAfterKopY;
 
   const titleY = afterKopY + 2;
   doc.setTextColor(0, 0, 0);
@@ -345,7 +351,10 @@ export const exportMasterMenuToPdf = async (
       2: { cellWidth: 24, halign: 'center' },
       3: { cellWidth: 'auto' }
     },
-    margin: { left: 14, right: 14 }
+    margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 16 },
+    didDrawPage: () => {
+      kopCtrl.ensureKopOnCurrentPage();
+    }
   });
 
   drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
@@ -355,7 +364,8 @@ export const exportMasterMenuToPdf = async (
     bottomMargin: 14,
     fontName: 'times',
     fontSize: 9.5,
-    signatureSpaceMm: 20
+    signatureSpaceMm: 20,
+    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
   });
 
   doc.save(`Master_Menu_SPPG${getFileSuffix(filterInfo)}.pdf`);
@@ -441,10 +451,13 @@ export const printMasterMenuA4 = async (
     .sigs { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 26px; page-break-inside: avoid; font-size: 10pt; }
     .sig-space { height: 54px; }
     .sig-name { font-weight: 700; margin: 0; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
-  ${kopHtml}
+  ${wrapPrintBodyWithRepeatingKop(
+    kopHtml,
+    `
   <h2 class="title">DAFTAR MASTER MENU &amp; RESEP STANDAR SPPG</h2>
   <table class="meta">
     <tr><td style="width: 135px;">Periode Tanggal</td><td style="width: 12px;">:</td><td class="b">${escapeHtml(formatPeriodeLabel(filterInfo))}</td></tr>
@@ -463,6 +476,8 @@ export const printMasterMenuA4 = async (
     <tbody>${rowsHtml}</tbody>
   </table>
   ${sigBlockHtml}
+  `
+  )}
 </body>
 </html>`;
 
@@ -716,13 +731,15 @@ export const exportSiklusMenuRangeToPdf = async (
     const formattedDate = formatIndonesianDate(entry.tanggal);
     const cols = entry.customColumns || [];
 
-    // Kop Surat resmi dari Master Template Dokumen
-    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    // Kop Surat resmi dari Master Template Dokumen (berulang tiap halaman)
+    const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
       marginLeft: 14,
       marginRight: 14,
       topY: 7,
-      compact: true
+      compact: true,
+      extraAfterKopMm: 2
     });
+    const afterKopY = kopCtrl.firstAfterKopY;
 
     const titleY = afterKopY + 1.5;
     doc.setFont('times', 'bold');
@@ -858,14 +875,16 @@ export const exportSiklusMenuRangeToPdf = async (
           data.cell.styles.fillColor = [236, 253, 245];
         }
       },
-      margin: { left: 14, right: 14 }
+      margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 14 },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
+      }
     });
 
     const finalY1 = ((doc as any).lastAutoTable?.finalY || 100) + 6;
     let startY2 = finalY1;
     if (startY2 > 140) {
-      doc.addPage('a4', 'landscape');
-      startY2 = 16;
+      startY2 = kopCtrl.addPageWithKop('a4', 'landscape') + 1;
     }
 
     doc.setFont('times', 'bold');
@@ -916,7 +935,10 @@ export const exportSiklusMenuRangeToPdf = async (
           data.cell.styles.fillColor = [236, 253, 245];
         }
       },
-      margin: { left: 14, right: 14 }
+      margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 14 },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
+      }
     });
 
     drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
@@ -926,7 +948,8 @@ export const exportSiklusMenuRangeToPdf = async (
       bottomMargin: 12,
       fontName: 'times',
       fontSize: 8.5,
-      signatureSpaceMm: 18
+      signatureSpaceMm: 18,
+      onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
     });
   });
 
@@ -1046,7 +1069,9 @@ export const printSiklusMenuA4 = async (
       const cols = entry.customColumns || [];
       return `
         <div class="page-section ${idx > 0 ? 'page-break' : ''}">
-          ${kopHtml}
+          ${wrapPrintBodyWithRepeatingKop(
+            kopHtml,
+            `
           <h2 class="title">LEMBAR ANALISIS KANDUNGAN GIZI SIKLUS MENU</h2>
           <div class="meta-bar">
             <div><strong>Hari / Tanggal:</strong> ${escapeHtml(formattedDate)} (${escapeHtml(entry.tanggal)})</div>
@@ -1062,6 +1087,8 @@ export const printSiklusMenuA4 = async (
             ${renderPortionTableHtml('2. PORSI BESAR', entry.sasaranBesar || 'SMP/SMA', entry.porsiBesar, cols)}
           </div>
           ${sigBlockHtml}
+          `
+          )}
         </div>`;
     })
     .join('');
@@ -1100,6 +1127,7 @@ export const printSiklusMenuA4 = async (
     .sigs { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 14px; page-break-inside: avoid; font-size: 9pt; }
     .sig-space { height: 42px; }
     .sig-name { font-weight: 700; margin: 0; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>${pagesHtml}</body>

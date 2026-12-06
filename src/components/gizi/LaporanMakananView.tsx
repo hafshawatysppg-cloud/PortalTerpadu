@@ -27,6 +27,7 @@ import {
 import { safeParseJson } from '../../lib/safeJson';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface LaporanMakananViewProps {
@@ -575,9 +576,13 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
       </div>
 
       {/* Preview Paper Header */}
-      <div className="bg-white rounded-3xl border border-slate-300 p-5 sm:p-8 shadow-sm space-y-6 text-black">
-        {/* Official Kop Surat Preview */}
-        <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
+      <div className="bg-white rounded-3xl border border-slate-300 p-5 sm:p-8 shadow-sm text-black print:border-none print:shadow-none print:p-0 print:rounded-none">
+        <PrintableReportShell
+          kop={
+            <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
+          }
+        >
+          <div className="space-y-6">
 
         <div className="text-center font-serif space-y-1">
           <h3 className="text-base font-bold uppercase tracking-wider">
@@ -633,6 +638,8 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
         <div className="pt-4 border-t border-slate-200 font-serif">
           <DocumentSignatures documentTypeId="laporan-gizi" className="mt-2 pt-2" />
         </div>
+          </div>
+        </PrintableReportShell>
       </div>
 
       {/* Footer note */}

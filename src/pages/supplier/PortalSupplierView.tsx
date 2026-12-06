@@ -3,6 +3,7 @@ import * as Icons from 'lucide-react';
 import { PurchaseOrderDocument, POItem } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 
 interface PortalSupplierViewProps {
   currentPath?: string;
@@ -1069,13 +1070,18 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       {/* TAB 2: MANIFEST DAFTAR BELANJAAN KOMODITAS (SHOPPING CHECKLIST) */}
       {/* ========================================================================= */}
       {activeTab === 'manifest' && (
-        <div className="space-y-6">
-          <GlobalReportHeader
-            documentTypeId="po-harian"
-            title="MANIFEST TERPADU BELANJAAN PASAR / DISTRIBUTOR"
-            showMetaGrid={false}
-            className="hidden print:block mb-4"
-          />
+        <PrintableReportShell
+          kopOnlyOnPrint
+          kop={
+            <GlobalReportHeader
+              documentTypeId="po-harian"
+              title="MANIFEST TERPADU BELANJAAN PASAR / DISTRIBUTOR"
+              showMetaGrid={false}
+              className="mb-4"
+            />
+          }
+        >
+          <div className="space-y-6">
           <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
             <div>
               <h2 className="text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -1185,6 +1191,7 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
             })}
           </div>
         </div>
+        </PrintableReportShell>
       )}
 
       {/* ========================================================================= */}
@@ -1338,12 +1345,6 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       {selectedGroupToPrint && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto print-modal-root">
           <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[85dvh] overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 print:max-h-none print:overflow-visible print:p-0 print:shadow-none print:rounded-none print:max-w-none">
-            <GlobalReportHeader
-              documentTypeId="po-harian"
-              title="SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN"
-              showMetaGrid={false}
-              className="mb-3"
-            />
             <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 print:hidden">
               <div className="flex items-center gap-3">
                 <Icons.Truck className="w-8 h-8 text-emerald-600 shrink-0" />
@@ -1376,6 +1377,18 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                 </button>
               </div>
             </div>
+
+            <PrintableReportShell
+              kop={
+                <GlobalReportHeader
+                  documentTypeId="po-harian"
+                  title="SURAT JALAN & MANIFEST PENGIRIMAN GABUNGAN"
+                  showMetaGrid={false}
+                  className="mb-3"
+                />
+              }
+            >
+              <div className="space-y-6">
 
             {/* Vendor & Receiver Information */}
             <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-200">
@@ -1491,6 +1504,8 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
                 <p className="font-black text-slate-900">Petugas Gudang / Ahli Gizi</p>
               </div>
             </div>
+              </div>
+            </PrintableReportShell>
           </div>
         </div>
       )}

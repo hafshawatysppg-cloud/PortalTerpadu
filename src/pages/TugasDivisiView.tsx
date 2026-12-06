@@ -45,6 +45,7 @@ import { useFirestoreRealtime } from '../lib/useFirestoreRealtime';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../components/document/PrintableReportShell';
 import { initialMasterMenuRecords, type MasterMenuRecord } from '../types/masterMenu';
 import {
   createMasterMenuDoc,
@@ -1512,14 +1513,18 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
             {/* Print View Component Container */}
             {pdfPrintRecord ? (
-              <div className="p-8 bg-white border border-slate-300 rounded-2xl shadow-sm text-slate-900 max-w-4xl mx-auto space-y-6 print:p-0 print:border-none print:shadow-none">
-                {/* PDF Header Resmi dari Master Template Dokumen */}
-                <GlobalReportHeader
-                  documentTypeId="tugas-divisi"
-                  documentNumber={pdfPrintRecord.id}
-                  documentDate={pdfPrintRecord.tanggal}
-                  showMetaGrid={false}
-                />
+              <div className="p-8 bg-white border border-slate-300 rounded-2xl shadow-sm text-slate-900 max-w-4xl mx-auto print:p-0 print:border-none print:shadow-none">
+                <PrintableReportShell
+                  kop={
+                    <GlobalReportHeader
+                      documentTypeId="tugas-divisi"
+                      documentNumber={pdfPrintRecord.id}
+                      documentDate={pdfPrintRecord.tanggal}
+                      showMetaGrid={false}
+                    />
+                  }
+                >
+                  <div className="space-y-6">
 
                 {/* PDF Title */}
                 <div className="text-center space-y-1">
@@ -1616,6 +1621,8 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
 
                 {/* Footer */}
                 <GlobalReportFooter documentTypeId="tugas-divisi" />
+                  </div>
+                </PrintableReportShell>
               </div>
             ) : (
               <div className="py-12 text-center text-slate-400 space-y-2">
@@ -2127,18 +2134,22 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
             {/* Printable Layout containing 1 or multiple records */}
             <div className="space-y-8">
               {pdfPrintRecords.map((record, index) => (
-                <div key={record.id} className="p-8 bg-white text-slate-900 border border-slate-200 rounded-xl space-y-6 break-after-page">
-                  {/* PDF Header dari Master Template Dokumen (Single Source of Truth) */}
-                  <GlobalReportHeader
-                    documentTypeId="tugas-divisi"
-                    documentNumber={record.id}
-                    documentDate={record.tanggal}
-                    metadata={[
-                      { label: 'Divisi Operasional', value: record.divisiNama },
-                      { label: 'Penanggung Jawab', value: record.penanggungJawab },
-                      { label: 'Status Verifikasi', value: record.statusVerifikasi || 'Terverifikasi' }
-                    ]}
-                  />
+                <div key={record.id} className="p-8 bg-white text-slate-900 border border-slate-200 rounded-xl break-after-page print:p-0 print:border-none">
+                  <PrintableReportShell
+                    kop={
+                      <GlobalReportHeader
+                        documentTypeId="tugas-divisi"
+                        documentNumber={record.id}
+                        documentDate={record.tanggal}
+                        metadata={[
+                          { label: 'Divisi Operasional', value: record.divisiNama },
+                          { label: 'Penanggung Jawab', value: record.penanggungJawab },
+                          { label: 'Status Verifikasi', value: record.statusVerifikasi || 'Terverifikasi' }
+                        ]}
+                      />
+                    }
+                  >
+                    <div className="space-y-6">
 
                   {/* Summary Box */}
                   <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-2 text-xs">
@@ -2181,6 +2192,8 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
                     currentPage={index + 1} 
                     totalPages={pdfPrintRecords.length} 
                   />
+                    </div>
+                  </PrintableReportShell>
                 </div>
               ))}
             </div>

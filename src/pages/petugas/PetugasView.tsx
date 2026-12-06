@@ -66,6 +66,7 @@ import {
 } from '../../utils/masterDivisiJabatanHelper';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 
 interface PetugasViewProps {
   currentPath?: string;
@@ -3931,13 +3932,18 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
               </div>
             </div>
 
-            <div className="p-4 sm:p-8 space-y-6 print:p-0">
-              <GlobalReportHeader
-                documentTypeId="laporan-keuangan"
-                title="DAFTAR PETUGAS & BESARAN GAJI HARIAN"
-                showMetaGrid={false}
-                className="mb-4"
-              />
+            <div className="p-4 sm:p-8 print:p-0">
+              <PrintableReportShell
+                kop={
+                  <GlobalReportHeader
+                    documentTypeId="laporan-keuangan"
+                    title="DAFTAR PETUGAS & BESARAN GAJI HARIAN"
+                    showMetaGrid={false}
+                    className="mb-4"
+                  />
+                }
+              >
+                <div className="space-y-6">
 
               <div className="w-full overflow-x-auto print:overflow-visible">
                 <table className="w-full text-xs border border-slate-300 min-w-[600px] print:min-w-0">
@@ -3972,6 +3978,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 documentTypeId="laporan-keuangan"
                 divisiList={masterDivisiList}
               />
+                </div>
+              </PrintableReportShell>
             </div>
           </div>
         </div>
@@ -4007,15 +4015,19 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
             </div>
 
             {/* Document Body */}
-            <div className="p-4 sm:p-8 space-y-6 font-sans print:p-0">
-              {/* Header Kop Resmi */}
-              <GlobalReportHeader
-                documentTypeId="laporan-keuangan"
-                title="LEMBAR REKAPITULASI ABSENSI & FILTER KEHADIRAN HARIAN PETUGAS"
-                subTitle={`HARI & TANGGAL: ${formatHariTanggalIndo(selectedTanggal).toUpperCase()}`}
-                showMetaGrid={false}
-                className="mb-4"
-              />
+            <div className="p-4 sm:p-8 font-sans print:p-0">
+              <PrintableReportShell
+                kop={
+                  <GlobalReportHeader
+                    documentTypeId="laporan-keuangan"
+                    title="LEMBAR REKAPITULASI ABSENSI & FILTER KEHADIRAN HARIAN PETUGAS"
+                    subTitle={`HARI & TANGGAL: ${formatHariTanggalIndo(selectedTanggal).toUpperCase()}`}
+                    showMetaGrid={false}
+                    className="mb-4"
+                  />
+                }
+              >
+                <div className="space-y-6">
 
               {/* Attendance Statistics Summary Box */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs print:grid-cols-4">
@@ -4152,6 +4164,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 documentTypeId="laporan-keuangan"
                 divisiList={masterDivisiList}
               />
+                </div>
+              </PrintableReportShell>
             </div>
           </div>
         </div>

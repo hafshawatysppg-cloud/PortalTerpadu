@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { MultiGroupIngredientItem, TargetCountConfig } from './nutritionData';
 import { Printer, X, Download, ShieldCheck, CheckCircle2, ChevronRight, FileText } from 'lucide-react';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 import { GlobalReportFooter } from '../document/GlobalReportFooter';
 import { DocumentSignatures } from '../document/DocumentSignatures';
 
@@ -101,7 +102,9 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
           
           {/* ================= PAGE 1: PORSI KECIL ================= */}
           <div className="p-6 border border-gray-300 rounded-xl bg-white print:border-none print:p-0 print:m-0 page-break-after">
-            <SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />
+            <PrintableReportShell
+              kop={<SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />}
+            >
             <div className="mb-2 font-bold text-xs uppercase bg-gray-100 p-1 border border-gray-300 text-center">
               TABEL KEBUTUHAN BAHAN PANGAN - KELOMPOK SASARAN: PORSI KECIL (JUMLAH SASARAN: {targetCounts.porsiKecil})
             </div>
@@ -142,11 +145,14 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
               </tbody>
             </table>
             <div className="text-[8px] text-right text-gray-500 italic">Halaman 1 / 6</div>
+            </PrintableReportShell>
           </div>
 
           {/* ================= PAGE 2: PORSI BESAR ================= */}
           <div className="p-6 border border-gray-300 rounded-xl bg-white print:border-none print:p-0 print:m-0 page-break-after">
-            <SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />
+            <PrintableReportShell
+              kop={<SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />}
+            >
             <div className="mb-2 font-bold text-xs uppercase bg-gray-100 p-1 border border-gray-300 text-center">
               TABEL KEBUTUHAN BAHAN PANGAN - KELOMPOK SASARAN: PORSI BESAR (JUMLAH SASARAN: {targetCounts.porsiBesar})
             </div>
@@ -187,11 +193,14 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
               </tbody>
             </table>
             <div className="text-[8px] text-right text-gray-500 italic">Halaman 2 / 6</div>
+            </PrintableReportShell>
           </div>
 
           {/* ================= PAGE 3: BALITA ================= */}
           <div className="p-6 border border-gray-300 rounded-xl bg-white print:border-none print:p-0 print:m-0 page-break-after">
-            <SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />
+            <PrintableReportShell
+              kop={<SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />}
+            >
             <div className="mb-2 font-bold text-xs uppercase bg-gray-100 p-1 border border-gray-300 text-center">
               TABEL KEBUTUHAN BAHAN PANGAN - KELOMPOK SASARAN: BALITA (JUMLAH SASARAN: {targetCounts.balita})
             </div>
@@ -232,11 +241,14 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
               </tbody>
             </table>
             <div className="text-[8px] text-right text-gray-500 italic">Halaman 3 / 6</div>
+            </PrintableReportShell>
           </div>
 
           {/* ================= PAGE 4: BUMIL & BUSUI ================= */}
           <div className="p-6 border border-gray-300 rounded-xl bg-white print:border-none print:p-0 print:m-0 page-break-after">
-            <SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />
+            <PrintableReportShell
+              kop={<SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />}
+            >
             <div className="mb-2 font-bold text-xs uppercase bg-gray-100 p-1 border border-gray-300 text-center">
               TABEL KEBUTUHAN BAHAN PANGAN - KELOMPOK SASARAN: BUMIL & BUSUI (JUMLAH SASARAN: {targetCounts.bumilBusui})
             </div>
@@ -277,11 +289,14 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
               </tbody>
             </table>
             <div className="text-[8px] text-right text-gray-500 italic">Halaman 4 / 6</div>
+            </PrintableReportShell>
           </div>
 
           {/* ================= PAGE 5: REKAPITULASI + BUFFER 5% ================= */}
           <div className="p-6 border border-gray-300 rounded-xl bg-white print:border-none print:p-0 print:m-0 page-break-after">
-            <SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />
+            <PrintableReportShell
+              kop={<SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />}
+            >
             <div className="mb-2 font-bold text-xs uppercase bg-gray-100 p-1 border border-gray-300 text-center">
               REKAPITULASI KEBUTUHAN BAHAN PANGAN DENGAN CADANGAN BUFFER 5% (HALAMAN 5)
             </div>
@@ -325,11 +340,14 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
               </tbody>
             </table>
             <div className="text-[8px] text-right text-gray-500 italic">Halaman 5 / 6</div>
+            </PrintableReportShell>
           </div>
 
           {/* ================= PAGE 6: LEMBAR PENGESAHAN TANDA TANGAN ================= */}
           <div className="p-6 border border-gray-300 rounded-xl bg-white print:border-none print:p-0 print:m-0">
-            <SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />
+            <PrintableReportShell
+              kop={<SPPGHeader tanggalPelaksanaan={tanggalPelaksanaan} menuName={menuName} />}
+            >
             <div className="mb-6 font-bold text-xs uppercase bg-gray-100 p-2 border border-gray-300 text-center">
               LEMBAR PENGESAHAN PERENCANAAN BAHAN PANGAN SPPG
             </div>
@@ -346,6 +364,7 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
             <DocumentSignatures documentTypeId="laporan-menu" />
 
             <GlobalReportFooter documentTypeId="laporan-menu" currentPage={6} totalPages={6} />
+            </PrintableReportShell>
           </div>
 
         </div>

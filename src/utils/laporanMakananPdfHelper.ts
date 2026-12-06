@@ -7,7 +7,10 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf
+  drawMasterKopResmiPdf,
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop,
+  createPdfRepeatingKopController
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
@@ -216,23 +219,22 @@ export const printLaporanMakananA4 = async ({
       </div>`;
   };
 
-  const renderPhotoDocHtml = (
+  const renderPhotoSectionItems = (
     title: string,
     records: Array<DailySuhuPengolahanRecord | DailySuhuOmprengRecord>
-  ) => {
+  ): string[] => {
     if (records.length === 0) {
-      return `
-        <div class="section-block page-break">
+      return [
+        `<div class="section-block">
           <h3 class="sec-title">${escapeHtml(title)}</h3>
           <p class="empty">Tidak ada dokumentasi foto pada periode ini.</p>
-        </div>`;
+        </div>`
+      ];
     }
 
-    return records
-      .map(
-        (rec, idx) => `
-        <div class="section-block ${idx === 0 || idx > 0 ? 'page-break' : ''}">
-          ${kopHtml}
+    return records.map(
+      (rec) => `
+        <div class="section-block">
           <h3 class="sec-title">${escapeHtml(title)}</h3>
           <div class="orange-banner">${escapeHtml(formatTanggalBanner(rec.tanggal))}</div>
           <table class="doc-table">
@@ -273,8 +275,7 @@ export const printLaporanMakananA4 = async ({
             </tbody>
           </table>
         </div>`
-      )
-      .join('');
+    );
   };
 
   const tableBlocks: string[] = [];
@@ -297,17 +298,48 @@ export const printLaporanMakananA4 = async ({
     );
   }
 
-  const docBlocks: string[] = [];
+  const docPages: string[] = [];
   if (sections.dokPengolahan) {
-    docBlocks.push(
-      renderPhotoDocHtml('3. DOKUMENTASI SUHU PENGOLAHAN BAHAN PANGAN', pengolahanRecords)
+    docPages.push(
+      ...renderPhotoSectionItems('3. DOKUMENTASI SUHU PENGOLAHAN BAHAN PANGAN', pengolahanRecords)
     );
   }
   if (sections.dokOmpreng) {
-    docBlocks.push(
-      renderPhotoDocHtml('4. DOKUMENTASI SUHU MASUK OMPRENG BAHAN PANGAN', omprengRecords)
+    docPages.push(
+      ...renderPhotoSectionItems('4. DOKUMENTASI SUHU MASUK OMPRENG BAHAN PANGAN', omprengRecords)
     );
   }
+
+  const headerTitleMeta = `
+    <h2 class="main-title">LAPORAN MONITORING SUHU PENGOLAHAN &amp; MASUK OMPRENG MAKANAN</h2>
+    <div class="meta">
+      <div><strong>Periode Data:</strong> ${escapeHtml(periodeStr)}</div>
+      <div><strong>Dicetak:</strong> ${escapeHtml(printDate)}</div>
+    </div>
+  `;
+
+  const printShellSegments: string[] = [];
+  if (tableBlocks.length > 0 || docPages.length === 0) {
+    printShellSegments.push(
+      `<div class="doc-page-segment">
+        ${wrapPrintBodyWithRepeatingKop(
+          kopHtml,
+          `${headerTitleMeta}${tableBlocks.join('')}${docPages.length === 0 ? sigBlockHtml : ''}`
+        )}
+      </div>`
+    );
+  }
+
+  docPages.forEach((docBody, idx) => {
+    const isFirstSegment = printShellSegments.length === 0 && idx === 0;
+    const isLastSegment = idx === docPages.length - 1;
+    const bodyContent = `${isFirstSegment ? headerTitleMeta : ''}${docBody}${isLastSegment ? sigBlockHtml : ''}`;
+    printShellSegments.push(
+      `<div class="doc-page-segment ${!isFirstSegment ? 'page-break' : ''}">
+        ${wrapPrintBodyWithRepeatingKop(kopHtml, bodyContent)}
+      </div>`
+    );
+  });
 
   const html = `<!DOCTYPE html>
 <html lang="id">
@@ -318,7 +350,7 @@ export const printLaporanMakananA4 = async ({
     @page { size: A4 landscape; margin: 10mm 12mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body { margin: 0; padding: 0; background: #fff; color: #000; font-family: "Times New Roman", Times, serif; font-size: 9pt; line-height: 1.25; }
-    .page-break { page-break-before: always; }
+    .page-break { page-break-before: always; break-before: page; }
     .kop { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 8px; }
     .kop img { width: 46px; height: 46px; object-fit: contain; }
     .kop h1 { margin: 0; font-size: 12pt; font-weight: 700; text-transform: uppercase; }
@@ -341,18 +373,11 @@ export const printLaporanMakananA4 = async ({
     .sesi-col { font-size: 11pt; }
     .b { font-weight: 700; }
     .empty { padding: 14px; font-style: italic; color: #555; text-align: center; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
-  ${kopHtml}
-  <h2 class="main-title">LAPORAN MONITORING SUHU PENGOLAHAN &amp; MASUK OMPRENG MAKANAN</h2>
-  <div class="meta">
-    <div><strong>Periode Data:</strong> ${escapeHtml(periodeStr)}</div>
-    <div><strong>Dicetak:</strong> ${escapeHtml(printDate)}</div>
-  </div>
-  ${tableBlocks.join('')}
-  ${docBlocks.join('')}
-  ${sigBlockHtml}
+  ${printShellSegments.join('')}
 </body>
 </html>`;
 
@@ -425,15 +450,15 @@ export const exportLaporanMakananToPdf = async ({
     year: 'numeric'
   });
 
-  const drawKopHeader = (): number =>
-    drawMasterKopResmiPdf(doc, config, logoDataUrl, {
-      marginLeft: 12,
-      marginRight: 12,
-      topY: 7,
-      compact: true
-    });
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
+    marginLeft: 12,
+    marginRight: 12,
+    topY: 7,
+    compact: true,
+    extraAfterKopMm: 2
+  });
 
-  const firstAfterKopY = drawKopHeader();
+  const firstAfterKopY = kopCtrl.firstAfterKopY;
   const titleY = firstAfterKopY + 1.5;
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
@@ -452,9 +477,7 @@ export const exportLaporanMakananToPdf = async ({
     defaultStatus: string
   ) => {
     if (currentY > 155) {
-      doc.addPage('a4', 'landscape');
-      const nextY = drawKopHeader();
-      currentY = nextY + 2;
+      currentY = kopCtrl.addPageWithKop('a4', 'landscape');
     }
 
     doc.setFont('times', 'bold');
@@ -504,7 +527,10 @@ export const exportLaporanMakananToPdf = async ({
 
     autoTable(doc, {
       startY: currentY,
-      margin: { left: 12, right: 12 },
+      margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
+      },
       theme: 'grid',
       head: head as any,
       body: body as any,
@@ -580,8 +606,7 @@ export const exportLaporanMakananToPdf = async ({
     records: Array<DailySuhuPengolahanRecord | DailySuhuOmprengRecord>
   ) => {
     if (records.length === 0) {
-      doc.addPage('a4', 'landscape');
-      const nextY = drawKopHeader();
+      const nextY = kopCtrl.addPageWithKop('a4', 'landscape');
       doc.setFont('times', 'bold');
       doc.setFontSize(10);
       doc.text(sectionTitle, 12, nextY + 2);
@@ -592,8 +617,7 @@ export const exportLaporanMakananToPdf = async ({
     }
 
     records.forEach((rec) => {
-      doc.addPage('a4', 'landscape');
-      const nextY = drawKopHeader();
+      const nextY = kopCtrl.addPageWithKop('a4', 'landscape');
 
       const photoTitleY = nextY + 1.5;
       doc.setFont('times', 'bold');
@@ -628,7 +652,10 @@ export const exportLaporanMakananToPdf = async ({
 
       autoTable(doc, {
         startY: photoTitleY + 9.5,
-        margin: { left: 12, right: 12 },
+        margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
+        didDrawPage: () => {
+          kopCtrl.ensureKopOnCurrentPage();
+        },
         theme: 'grid',
         head: [['SESI', 'MAKANAN POKOK', 'PROTEIN HEWANI', 'PROTEIN NABATI', 'SAYURAN']],
         body: docBody,
@@ -712,7 +739,7 @@ export const exportLaporanMakananToPdf = async ({
     fontName: 'times',
     fontSize: 9,
     signatureSpaceMm: 18,
-    onAddPage: () => drawKopHeader() + 4
+    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
   });
 
   const suffix =

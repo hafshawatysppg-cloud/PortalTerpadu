@@ -7,6 +7,7 @@ import { MasterBarang, StockOpnameSession, MasterGudang } from '../../types';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 
 export const StockOpnamePhysicalView: React.FC = () => {
   const [sessions, setSessions] = useState<StockOpnameSession[]>([]);
@@ -153,21 +154,26 @@ export const StockOpnamePhysicalView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Official Letterhead Header for Print / PDF Archival */}
-      <div className="hidden print:block print-official-header">
-        <GlobalReportHeader
-          title="BERITA ACARA AUDIT STOCK OPNAME FISIK & REKONSILIASI PERSEDIAAN"
-          subTitle="Hasil Penghitungan Fisik Inventaris Gudang, Kalkulasi Selisih (Variance Gap), & Penyesuaian Saldo Sistem"
-          documentNumber={`BA-SOP/${new Date().getFullYear()}/${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${new Date().getDate().toString().padStart(2, '0')}`}
-          documentDate={new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-          metadata={[
-            { label: 'Gudang Objek Audit', value: gudangList.find(g => g.id === selectedGudangId)?.nama || 'Gudang Central Operasional' },
-            { label: 'Tim Auditor / Petugas', value: petugas },
-            { label: 'Sifat Dokumen', value: 'Berita Acara Resmi Persediaan (Arsip Fisik)' },
-            { label: 'Klasifikasi Rekonsiliasi', value: 'Audit Fisik Berkala Bulanan' }
-          ]}
-        />
-      </div>
+      <PrintableReportShell
+        kopOnlyOnPrint
+        kop={
+          <div className="print-official-header">
+            <GlobalReportHeader
+              title="BERITA ACARA AUDIT STOCK OPNAME FISIK & REKONSILIASI PERSEDIAAN"
+              subTitle="Hasil Penghitungan Fisik Inventaris Gudang, Kalkulasi Selisih (Variance Gap), & Penyesuaian Saldo Sistem"
+              documentNumber={`BA-SOP/${new Date().getFullYear()}/${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${new Date().getDate().toString().padStart(2, '0')}`}
+              documentDate={new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              metadata={[
+                { label: 'Gudang Objek Audit', value: gudangList.find(g => g.id === selectedGudangId)?.nama || 'Gudang Central Operasional' },
+                { label: 'Tim Auditor / Petugas', value: petugas },
+                { label: 'Sifat Dokumen', value: 'Berita Acara Resmi Persediaan (Arsip Fisik)' },
+                { label: 'Klasifikasi Rekonsiliasi', value: 'Audit Fisik Berkala Bulanan' }
+              ]}
+            />
+          </div>
+        }
+      >
+        <div className="space-y-6">
 
       {/* Banner */}
       <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 print:hidden">
@@ -488,7 +494,9 @@ export const StockOpnamePhysicalView: React.FC = () => {
           showSystemWatermark={true}
           isPrintPreview={true}
         />
-      </div>
+        </div>
+        </div>
+      </PrintableReportShell>
     </div>
   );
 };

@@ -50,12 +50,15 @@ import {
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop,
+  createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
@@ -982,50 +985,55 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
               display: none !important;
             }
           }
+          ${REPEATING_KOP_PRINT_CSS}
         </style>
       </head>
       <body>
-        ${kopHtml}
-        <h1 style="text-align:center;font-size:15px;font-weight:800;letter-spacing:0.5px;margin:6px 0 14px 0;text-transform:uppercase;text-decoration:underline;">
-          ${judul}
-        </h1>
+        ${wrapPrintBodyWithRepeatingKop(
+          kopHtml,
+          `
+            <h1 style="text-align:center;font-size:15px;font-weight:800;letter-spacing:0.5px;margin:6px 0 14px 0;text-transform:uppercase;text-decoration:underline;">
+              ${judul}
+            </h1>
 
-        <table class="meta-table">
-          <tr>
-            <td style="width: 150px;">TANGGAL</td>
-            <td style="width: 15px;">:</td>
-            <td>${dateDetail.hari}, ${dateDetail.formatted}</td>
-          </tr>
-          <tr>
-            <td>PENANGGUNG JAWAB</td>
-            <td>:</td>
-            <td>${namaPJ}</td>
-          </tr>
-          <tr>
-            <td>JENIS</td>
-            <td>:</td>
-            <td><span class="badge-jenis">${labelJenis}</span></td>
-          </tr>
-        </table>
+            <table class="meta-table">
+              <tr>
+                <td style="width: 150px;">TANGGAL</td>
+                <td style="width: 15px;">:</td>
+                <td>${dateDetail.hari}, ${dateDetail.formatted}</td>
+              </tr>
+              <tr>
+                <td>PENANGGUNG JAWAB</td>
+                <td>:</td>
+                <td>${namaPJ}</td>
+              </tr>
+              <tr>
+                <td>JENIS</td>
+                <td>:</td>
+                <td><span class="badge-jenis">${labelJenis}</span></td>
+              </tr>
+            </table>
 
-        <table class="content-table">
-          <thead>
-            <tr>
-              <th style="width: 32px;">NO</th>
-              <th style="width: 185px;">NAMA BARANG</th>
-              <th style="width: 75px;">JUMLAH<br/>MASUK</th>
-              <th style="width: 65px;">SATUAN</th>
-              <th style="width: 80px;">KUALITAS<br/>PRODUK</th>
-              <th style="width: 175px;">DOKUMENTASI</th>
-              <th style="width: 75px;">KET</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
+            <table class="content-table">
+              <thead>
+                <tr>
+                  <th style="width: 32px;">NO</th>
+                  <th style="width: 185px;">NAMA BARANG</th>
+                  <th style="width: 75px;">JUMLAH<br/>MASUK</th>
+                  <th style="width: 65px;">SATUAN</th>
+                  <th style="width: 80px;">KUALITAS<br/>PRODUK</th>
+                  <th style="width: 175px;">DOKUMENTASI</th>
+                  <th style="width: 75px;">KET</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+              </tbody>
+            </table>
 
-        ${sigBlockHtml}
+            ${sigBlockHtml}
+          `
+        )}
 
         <script>
           window.onload = function() {
@@ -1084,15 +1092,17 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       const doc = new jsPDF('portrait', 'mm', 'a4');
       const pageWidth = doc.internal.pageSize.getWidth();
 
-      // 1. Kop Resmi dari Master Template Dokumen
-      const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      // 1. Kop Resmi dari Master Template Dokumen (otomatis berulang tiap halaman)
+      const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
         marginLeft: 14,
         marginRight: 14,
-        topY: 10
+        topY: 10,
+        compact: false,
+        extraAfterKopMm: 2
       });
 
       // 2. Judul Formulir di Tengah
-      const titleY = afterKopY + 3.5;
+      const titleY = kopCtrl.firstAfterKopY + 3.5;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(0, 0, 0);
@@ -1146,6 +1156,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
         head: tableHead,
         body: tableBody,
         startY: metaY + 17,
+        margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 14 },
         theme: 'plain',
         headStyles: {
           fillColor: [43, 108, 176], // Biru BGN persis PDF
@@ -1205,6 +1216,9 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
               doc.text('-', data.cell.x + data.cell.width / 2, data.cell.y + data.cell.height / 2, { align: 'center' });
             }
           }
+        },
+        didDrawPage: () => {
+          kopCtrl.ensureKopOnCurrentPage();
         }
       });
 
@@ -1217,7 +1231,8 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
         bottomMargin: 14,
         fontName: 'helvetica',
         fontSize: 9.5,
-        signatureSpaceMm: 20
+        signatureSpaceMm: 20,
+        onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
       });
 
       doc.save(`Formulir_Pemeriksaan_Bahan_Baku_Operasional_${filterTanggal}.pdf`);
@@ -3220,15 +3235,17 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
 
           {/* Kontainer Lembar A4 Portrait Pratinjau */}
           <div className="w-full max-w-4xl my-8 bg-white text-slate-950 p-8 sm:p-12 rounded-2xl shadow-2xl font-sans print:m-0 print:p-0 print:w-full print:max-w-none print:shadow-none print:rounded-none">
-            {/* Header Instansi Resmi dari Master Template Dokumen */}
-            <GlobalReportHeader
-              documentTypeId="barang-masuk"
-              title={getJudulFormulir()}
-              showMetaGrid={false}
-              className="mb-4"
-            />
-
-            {/* Metadata Dokumen */}
+            <PrintableReportShell
+              kop={
+                <GlobalReportHeader
+                  documentTypeId="barang-masuk"
+                  title={getJudulFormulir()}
+                  showMetaGrid={false}
+                  className="mb-4"
+                />
+              }
+            >
+              {/* Metadata Dokumen */}
             <div className="mb-4 text-xs font-semibold text-slate-800 space-y-1">
               <div className="flex items-center">
                 <span className="w-44 font-bold">TANGGAL</span>
@@ -3312,8 +3329,9 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
               </tbody>
             </table>
 
-            {/* Bagian Tanda Tangan Mengetahui */}
-            <DocumentSignatures documentTypeId="stock-laporan" className="pt-2" />
+              {/* Bagian Tanda Tangan Mengetahui */}
+              <DocumentSignatures documentTypeId="stock-laporan" className="pt-2" />
+            </PrintableReportShell>
           </div>
         </div>
       )}
@@ -3323,15 +3341,17 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
       {/* KONTEN CETAK RESMI FORMAT A4 (DIBACA SAAT BROWSER PRINT / CTRL+P) */}
       {/* ========================================================================= */}
       <div className="hidden print:block text-slate-900 bg-white p-6 font-sans">
-        {/* Kop Formulir Resmi dari Master Template Dokumen */}
-        <GlobalReportHeader
-          documentTypeId="barang-masuk"
-          title={getJudulFormulir()}
-          showMetaGrid={false}
-          className="mb-4"
-        />
-
-        {/* Metadata */}
+        <PrintableReportShell
+          kop={
+            <GlobalReportHeader
+              documentTypeId="barang-masuk"
+              title={getJudulFormulir()}
+              showMetaGrid={false}
+              className="mb-4"
+            />
+          }
+        >
+          {/* Metadata */}
         <div className="mb-4 text-xs font-semibold text-slate-800 space-y-1">
           <div className="flex items-center">
             <span className="w-40 font-bold">TANGGAL</span>
@@ -3407,8 +3427,9 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
           </tbody>
         </table>
 
-        {/* Kolom Tanda Tangan Mengetahui */}
-        <DocumentSignatures documentTypeId="stock-laporan" className="pt-2" />
+          {/* Kolom Tanda Tangan Mengetahui */}
+          <DocumentSignatures documentTypeId="stock-laporan" className="pt-2" />
+        </PrintableReportShell>
       </div>
     </div>
   );

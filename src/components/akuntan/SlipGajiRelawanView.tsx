@@ -51,6 +51,7 @@ import {
 } from '../../utils/slipGajiPrintHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 
 interface SlipGajiPeriodeItem {
   petugasId: string;
@@ -1431,15 +1432,18 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
               </div>
             ) : (
               <div
-                className="bg-white text-black mx-auto shadow-lg border border-slate-200 px-8 sm:px-14 py-10 sm:py-12 min-w-[620px] max-w-[780px]"
+                className="bg-white text-black mx-auto shadow-lg border border-slate-200 px-8 sm:px-14 py-10 sm:py-12 min-w-[620px] max-w-[780px] print:border-none print:shadow-none print:p-0 print:min-w-0 print:max-w-none"
                 style={{ fontFamily: "'Times New Roman', Times, serif" }}
               >
-                {/* KOP SURAT MASTER TEMPLATE */}
-                <GlobalReportHeader
-                  documentTypeId="slip-gaji"
-                  showMetaGrid={false}
-                  className="mb-4"
-                />
+                <PrintableReportShell
+                  kop={
+                    <GlobalReportHeader
+                      documentTypeId="slip-gaji"
+                      showMetaGrid={false}
+                      className="mb-4"
+                    />
+                  }
+                >
 
                 {/* Judul & Nomor Surat */}
                 <div className="text-center font-bold underline uppercase text-[14.5px]">
@@ -1534,6 +1538,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
                   <div className="h-16" />
                   <div className="font-bold">{selectedSlipData.kepalaSppg}</div>
                 </div>
+                </PrintableReportShell>
               </div>
             )}
           </div>

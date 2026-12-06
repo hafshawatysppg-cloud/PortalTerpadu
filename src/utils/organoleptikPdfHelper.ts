@@ -5,7 +5,10 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf
+  drawMasterKopResmiPdf,
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop,
+  createPdfRepeatingKopController
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
@@ -276,12 +279,14 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
       padding-left: 6px;
       row-gap: 1px;
     }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
   <div class="sheet">
-    ${kopHtml}
-
+    ${wrapPrintBodyWithRepeatingKop(
+      kopHtml,
+      `
     <h2 class="doc-title">CHECKLIST UJI ORGANOLEPTIK</h2>
 
     <table class="identitas">
@@ -361,6 +366,8 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
     </div>
 
     ${sigBlockHtml}
+    `
+    )}
   </div>
 </body>
 </html>`;
@@ -422,12 +429,15 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   const marginX = 18;
   const contentWidth = pageWidth - marginX * 2;
 
-  // 1. Kop Surat dari Master Template Dokumen
-  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  // 1. Kop Surat dari Master Template Dokumen (berulang tiap halaman)
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: marginX,
     marginRight: marginX,
-    topY: 11
+    topY: 11,
+    compact: false,
+    extraAfterKopMm: 2
   });
+  const afterKopY = kopCtrl.firstAfterKopY;
 
   // 2. Judul
   const titleY = afterKopY + 2;
@@ -502,7 +512,10 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
 
   autoTable(doc, {
     startY: y,
-    margin: { left: marginX, right: marginX },
+    margin: { left: marginX, right: marginX, top: kopCtrl.kopMarginTop, bottom: 16 },
+    didDrawPage: () => {
+      kopCtrl.ensureKopOnCurrentPage();
+    },
     theme: 'grid',
     styles: {
       font: 'times',
@@ -560,6 +573,9 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
 
   // 5. Catatan & Skor
   let ny = finalY;
+  if (ny + 45 > doc.internal.pageSize.getHeight() - 14) {
+    ny = kopCtrl.addPageWithKop();
+  }
   doc.setFont('times', 'bold');
   doc.setFontSize(9.5);
   doc.text('Catatan :', marginX, ny);
@@ -607,7 +623,8 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
     bottomMargin: 14,
     fontName: 'times',
     fontSize: 10,
-    signatureSpaceMm: 20
+    signatureSpaceMm: 20,
+    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
   });
 
   const fileDate = data.tanggalPemeriksaan || new Date().toISOString().split('T')[0];

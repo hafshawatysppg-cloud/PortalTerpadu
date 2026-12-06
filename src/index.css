@@ -342,5 +342,67 @@
     text-transform: none !important;
     font-size: 9.5pt !important;
   }
+
+  /* Outer repeating Kop Resmi page shell (repeats thead on every printed page) */
+  table.print-page-shell {
+    display: table !important;
+    width: 100% !important;
+    border: none !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto !important;
+    font-size: inherit !important;
+  }
+
+  table.print-page-shell > thead {
+    display: table-header-group !important;
+    background-color: transparent !important;
+  }
+
+  table.print-page-shell > tbody {
+    display: table-row-group !important;
+  }
+
+  table.print-page-shell > thead > tr,
+  table.print-page-shell > tbody > tr {
+    display: table-row !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
+  table.print-page-shell > thead > tr > td.print-kop-cell {
+    display: table-cell !important;
+    padding: 0 0 6pt 0 !important;
+    border: none !important;
+    background: transparent !important;
+    vertical-align: top !important;
+  }
+
+  table.print-page-shell > tbody > tr > td.print-body-cell {
+    display: table-cell !important;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    vertical-align: top !important;
+  }
+}
+
+@media screen {
+  .print-page-shell,
+  .print-page-shell > thead,
+  .print-page-shell > tbody,
+  .print-page-shell > thead > tr,
+  .print-page-shell > tbody > tr,
+  .print-page-shell > thead > tr > td.print-kop-cell,
+  .print-page-shell > tbody > tr > td.print-body-cell {
+    display: block;
+    width: 100%;
+    border: none;
+    padding: 0;
+    background: transparent;
+  }
+
+  .print-page-shell--print-only-kop > thead {
+    display: none;
+  }
 }
 

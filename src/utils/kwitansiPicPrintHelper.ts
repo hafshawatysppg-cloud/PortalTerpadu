@@ -5,7 +5,9 @@ import {
   loadImageAsPngDataUrl,
   resolveLetterheadLogoUrl,
   resolveMasterDocumentTemplateConfig,
-  terbilang
+  terbilang,
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop
 } from './akuntanDocGenerator';
 import {
   formatTanggalIndoLong,
@@ -193,6 +195,7 @@ const KWITANSI_PRINT_CSS = `
     font-size: 10.5pt;
     margin-top: 16px;
   }
+  ${REPEATING_KOP_PRINT_CSS}
 `;
 
 function renderKwitansiPicSheet(
@@ -220,8 +223,9 @@ function renderKwitansiPicSheet(
 
   return `
     <div class="slip-sheet">
-      ${kopHtml}
-
+      ${wrapPrintBodyWithRepeatingKop(
+        kopHtml,
+        `
       <div class="doc-title">${escapeHtml(title)}</div>
       <div class="doc-nomor">NOMOR : ${escapeHtml(nomorLengkap)}</div>
 
@@ -303,6 +307,8 @@ function renderKwitansiPicSheet(
           </td>
         </tr>
       </table>
+      `
+      )}
     </div>
   `;
 }

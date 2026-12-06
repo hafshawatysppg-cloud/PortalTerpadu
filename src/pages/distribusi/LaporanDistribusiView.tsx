@@ -35,6 +35,7 @@ import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageToJpeg,
@@ -2145,14 +2146,16 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
             {/* Print Document Content */}
             <div className="p-4 sm:p-8 bg-white text-slate-900 font-serif print:p-0">
-              {/* Kop Surat Master Template Dokumen */}
-              <GlobalReportHeader
-                documentTypeId="laporan-distribusi"
-                defaultTitle="LAPORAN REKAPITULASI DISTRIBUSI & PENYERAHAN MAKANAN BERGIZI"
-                defaultSubTitle={`Periode Distribusi: ${filterStartDate} s/d ${filterEndDate}`}
-              />
-
-              <div className="my-6 space-y-4 text-xs font-sans">
+              <PrintableReportShell
+                kop={
+                  <GlobalReportHeader
+                    documentTypeId="laporan-distribusi"
+                    defaultTitle="LAPORAN REKAPITULASI DISTRIBUSI & PENYERAHAN MAKANAN BERGIZI"
+                    defaultSubTitle={`Periode Distribusi: ${filterStartDate} s/d ${filterEndDate}`}
+                  />
+                }
+              >
+                <div className="my-6 space-y-4 text-xs font-sans">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 border-b pb-2 print:flex-row">
                   <div>
                     <p><span className="font-bold">Nomor Dokumen:</span> DIST/SPPG/{filterStartDate.replace(/-/g, '')}/001</p>
@@ -2245,6 +2248,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   <GlobalReportFooter documentTypeId="laporan-distribusi" />
                 </div>
               </div>
+              </PrintableReportShell>
             </div>
           </div>
         </div>

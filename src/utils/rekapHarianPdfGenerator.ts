@@ -5,7 +5,8 @@ import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
-  drawMasterKopResmiPdf
+  drawMasterKopResmiPdf,
+  createPdfRepeatingKopController
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
@@ -74,13 +75,15 @@ export const generateRekapHarianPdf = async ({
   const pageHeight = 210;
   const marginX = 14;
 
-  // 1. KOP SURAT RESMI DARI MASTER TEMPLATE DOKUMEN
-  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  // 1. KOP SURAT RESMI DARI MASTER TEMPLATE DOKUMEN (BERULANG TIAP HALAMAN)
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: marginX,
     marginRight: marginX,
     topY: 9,
-    compact: true
+    compact: true,
+    extraAfterKopMm: 2
   });
+  const afterKopY = kopCtrl.firstAfterKopY;
 
   // 2. JUDUL DOKUMEN & METADATA
   const titleY = afterKopY + 2;
@@ -302,6 +305,10 @@ export const generateRekapHarianPdf = async ({
           data.cell.styles.textColor = [20, 83, 45]; // emerald-900
         }
       }
+    },
+    margin: { left: marginX, right: marginX, top: kopCtrl.kopMarginTop, bottom: 14 },
+    didDrawPage: () => {
+      kopCtrl.ensureKopOnCurrentPage();
     }
   });
 
@@ -314,19 +321,26 @@ export const generateRekapHarianPdf = async ({
     bottomMargin: 12,
     fontName: 'helvetica',
     fontSize: 8.5,
-    signatureSpaceMm: 20
+    signatureSpaceMm: 20,
+    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
   });
 
-  // Footer Dokumen Resmi
+  // Footer Dokumen Resmi di seluruh halaman
   const footerNote = config.footer?.customDocumentNote || 'Dokumen resmi Sistem Informasi SPPG Badan Gizi Nasional';
-  doc.setFontSize(7);
-  doc.setTextColor(148, 163, 184);
-  doc.text(
-    `${footerNote} | Dicetak pada: ${new Date().toLocaleString('id-ID')} WIB | Halaman ${doc.getNumberOfPages()} dari ${doc.getNumberOfPages()}`,
-    pageWidth / 2,
-    pageHeight - 6,
-    { align: 'center' }
-  );
+  const totalPages = doc.getNumberOfPages();
+  const printedLabel = `${new Date().toLocaleString('id-ID')} WIB`;
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      `${footerNote} | Dicetak pada: ${printedLabel} | Halaman ${p} dari ${totalPages}`,
+      pageWidth / 2,
+      pageHeight - 6,
+      { align: 'center' }
+    );
+  }
 
   // 5. PRINT ATAU DOWNLOAD
   if (autoPrint) {

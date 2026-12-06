@@ -2,6 +2,7 @@ import React from 'react';
 import * as Icons from 'lucide-react';
 import { PurchaseOrderDocument } from '../../types';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 import { GlobalReportFooter } from '../document/GlobalReportFooter';
 import { DocumentSignatures } from '../document/DocumentSignatures';
 
@@ -97,17 +98,21 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
               className="bg-white text-slate-900 p-6 md:p-10 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:w-full print:rounded-none page-break-after-always"
               style={{ pageBreakAfter: docIdx < docsToRender.length - 1 ? 'always' : 'auto' }}
             >
-              {/* Header Insitusional dari Master Template Dokumen */}
-              <GlobalReportHeader
-                documentTypeId="po-harian"
-                documentNumber={doc.poNumber || doc.id}
-                documentDate={doc.orderDate || doc.date}
-                metadata={[
-                  { label: 'Kategori PO', value: isBahanBaku ? 'Bahan Baku Harian' : 'Operasional Harian' },
-                  { label: 'Jadwal Hari', value: doc.dayLabel || `Hari ${doc.dayIndex || docIdx + 1} dari 5` },
-                  { label: 'Periode Batch', value: `${formatDateIndo(doc.periodeStartDate)} - ${formatDateIndo(doc.periodeEndDate)}` }
-                ]}
-              />
+              <PrintableReportShell
+                kop={
+                  <GlobalReportHeader
+                    documentTypeId="po-harian"
+                    documentNumber={doc.poNumber || doc.id}
+                    documentDate={doc.orderDate || doc.date}
+                    className="mb-3"
+                    metadata={[
+                      { label: 'Kategori PO', value: isBahanBaku ? 'Bahan Baku Harian' : 'Operasional Harian' },
+                      { label: 'Jadwal Hari', value: doc.dayLabel || `Hari ${doc.dayIndex || docIdx + 1} dari 5` },
+                      { label: 'Periode Batch', value: `${formatDateIndo(doc.periodeStartDate)} - ${formatDateIndo(doc.periodeEndDate)}` }
+                    ]}
+                  />
+                }
+              >
 
               {/* Metadata Section */}
               <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 mt-3">
@@ -304,6 +309,7 @@ export const PurchaseOrderPrintModal: React.FC<PurchaseOrderPrintModalProps> = (
                 currentPage={docIdx + 1}
                 totalPages={docsToRender.length}
               />
+              </PrintableReportShell>
             </div>
           );
         })}

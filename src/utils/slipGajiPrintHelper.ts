@@ -5,7 +5,9 @@ import {
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
   buildMasterKopHtml,
-  drawMasterKopResmiPdf
+  drawMasterKopResmiPdf,
+  REPEATING_KOP_PRINT_CSS,
+  wrapPrintBodyWithRepeatingKop
 } from './akuntanDocGenerator';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 import { DEFAULT_MASTER_TEMPLATE_CONFIG } from '../contexts/DocumentTemplateContext';
@@ -309,6 +311,7 @@ export const SLIP_GAJI_PRINT_CSS = `
     text-align: center;
     font-size: 10.5pt;
   }
+  ${REPEATING_KOP_PRINT_CSS}
 `;
 
 export function renderSlipGajiSheet(
@@ -339,8 +342,9 @@ export function renderSlipGajiSheet(
 
   return `
     <div class="slip-sheet">
-      ${kopHtml}
-
+      ${wrapPrintBodyWithRepeatingKop(
+        kopHtml,
+        `
       <div class="doc-title">TANDA TERIMA UPAH RELAWAN</div>
       <div class="doc-nomor">NOMOR : ${escapeHtml(nomorLengkap)}</div>
 
@@ -409,6 +413,8 @@ export function renderSlipGajiSheet(
         <div class="sig-space"></div>
         <div class="sig-name">${escapeHtml(data.kepalaSppg)}</div>
       </div>
+      `
+      )}
     </div>
   `;
 }

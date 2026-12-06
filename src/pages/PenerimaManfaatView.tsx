@@ -71,6 +71,7 @@ import { generateRekapHarianPdf } from '../utils/rekapHarianPdfGenerator';
 import { useDocumentTemplate } from '../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { DocumentSignatures } from '../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../components/document/PrintableReportShell';
 
 interface PenerimaManfaatViewProps {
   currentPath?: string;
@@ -2209,30 +2210,33 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
 
       {/* TAB 1: PENERIMA HARI INI */}
       {activeTab === 'hari-ini' && (
-        <div className="space-y-6">
-          
-          {/* KOP SURAT & HEADER DOKUMEN RESMI (HANYA MUNCUL SAAT CETAK / PRINT PDF MEDIA PRINT) */}
-          <div className="hidden print:block print-official-header">
-            <GlobalReportHeader
-              documentTypeId="penerima-manfaat"
-              title="LAPORAN RESMI REKAPITULASI PENERIMA MANFAAT & DISTRIBUSI PORSI HARIAN"
-              documentNumber={`SPPG/HAF-001/LPM/${selectedDate.replace(/-/g, '')}`}
-              documentDate={formattedPrintDate}
-              metadata={[
-                {
-                  label: 'Status Dokumen',
-                  value: dailySummary?.statusLock === 'FINAL' ? 'DOKUMEN RESMI FINAL / TERVERIFIKASI' : 'DRAF PERENCANAAN DISTRIBUSI'
-                },
-                {
-                  label: 'Wilayah Layanan',
-                  value: docTemplateConfig.profile.kabupaten || 'Probolinggo'
-                }
-              ]}
-              className="mb-3"
-            />
-
+        <PrintableReportShell
+          kopOnlyOnPrint
+          kop={
+            <div className="print-official-header">
+              <GlobalReportHeader
+                documentTypeId="penerima-manfaat"
+                title="LAPORAN RESMI REKAPITULASI PENERIMA MANFAAT & DISTRIBUSI PORSI HARIAN"
+                documentNumber={`SPPG/HAF-001/LPM/${selectedDate.replace(/-/g, '')}`}
+                documentDate={formattedPrintDate}
+                metadata={[
+                  {
+                    label: 'Status Dokumen',
+                    value: dailySummary?.statusLock === 'FINAL' ? 'DOKUMEN RESMI FINAL / TERVERIFIKASI' : 'DRAF PERENCANAAN DISTRIBUSI'
+                  },
+                  {
+                    label: 'Wilayah Layanan',
+                    value: docTemplateConfig.profile.kabupaten || 'Probolinggo'
+                  }
+                ]}
+                className="mb-3"
+              />
+            </div>
+          }
+        >
+          <div className="space-y-6">
             {/* Ringkasan Rekapitulasi Cetak / Official Print Summary Box */}
-            <div className="border border-slate-300 rounded-lg p-2.5 my-3 bg-slate-50/50 text-[10pt]">
+            <div className="hidden print:block border border-slate-300 rounded-lg p-2.5 my-3 bg-slate-50/50 text-[10pt]">
               <div className="grid grid-cols-4 gap-2 text-center divide-x divide-slate-300">
                 <div className="px-2">
                   <div className="text-[8pt] text-slate-500 uppercase font-bold">Total Penerima</div>
@@ -2264,7 +2268,6 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                 </div>
               </div>
             </div>
-          </div>
 
           {/* SUMMARY CARDS GRID (DITAMBAHKAN PORSI BESAR & PORSI KECIL KESELURUHAN) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 print:hidden">
@@ -2930,7 +2933,8 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
             </div>
           </div>
 
-        </div>
+          </div>
+        </PrintableReportShell>
       )}
 
       {/* TAB BAST: BERITA ACARA SERAH TERIMA */}

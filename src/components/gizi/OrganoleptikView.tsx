@@ -19,6 +19,7 @@ import { MasterMenuRecord } from '../../types/masterMenu';
 import { printOrganoleptikA4, downloadOrganoleptikPdf } from '../../utils/organoleptikPdfHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import { PrintableReportShell } from '../document/PrintableReportShell';
 import { DocumentSignatures } from '../document/DocumentSignatures';
 
 export interface OrganoleptikRow {
@@ -533,8 +534,11 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
       {/* TAB 2: PRINT OUT FORMAT PERSIS PDF (LAMPIRAN A4) */}
       {activeTab === 'print' && (
         <div className="organoleptik-print-sheet bg-white text-black p-6 sm:p-[14mm_18mm] rounded-2xl border border-slate-200 shadow-sm w-full max-w-[210mm] min-h-[297mm] mx-auto font-['Times_New_Roman',Times,serif] print:border-none print:shadow-none print:p-0 print:max-w-none print:min-h-0">
-          {/* Kop Surat Resmi dari Master Template Dokumen */}
-          <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
+          <PrintableReportShell
+            kop={
+              <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
+            }
+          >
 
           {/* Judul */}
           <h2 className="text-center font-bold text-sm sm:text-base uppercase tracking-wider mb-4">
@@ -660,6 +664,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
 
           {/* Tanda Tangan */}
           <DocumentSignatures documentTypeId="laporan-gizi" className="mt-6 pt-2" />
+          </PrintableReportShell>
         </div>
       )}
 

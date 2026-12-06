@@ -27,6 +27,7 @@ import { MasterSignature, DocumentTypeTemplate } from '../../types/documentTempl
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 
 type TabKey = 
   | 'profil'
@@ -1401,18 +1402,20 @@ export const MasterTemplateDokumenView: React.FC = () => {
                   fontFamily: config.letterhead.fontFamily === 'inherit' ? 'sans-serif' : config.letterhead.fontFamily
                 }}
               >
-                {/* RENDER DYNAMIC LIVE KOP SURAT */}
-                <GlobalReportHeader
-                  documentTypeId={selectedPreviewDocType}
-                  documentNumber={sampleDocNumber}
-                  documentDate={new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(sampleNow)}
-                  metadata={[
-                    { label: 'Unit Dapur', value: 'SPPG Krejengan' },
-                    { label: 'Status Verifikasi', value: 'Disetujui Resmi' }
-                  ]}
-                />
-
-                {/* SAMPLE DOCUMENT BODY TABLE */}
+                <PrintableReportShell
+                  kop={
+                    <GlobalReportHeader
+                      documentTypeId={selectedPreviewDocType}
+                      documentNumber={sampleDocNumber}
+                      documentDate={new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(sampleNow)}
+                      metadata={[
+                        { label: 'Unit Dapur', value: 'SPPG Krejengan' },
+                        { label: 'Status Verifikasi', value: 'Disetujui Resmi' }
+                      ]}
+                    />
+                  }
+                >
+                  {/* SAMPLE DOCUMENT BODY TABLE */}
                 <div className="my-4 space-y-3">
                   <p className="text-slate-700 leading-relaxed text-[10px]">
                     Dengan ini dilaporkan hasil pelaksanaan dan verifikasi data operasional Satuan Pelayanan Program Gizi (SPPG) Probolinggo Krejengan Temenggungan sebagai berikut:
@@ -1465,6 +1468,7 @@ export const MasterTemplateDokumenView: React.FC = () => {
                   currentPage={1}
                   totalPages={1}
                 />
+                </PrintableReportShell>
               </div>
             </div>
           </div>

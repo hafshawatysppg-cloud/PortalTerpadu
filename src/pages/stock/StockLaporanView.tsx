@@ -19,12 +19,13 @@ import autoTable from 'jspdf-autotable';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import {
   resolveMasterDocumentTemplateConfig,
   resolveLetterheadLogoUrl,
   loadImageAsPngDataUrl,
-  drawMasterKopResmiPdf
+  createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
@@ -423,13 +424,15 @@ export const StockLaporanView: React.FC = () => {
     );
     const doc = new jsPDF('portrait', 'mm', 'a4');
 
-    const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+    const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
       marginLeft: 12,
       marginRight: 12,
-      topY: 10
+      topY: 10,
+      compact: false,
+      extraAfterKopMm: 2
     });
 
-    const titleY = afterKopY + 3;
+    const titleY = kopCtrl.firstAfterKopY + 3;
     const sppgHeaderSub =
       config.letterhead.namaSppg || config.profile.namaSppg || 'SPPG KREJENGAN TEMENGGUNGAN';
 
@@ -474,6 +477,7 @@ export const StockLaporanView: React.FC = () => {
       head: [stockColumns],
       body: stockRows,
       startY: titleY + 14,
+      margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
       theme: 'grid',
       headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 8, halign: 'center' },
       styles: { fontSize: 8, cellPadding: 1.5, textColor: [0, 0, 0] },
@@ -485,20 +489,24 @@ export const StockLaporanView: React.FC = () => {
         5: { halign: 'center', cellWidth: 18 },
         6: { halign: 'center', cellWidth: 30 },
         7: { halign: 'right', cellWidth: 30 }
+      },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
       }
     });
 
     let finalY = (doc as any).lastAutoTable?.finalY || 120;
 
     // Table 2: Laporan History Barang Masuk
+    let inboundTitleY = finalY + 10;
     if (finalY > 210) {
-      doc.addPage();
-      finalY = 15;
+      inboundTitleY = kopCtrl.addPageWithKop() + 2;
     }
 
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
-    doc.text('LAPORAN HISTORY BARANG MASUK', 105, finalY + 10, { align: 'center' });
+    doc.setTextColor(15, 23, 42);
+    doc.text('LAPORAN HISTORY BARANG MASUK', 105, inboundTitleY, { align: 'center' });
 
     const inboundColumns = ['No', 'Tgl Barang Masuk', 'Nama Barang', 'Satuan', 'Jumlah Masuk', 'Harga Satuan', 'Total Nilai', 'Petugas'];
     const inboundRows: any[] = inboundMovementsInPeriod.map((m, idx) => {
@@ -522,7 +530,8 @@ export const StockLaporanView: React.FC = () => {
     autoTable(doc, {
       head: [inboundColumns],
       body: inboundRows.length > 0 ? inboundRows : [['-', '-', 'Tidak ada data barang masuk', '-', '-', '-', '-', '-']],
-      startY: finalY + 14,
+      startY: inboundTitleY + 4,
+      margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
       theme: 'grid',
       headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
       styles: { fontSize: 7.5, cellPadding: 1.5, textColor: [0, 0, 0] },
@@ -534,20 +543,24 @@ export const StockLaporanView: React.FC = () => {
         5: { halign: 'right', cellWidth: 24 },
         6: { halign: 'right', cellWidth: 26 },
         7: { cellWidth: 22 }
+      },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
       }
     });
 
-    finalY = (doc as any).lastAutoTable?.finalY || finalY + 30;
+    finalY = (doc as any).lastAutoTable?.finalY || inboundTitleY + 30;
 
     // Table 3: Laporan History Barang Keluar
+    let outboundTitleY = finalY + 10;
     if (finalY > 210) {
-      doc.addPage();
-      finalY = 15;
+      outboundTitleY = kopCtrl.addPageWithKop() + 2;
     }
 
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
-    doc.text('LAPORAN HISTORY BARANG KELUAR', 105, finalY + 10, { align: 'center' });
+    doc.setTextColor(15, 23, 42);
+    doc.text('LAPORAN HISTORY BARANG KELUAR', 105, outboundTitleY, { align: 'center' });
 
     const outboundColumns = ['No', 'Tgl Barang Keluar', 'Nama Barang', 'Satuan', 'Jumlah Keluar', 'Harga Satuan', 'Total Nilai', 'Sisa Stock', 'Petugas'];
     const outboundRows: any[] = outboundMovementsInPeriod.map((m, idx) => {
@@ -574,7 +587,8 @@ export const StockLaporanView: React.FC = () => {
     autoTable(doc, {
       head: [outboundColumns],
       body: outboundRows.length > 0 ? outboundRows : [['-', '-', 'Tidak ada data barang keluar', '-', '-', '-', '-', '-', '-']],
-      startY: finalY + 14,
+      startY: outboundTitleY + 4,
+      margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
       theme: 'grid',
       headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
       styles: { fontSize: 7.5, cellPadding: 1.5, textColor: [0, 0, 0] },
@@ -587,6 +601,9 @@ export const StockLaporanView: React.FC = () => {
         6: { halign: 'right', cellWidth: 24 },
         7: { halign: 'center', cellWidth: 16 },
         8: { cellWidth: 18 }
+      },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
       }
     });
 
@@ -594,13 +611,14 @@ export const StockLaporanView: React.FC = () => {
     const officialSigners = resolveOfficialReportSigners(divisiList, config);
 
     drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
-      startY: ((doc as any).lastAutoTable?.finalY || finalY + 30) + 12,
+      startY: ((doc as any).lastAutoTable?.finalY || outboundTitleY + 30) + 12,
       marginLeft: 12,
       marginRight: 12,
       bottomMargin: 14,
       fontName: 'helvetica',
       fontSize: 9,
-      signatureSpaceMm: 22
+      signatureSpaceMm: 22,
+      onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
     });
 
     doc.save(`Laporan_Stock_Opname_${startDate}_sd_${endDate}.pdf`);
@@ -1219,19 +1237,22 @@ export const StockLaporanView: React.FC = () => {
       {/* ========================================================================= */}
       {/* 6. OFFICIAL PRINT DOCUMENT CONTAINER (Rendered only when window.print())   */}
       {/* ========================================================================= */}
-      <div className="hidden print:block text-slate-900 bg-white p-2 font-sans space-y-5">
-        {/* Header Kop Surat dari Master Template Dokumen (Single Source of Truth) */}
-        <GlobalReportHeader
-          documentTypeId="stock-laporan"
-          documentDate={periodHariLabel}
-          metadata={[
-            { label: 'Hari & Tanggal', value: periodHariLabel },
-            { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` }
-          ]}
-        />
-
-        {/* Tabel 1: Stock Opname Bahan Baku */}
-        <table className="w-full border-collapse border border-slate-900 text-[11px]">
+      <div className="hidden print:block text-slate-900 bg-white p-2 font-sans">
+        <PrintableReportShell
+          kop={
+            <GlobalReportHeader
+              documentTypeId="stock-laporan"
+              documentDate={periodHariLabel}
+              metadata={[
+                { label: 'Hari & Tanggal', value: periodHariLabel },
+                { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` }
+              ]}
+            />
+          }
+        >
+          <div className="space-y-5">
+            {/* Tabel 1: Stock Opname Bahan Baku */}
+            <table className="w-full border-collapse border border-slate-900 text-[11px]">
           <thead>
             <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
               <th className="border border-slate-900 p-1.5 w-8">No</th>
@@ -1392,9 +1413,11 @@ export const StockLaporanView: React.FC = () => {
           </table>
         </div>
 
-        {/* Legalisasi / Mengetahui Section dari Master Template Dokumen */}
-        <DocumentSignatures documentTypeId="stock-laporan" />
-        <GlobalReportFooter documentTypeId="stock-laporan" />
+            {/* Legalisasi / Mengetahui Section dari Master Template Dokumen */}
+            <DocumentSignatures documentTypeId="stock-laporan" />
+            <GlobalReportFooter documentTypeId="stock-laporan" />
+          </div>
+        </PrintableReportShell>
       </div>
     </div>
   );

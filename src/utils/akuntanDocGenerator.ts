@@ -106,13 +106,15 @@ export async function generateSlipGajiPdf(
     format: 'a4'
   });
 
-  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: 14,
     marginRight: 14,
-    topY: 10
+    topY: 10,
+    compact: false,
+    extraAfterKopMm: 2
   });
 
-  const infoY = afterKopY + 1;
+  const infoY = kopCtrl.firstAfterKopY + 1;
   // Document Info Box
   doc.setTextColor(30, 41, 59);
   doc.setFontSize(11);
@@ -219,10 +221,17 @@ export async function generateSlipGajiPdf(
         data.cell.styles.fontStyle = 'bold';
       }
     },
-    margin: { left: 14, right: 14 }
+    margin: { left: 14, right: 14, top: kopCtrl.kopMarginTop, bottom: 16 },
+    didDrawPage: () => {
+      kopCtrl.ensureKopOnCurrentPage();
+    }
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY || infoY + 95;
+  let finalY = (doc as any).lastAutoTable?.finalY || infoY + 95;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  if (finalY + 72 > pageHeight - 12) {
+    finalY = kopCtrl.addPageWithKop() - 4;
+  }
 
   // Take Home Pay Box
   doc.setFillColor(236, 253, 245); // emerald-50
@@ -835,6 +844,105 @@ export const waitForIframeAndPrint = (iframe: HTMLIFrameElement, fallbackMs: num
   ]).then(printOnce);
 };
 
+export const REPEATING_KOP_PRINT_CSS = `
+  .print-page-shell { width: 100%; border-collapse: collapse; border: none; }
+  .print-page-shell > thead { display: table-header-group; }
+  .print-page-shell > tbody { display: table-row-group; }
+  .print-page-shell > thead > tr,
+  .print-page-shell > tbody > tr { page-break-inside: auto; break-inside: auto; }
+  .print-page-shell > thead > tr > td.print-kop-cell { border: none; padding: 0 0 6px 0; vertical-align: top; background: transparent; }
+  .print-page-shell > tbody > tr > td.print-body-cell { border: none; padding: 0; vertical-align: top; background: transparent; }
+`;
+
+export const wrapPrintBodyWithRepeatingKop = (kopHtml: string, bodyHtml: string): string => `
+  <table class="print-page-shell">
+    <thead>
+      <tr>
+        <td class="print-kop-cell">${kopHtml}</td>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="print-body-cell">${bodyHtml}</td>
+      </tr>
+    </tbody>
+  </table>
+`;
+
+export const createPdfRepeatingKopController = (
+  doc: jsPDF,
+  config: MasterDocumentTemplateConfig,
+  logoDataUrl: string,
+  options?: {
+    marginLeft?: number;
+    marginRight?: number;
+    topY?: number;
+    compact?: boolean;
+    extraAfterKopMm?: number;
+  }
+) => {
+  const marginLeft = options?.marginLeft ?? 14;
+  const marginRight = options?.marginRight ?? 14;
+  const topY = options?.topY ?? 9;
+  const compact = options?.compact ?? true;
+  const extraAfterKopMm = options?.extraAfterKopMm ?? 2;
+
+  const drawKop = (): number =>
+    drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+      marginLeft,
+      marginRight,
+      topY,
+      compact
+    });
+
+  const firstAfterKopY = drawKop();
+  const kopMarginTop = firstAfterKopY + extraAfterKopMm;
+  const getCurrentPageNum = (): number => {
+    const pageInfo = (doc as any).internal?.getCurrentPageInfo?.();
+    return typeof pageInfo?.pageNumber === 'number'
+      ? pageInfo.pageNumber
+      : doc.getNumberOfPages();
+  };
+  const drawnPages = new Set<number>([getCurrentPageNum()]);
+
+  const ensureKopOnCurrentPage = (): number => {
+    const pageNumber = getCurrentPageNum();
+    if (!drawnPages.has(pageNumber)) {
+      drawnPages.add(pageNumber);
+      return drawKop() + extraAfterKopMm;
+    }
+    return kopMarginTop;
+  };
+
+  const addPageWithKop = (
+    format?: string | number[],
+    orientation?: 'p' | 'portrait' | 'l' | 'landscape'
+  ): number => {
+    if (format || orientation) {
+      doc.addPage(format, orientation);
+    } else {
+      doc.addPage();
+    }
+    return ensureKopOnCurrentPage();
+  };
+
+  const resetPages = (initialDrawnPage?: number) => {
+    drawnPages.clear();
+    if (typeof initialDrawnPage === 'number') {
+      drawnPages.add(initialDrawnPage);
+    }
+  };
+
+  return {
+    firstAfterKopY,
+    kopMarginTop,
+    drawKop,
+    ensureKopOnCurrentPage,
+    addPageWithKop,
+    resetPages
+  };
+};
+
 export interface RekapPicSekolahDocOptions {
   selectedDate: string;
   beneficiaryInfo?: {
@@ -959,10 +1067,13 @@ export async function printRekapPicSekolahA4(
     .terbilang-box { margin-top: 8px; padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-size: 8.5pt; font-style: italic; }
     .doc-footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: #475569; }
     .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
-  ${kopHtml}
+  ${wrapPrintBodyWithRepeatingKop(
+    kopHtml,
+    `
   <div class="doc-title">
     <h2>${escapeHtml(options.title || 'REKAPITULASI INSENTIF PIC LEMBAGA (SEKOLAH)')}</h2>
     <p>${escapeHtml(options.subTitle || 'Penyaluran Insentif Koordinator & PIC Sekolah Penerima Manfaat Program Gizi')}</p>
@@ -1001,6 +1112,8 @@ export async function printRekapPicSekolahA4(
   </div>
   ${sigBlockHtml}
   ${footerHtml}
+  `
+  )}
 </body>
 </html>`;
 
@@ -1052,11 +1165,14 @@ export async function downloadRekapPicSekolahPdf(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 14;
-  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: marginX,
     marginRight: marginX,
-    topY: 10
+    topY: 10,
+    compact: false,
+    extraAfterKopMm: 2
   });
+  let y = kopCtrl.firstAfterKopY;
 
   const totalInsentif = records.reduce((s, r) => s + Number(r.totalInsentif || 0), 0);
   const totalSasaran = records.reduce((s, r) => s + Number(r.jumlahSasaran || 0), 0);
@@ -1164,7 +1280,10 @@ export async function downloadRekapPicSekolahPdf(
       5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
       6: { cellWidth: 16, halign: 'center' }
     },
-    margin: { left: marginX, right: marginX, bottom: 18 }
+    margin: { left: marginX, right: marginX, top: kopCtrl.kopMarginTop, bottom: 18 },
+    didDrawPage: () => {
+      kopCtrl.ensureKopOnCurrentPage();
+    }
   });
 
   const finalY = (doc as any).lastAutoTable?.finalY || y + 30;
@@ -1172,8 +1291,7 @@ export async function downloadRekapPicSekolahPdf(
   const pageHeight = doc.internal.pageSize.getHeight();
 
   if (afterY + 46 > pageHeight - 16) {
-    doc.addPage();
-    afterY = 18;
+    afterY = kopCtrl.addPageWithKop();
   }
 
   // Terbilang Box
@@ -1194,6 +1312,7 @@ export async function downloadRekapPicSekolahPdf(
     fontName: 'helvetica',
     fontSize: 8.4,
     signatureSpaceMm: 20,
+    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2,
     imageMap: {
       col1: { sigUrl: c1Sig },
       col2: { sigUrl: c2Sig },
@@ -1274,11 +1393,14 @@ export async function printKwitansiPicA5(
     .sig-box { text-align: center; min-width: 145px; font-size: 8pt; }
     .sig-space { height: 36px; }
     .sig-name { font-weight: 800; padding-top: 3px; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
   <div class="frame">
-    ${kopHtml}
+    ${wrapPrintBodyWithRepeatingKop(
+      kopHtml,
+      `
     <div class="kw-head">
       <div class="kw-title">KWITANSI PEMBAYARAN INSENTIF PIC</div>
       <div class="kw-no">No: ${escapeHtml(record.nomorKwitansi)}</div>
@@ -1327,6 +1449,8 @@ export async function printKwitansiPicA5(
         </div>
       </div>
     </div>
+    `
+    )}
   </div>
 </body>
 </html>`;
@@ -1751,10 +1875,13 @@ export async function printRekapFasilitasA4(
     .terbilang-box { margin-top: 8px; padding: 7px 10px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; font-size: 8.2pt; font-style: italic; }
     .doc-footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 7.5pt; color: #475569; }
     .conf-badge { background: #0f172a; color: #fff; padding: 1px 5px; border-radius: 3px; font-weight: 700; margin-right: 6px; font-size: 7pt; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
-  ${kopHtml}
+  ${wrapPrintBodyWithRepeatingKop(
+    kopHtml,
+    `
   <div class="doc-title">
     <h2>${escapeHtml(options.title || 'REKAPITULASI INSENTIF & SEWA FASILITAS DAPUR SPPG')}</h2>
     <p>${escapeHtml(subtitleText)}</p>
@@ -1829,6 +1956,8 @@ export async function printRekapFasilitasA4(
   </div>
   ${sigBlockHtml}
   ${footerHtml}
+  `
+  )}
 </body>
 </html>`;
 
@@ -1880,11 +2009,14 @@ export async function downloadRekapFasilitasPdf(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 14;
-  let y = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: marginX,
     marginRight: marginX,
-    topY: 10
+    topY: 10,
+    compact: false,
+    extraAfterKopMm: 2
   });
+  let y = kopCtrl.firstAfterKopY;
 
   const hasRangeMode = Boolean(options.startDate && options.endDate);
   const dailySummary = options.dailySummary;
@@ -2033,13 +2165,15 @@ export async function downloadRekapFasilitasPdf(
         6: { cellWidth: 18, halign: 'right' },
         7: { cellWidth: 30, halign: 'right', fontStyle: 'bold' }
       },
-      margin: { left: marginX, right: marginX, bottom: 18 }
+      margin: { left: marginX, right: marginX, top: kopCtrl.kopMarginTop, bottom: 18 },
+      didDrawPage: () => {
+        kopCtrl.ensureKopOnCurrentPage();
+      }
     });
 
     y = ((doc as any).lastAutoTable?.finalY || y + 25) + 6;
     if (y > doc.internal.pageSize.getHeight() - 60) {
-      doc.addPage();
-      y = 16;
+      y = kopCtrl.addPageWithKop();
     }
 
     doc.setFont('helvetica', 'bold');
@@ -2106,7 +2240,10 @@ export async function downloadRekapFasilitasPdf(
       7: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
       8: { cellWidth: 12, halign: 'center' }
     },
-    margin: { left: marginX, right: marginX, bottom: 18 }
+    margin: { left: marginX, right: marginX, top: kopCtrl.kopMarginTop, bottom: 18 },
+    didDrawPage: () => {
+      kopCtrl.ensureKopOnCurrentPage();
+    }
   });
 
   const finalY = (doc as any).lastAutoTable?.finalY || y + 30;
@@ -2114,8 +2251,7 @@ export async function downloadRekapFasilitasPdf(
   const pageHeight = doc.internal.pageSize.getHeight();
 
   if (afterY + 46 > pageHeight - 16) {
-    doc.addPage();
-    afterY = 18;
+    afterY = kopCtrl.addPageWithKop();
   }
 
   // Terbilang Box
@@ -2136,6 +2272,7 @@ export async function downloadRekapFasilitasPdf(
     fontName: 'helvetica',
     fontSize: 8.4,
     signatureSpaceMm: 20,
+    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2,
     imageMap: {
       col1: { sigUrl: c1Sig },
       col2: { sigUrl: c2Sig },
@@ -2311,10 +2448,13 @@ export async function printBeritaAcaraFasilitasA4(
     .sig-right { width: 42%; vertical-align: top; text-align: left; }
     .sig-space { height: 60px; }
     .sig-name { text-decoration: underline; }
+    ${REPEATING_KOP_PRINT_CSS}
   </style>
 </head>
 <body>
-  ${kopHtml}
+  ${wrapPrintBodyWithRepeatingKop(
+    kopHtml,
+    `
   <div class="doc-header">
     <div class="l1">BERITA ACARA</div>
     <div class="l2">PENYERAHAN DANA INSENTIF PENANGGUNGJAWAB LEMBAGA</div>
@@ -2367,6 +2507,8 @@ export async function printBeritaAcaraFasilitasA4(
       </td>
     </tr>
   </table>
+  `
+  )}
 </body>
 </html>`;
 
@@ -2415,11 +2557,14 @@ export async function generateBeritaAcaraFasilitasPdf(
   const marginX = 18;
   const contentWidth = pageWidth - marginX * 2;
   const centerX = pageWidth / 2;
-  const afterKopY = drawMasterKopResmiPdf(doc, config, logoDataUrl, {
+  const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: marginX,
     marginRight: marginX,
-    topY: 10
+    topY: 10,
+    compact: false,
+    extraAfterKopMm: 2
   });
+  const afterKopY = kopCtrl.firstAfterKopY;
 
   let y = Math.max(afterKopY + 4, 46);
   doc.setTextColor(0, 0, 0);
@@ -2568,6 +2713,9 @@ export async function generateBeritaAcaraFasilitasPdf(
   const closingLines = doc.splitTextToSize(closingText, contentWidth);
   doc.text(closingLines, marginX, y);
   y += closingLines.length * 5 + 9;
+  if (y + 38 > doc.internal.pageSize.getHeight() - 15) {
+    y = kopCtrl.addPageWithKop();
+  }
 
   const rightColX = marginX + contentWidth * 0.58;
   doc.setFont('times', 'normal');

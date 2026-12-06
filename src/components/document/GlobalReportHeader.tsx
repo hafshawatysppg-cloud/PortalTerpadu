@@ -148,17 +148,6 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
           )}
         </div>
 
-        {/* BADGE DOKUMEN RESMI (JIKA POSISI BUKAN CENTER) */}
-        {letterhead.logoPosition !== 'center' && showOfficialBadge && (
-          <div className="hidden sm:flex flex-col items-end justify-center shrink-0 pl-2">
-            <span className="px-2.5 py-1 bg-blue-950 text-white font-bold text-[9px] tracking-wider rounded uppercase">
-              DOKUMEN RESMI
-            </span>
-            <span className="text-[9px] font-mono text-slate-500 mt-1">
-              SPPG BGN RI
-            </span>
-          </div>
-        )}
       </div>
 
       {/* GARIS HORIZONTAL PEMBATAS RESMI (KOP SURAT) */}

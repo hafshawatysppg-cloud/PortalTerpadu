@@ -44,6 +44,7 @@ import { AbsensiPetugasPublicCard } from '../components/dashboard/AbsensiPetugas
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../components/document/DocumentSignatures';
+import { PrintableReportShell } from '../components/document/PrintableReportShell';
 import { FirebaseSetupGuide } from '../components/common/FirebaseSetupGuide';
 
 interface DashboardViewProps {
@@ -305,21 +306,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* Official Letterhead Header for Print / PDF Archival */}
-      <div className="hidden print:block print-official-header">
-        <GlobalReportHeader
-          title="LAPORAN EKSEKUTIF OPERASIONAL & INVENTARISASI TERPADU"
-          subTitle="Ringkasan Kinerja Harian, Distribusi Penerima Manfaat, Logistik, dan Status Persediaan"
-          documentNumber={`LAP-EKS/${new Date().getFullYear()}/${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${new Date().getDate().toString().padStart(2, '0')}`}
-          documentDate={new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-          metadata={[
-            { label: 'Sifat Dokumen', value: 'Laporan Resmi Operasional (Arsip Fisik)' },
-            { label: 'Pencetak / Pemohon', value: user?.nama || 'Petugas Administrasi Portal' },
-            { label: 'Status Sistem', value: 'MySQL Server Real-time Synced' },
-            { label: 'Klasifikasi Pengarsipan', value: 'Eksekutif Manajerial & Audit' }
-          ]}
-        />
-      </div>
+      <PrintableReportShell
+        kopOnlyOnPrint
+        kop={
+          <div className="print-official-header">
+            <GlobalReportHeader
+              title="LAPORAN EKSEKUTIF OPERASIONAL & INVENTARISASI TERPADU"
+              subTitle="Ringkasan Kinerja Harian, Distribusi Penerima Manfaat, Logistik, dan Status Persediaan"
+              documentNumber={`LAP-EKS/${new Date().getFullYear()}/${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${new Date().getDate().toString().padStart(2, '0')}`}
+              documentDate={new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              metadata={[
+                { label: 'Sifat Dokumen', value: 'Laporan Resmi Operasional (Arsip Fisik)' },
+                { label: 'Pencetak / Pemohon', value: user?.nama || 'Petugas Administrasi Portal' },
+                { label: 'Status Sistem', value: 'MySQL Server Real-time Synced' },
+                { label: 'Klasifikasi Pengarsipan', value: 'Eksekutif Manajerial & Audit' }
+              ]}
+            />
+          </div>
+        }
+      >
+        <div className="space-y-5">
 
       {/* Hero Greeting Banner (Full-Width) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all print:hidden">
@@ -841,6 +847,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <Plus className="w-6 h-6 stroke-[2.5]" />
       </button>
 
+      {/* Official Signatures & Archival Footer for Print */}
+      <div className="hidden print:block print-signatures">
+        <DocumentSignatures
+          leftTitle="Diperiksa & Diverifikasi Oleh"
+          leftName="Budi Santoso, S.E."
+          leftRole="Koordinator Verifikasi Logistik"
+          rightTitle="Mengetahui & Menyetujui"
+          rightName="Dr. H. Ahmad Pratama, M.Kom"
+          rightRole="Kepala Pusat Layanan Terpadu"
+          rightNip="19780512 200312 1 002"
+        />
+        <GlobalReportFooter
+          qrValue="https://pat-bgn.go.id/verify/dashboard/archival-summary-2026"
+          showSystemWatermark={true}
+          isPrintPreview={true}
+        />
+      </div>
+        </div>
+      </PrintableReportShell>
+
       {/* Sleek Apple Glass Modal Dialog for Quick Action */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md">
@@ -944,24 +970,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </div>
         </div>
       )}
-
-      {/* Official Signatures & Archival Footer for Print */}
-      <div className="hidden print:block print-signatures">
-        <DocumentSignatures
-          leftTitle="Diperiksa & Diverifikasi Oleh"
-          leftName="Budi Santoso, S.E."
-          leftRole="Koordinator Verifikasi Logistik"
-          rightTitle="Mengetahui & Menyetujui"
-          rightName="Dr. H. Ahmad Pratama, M.Kom"
-          rightRole="Kepala Pusat Layanan Terpadu"
-          rightNip="19780512 200312 1 002"
-        />
-        <GlobalReportFooter
-          qrValue="https://pat-bgn.go.id/verify/dashboard/archival-summary-2026"
-          showSystemWatermark={true}
-          isPrintPreview={true}
-        />
-      </div>
 
       {/* Firebase Setup Guide Modal */}
       {showGuideModal && (
