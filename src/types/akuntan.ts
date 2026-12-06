@@ -117,6 +117,7 @@ export interface InsentifPicRecord {
   statusBayar: 'Lunas' | 'Draft';
   telepon: string;
   penerimaNama: string;
+  kepalaNama?: string;
   tierInfo?: string;
 }
 

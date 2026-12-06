@@ -2145,12 +2145,124 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     }
   };
 
-  // Sinkronisasi data PIC Sekolah & Posyandu dari data Penerima Manfaat sesuai Skema Tarif
+  // Sinkronisasi data PIC Sekolah & Posyandu dari data Penerima Manfaat (Pengaturan Kelompok, Lokasi, & Harian) sesuai Skema Tarif
   const handleSyncPicDariPenerimaManfaat = React.useCallback(async (targetDate: string, showToast: boolean = true) => {
     try {
-      const res = await fetch(`/api/v1/penerima-manfaat/by-date?tanggal=${targetDate}`);
-      if (!res.ok) return;
-      const json = await res.json();
+      const [byDateRes, groupsRes, locsRes] = await Promise.all([
+        fetch(`/api/v1/penerima-manfaat/by-date?tanggal=${targetDate}`),
+        fetch('/api/v1/penerima-manfaat/groups').catch(() => null),
+        fetch('/api/v1/penerima-manfaat/locations').catch(() => null)
+      ]);
+      if (!byDateRes.ok) return;
+      const json = await byDateRes.json();
+      const groupsJson = groupsRes && groupsRes.ok ? await groupsRes.json().catch(() => null) : null;
+      const locsJson = locsRes && locsRes.ok ? await locsRes.json().catch(() => null) : null;
+
+      const masterGroups: any[] = Array.isArray(groupsJson?.data) ? groupsJson.data : [];
+      const masterLocs: any[] = Array.isArray(locsJson?.data) ? locsJson.data : [];
+
+      const resolveContact = (opts: {
+        locationId?: string;
+        groupId?: string;
+        namaInstansi?: string;
+        groupNama?: string;
+        picNama?: string;
+        picTelepon?: string;
+        kepalaNama?: string;
+      }) => {
+        const cleanInst = String(opts.namaInstansi || '').replace(' (Guru)', '').trim().toLowerCase();
+        const cleanGrp = String(opts.groupNama || '').trim().toLowerCase();
+        const loc = masterLocs.find(
+          (l) =>
+            (opts.locationId && l.id === opts.locationId) ||
+            (cleanInst && String(l.namaInstansi || '').trim().toLowerCase() === cleanInst)
+        );
+
+        let picNama = '';
+        let telepon = '';
+        let kepalaNama = '';
+
+        for (const grp of masterGroups) {
+          if (Array.isArray(grp.lembagaList)) {
+            const matchedItem = grp.lembagaList.find(
+              (it: any) =>
+                (opts.locationId && it.id === opts.locationId) ||
+                (loc?.id && it.id === loc.id) ||
+                (cleanInst && String(it.namaInstansi || '').trim().toLowerCase() === cleanInst)
+            );
+            if (matchedItem) {
+              picNama = String(matchedItem.picNama || matchedItem.kontakPerson || grp.picNama || '').trim();
+              telepon = String(matchedItem.nomorKontak || matchedItem.picKontak || grp.nomorKontak || grp.picKontak || '').trim();
+              kepalaNama = String(matchedItem.kepalaNama || grp.kepalaNama || '').trim();
+              break;
+            }
+          }
+        }
+
+        if (loc) {
+          if (!picNama) picNama = String(loc.picNama || loc.kontakPerson || '').trim();
+          if (!telepon) telepon = String(loc.picTelepon || loc.kontak || '').trim();
+          if (!kepalaNama) kepalaNama = String(loc.kepalaNama || '').trim();
+        }
+
+        if (!picNama || !telepon || !kepalaNama) {
+          const targetGrpId = opts.groupId || loc?.groupId;
+          const matchedGrp = masterGroups.find(
+            (g) =>
+              (targetGrpId && g.id === targetGrpId) ||
+              (cleanGrp && String(g.nama || '').trim().toLowerCase() === cleanGrp) ||
+              (cleanInst && String(g.nama || '').trim().toLowerCase() === cleanInst)
+          );
+          if (matchedGrp) {
+            if (!picNama) picNama = String(matchedGrp.picNama || '').trim();
+            if (!telepon) telepon = String(matchedGrp.nomorKontak || matchedGrp.picKontak || '').trim();
+            if (!kepalaNama) kepalaNama = String(matchedGrp.kepalaNama || '').trim();
+          }
+        }
+
+        return {
+          picNama: picNama || String(opts.picNama || '').trim(),
+          telepon: telepon || String(opts.picTelepon || '').trim(),
+          kepalaNama: kepalaNama || String(opts.kepalaNama || '').trim()
+        };
+      };
+
+      const refreshSchoolsFromMaster = async () => {
+        const existingSchools = getPicLembagaSnapshot();
+        if (existingSchools.length > 0 && (masterGroups.length > 0 || masterLocs.length > 0)) {
+          const refreshedSchools = existingSchools.map((s) => {
+            const resolved = resolveContact({ namaInstansi: s.lembaga });
+            return {
+              ...s,
+              namaPic: resolved.picNama || s.namaPic,
+              penerimaNama: resolved.picNama || s.penerimaNama,
+              telepon: resolved.telepon || s.telepon,
+              kepalaNama: resolved.kepalaNama || s.kepalaNama || ''
+            };
+          });
+          await replaceAkuntanDocsForPredicate('akuntan_pic_lembaga', refreshedSchools, existingSchools);
+          setInsentifPicLembaga(refreshedSchools);
+        }
+      };
+
+      const refreshPosyanduFromMaster = async () => {
+        const existingPos = getPicPosyanduSnapshot();
+        if (existingPos.length > 0 && (masterGroups.length > 0 || masterLocs.length > 0)) {
+          const refreshedPos = existingPos.map((p) => {
+            const resolved = resolveContact({ namaInstansi: p.lembaga });
+            return {
+              ...p,
+              namaPic: resolved.picNama || p.namaPic,
+              penerimaNama: resolved.picNama || p.penerimaNama,
+              telepon: resolved.telepon || p.telepon,
+              kepalaNama: resolved.kepalaNama || p.kepalaNama || ''
+            };
+          });
+          await replaceAkuntanDocsForPredicate('akuntan_pic_posyandu', refreshedPos, existingPos);
+          setInsentifPicPosyandu(refreshedPos);
+        }
+      };
+
       if (json.success && json.records && Array.isArray(json.records) && json.records.length > 0) {
         const schoolRecs = json.records.filter((r: any) => {
           const cat = (r.kategoriLembaga || '').toLowerCase();
@@ -2172,10 +2284,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             const existing = existingSchools.find(
               (s) => s.lembaga === r.namaInstansi && s.tanggalKwitansi === targetDate
             );
+            const resolved = resolveContact(r);
+            const finalPic = resolved.picNama || `PIC ${r.namaInstansi}`;
             return {
               id: existing?.id || generateUniqueDocId(`PIC_SCH_${targetDate}`),
               nomorKwitansi: `KWT-SCH/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-              namaPic: r.picNama || `PIC ${r.namaInstansi}`,
+              namaPic: finalPic,
               nik: `351301${targetDate.replace(/-/g, '').slice(2)}${String(idx + 1).padStart(4, '0')}`,
               lembaga: r.namaInstansi,
               kategori: 'Sekolah / Madrasah',
@@ -2188,12 +2302,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               periode: `Harian (${targetDate})`,
               tanggalKwitansi: targetDate,
               statusBayar: 'Lunas',
-              telepon: r.picTelepon || '0812-3456-7890',
-              penerimaNama: r.picNama || `PIC ${r.namaInstansi}`
+              telepon: resolved.telepon || '0812-3456-7890',
+              penerimaNama: finalPic,
+              kepalaNama: resolved.kepalaNama
             };
           });
           await replaceAkuntanDocsForPredicate('akuntan_pic_lembaga', mappedSchools, existingSchools);
           setInsentifPicLembaga(mappedSchools);
+        } else {
+          await refreshSchoolsFromMaster();
         }
 
         if (posyanduRecs.length > 0) {
@@ -2204,10 +2321,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             const existing = existingPos.find(
               (s) => s.lembaga === r.namaInstansi && s.tanggalKwitansi === targetDate
             );
+            const resolved = resolveContact(r);
+            const finalPic = resolved.picNama || `Kader ${r.namaInstansi}`;
             return {
               id: existing?.id || generateUniqueDocId(`PIC_POS_${targetDate}`),
               nomorKwitansi: `KWT-POS/${targetDate.replace(/-/g, '')}/${String(idx + 1).padStart(3, '0')}`,
-              namaPic: r.picNama || `Kader ${r.namaInstansi}`,
+              namaPic: finalPic,
               nik: `351301${targetDate.replace(/-/g, '').slice(2)}${String(idx + 10).padStart(4, '0')}`,
               lembaga: r.namaInstansi,
               kategori: 'Posyandu / Balita & 3B',
@@ -2220,12 +2339,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               periode: `Harian (${targetDate})`,
               tanggalKwitansi: targetDate,
               statusBayar: 'Lunas',
-              telepon: r.picTelepon || '0857-1122-3344',
-              penerimaNama: r.picNama || `Kader ${r.namaInstansi}`
+              telepon: resolved.telepon || '0857-1122-3344',
+              penerimaNama: finalPic,
+              kepalaNama: resolved.kepalaNama
             };
           });
           await replaceAkuntanDocsForPredicate('akuntan_pic_posyandu', mappedPosyandu, existingPos);
           setInsentifPicPosyandu(mappedPosyandu);
+        } else {
+          await refreshPosyanduFromMaster();
         }
 
         if (showToast) {
@@ -2236,6 +2358,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           triggerToast(`Berhasil menyinkronkan data sasaran penerima manfaat & skema tarif insentif PIC ke Firebase (${targetDate})!`);
         }
       } else {
+        // Tetap perbarui nama PIC & Kepala Sekolah/Desa pada baris yang sudah tersimpan dari Master Penerima Manfaat
+        await Promise.all([refreshSchoolsFromMaster(), refreshPosyanduFromMaster()]);
+
         if (showToast) {
           triggerToast(`Belum ada data sasaran penerima manfaat untuk tanggal ${targetDate}.`);
         }
@@ -2497,8 +2622,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       ]);
       if (!active) return;
       const cfg = getAkuntanConfigsSnapshot();
-      if (cfg.picLembagaConfigured || cfg.picPosyanduConfigured) {
-        handleSyncPicDariPenerimaManfaat(selectedDate, false);
+      if (
+        cfg.picLembagaConfigured ||
+        cfg.picPosyanduConfigured ||
+        getPicLembagaSnapshot().length > 0 ||
+        getPicPosyanduSnapshot().length > 0
+      ) {
+        void handleSyncPicDariPenerimaManfaat(selectedDate, false);
       }
       if (!cfg.gajiKaryawanLockedMap?.[selectedDate]) {
         await syncGajiKaryawanFromPetugas(selectedDate, true);
@@ -4907,7 +5037,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             <div className="text-[10px] text-slate-400">{rec.telepon || '-'} • NIK: {rec.nik}</div>
                           </td>
                           <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
-                            {rec.lembaga}
+                            <div>{rec.lembaga}</div>
+                            {rec.kepalaNama && (
+                              <div className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                                Kepala Sekolah: {rec.kepalaNama}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-center font-black text-slate-900 dark:text-slate-100">
                             {rec.jumlahSasaran.toLocaleString('id-ID')} Siswa
@@ -5192,7 +5327,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             <div className="text-[10px] text-slate-400">{rec.telepon || '-'} • NIK: {rec.nik}</div>
                           </td>
                           <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
-                            {rec.lembaga}
+                            <div>{rec.lembaga}</div>
+                            {rec.kepalaNama && (
+                              <div className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                                Kepala Desa: {rec.kepalaNama}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-center font-black text-slate-900 dark:text-slate-100 tabular-nums">
                             {rec.jumlahSasaran.toLocaleString('id-ID')} Balita &amp; Bumil
@@ -7042,9 +7182,14 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
               <div>
                 <span className="font-bold text-slate-500">Untuk Pembayaran:</span>
                 <div className="font-semibold text-slate-800 dark:text-slate-200">
-                  Insentif Koordinator & PIC Distribusi - {selectedKwitansi.lembaga}
+                  Insentif Koordinator &amp; PIC Distribusi - {selectedKwitansi.lembaga}
                 </div>
-                <div className="text-[10px] text-slate-400">Penerima: {selectedKwitansi.namaPic}</div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Penerima: {selectedKwitansi.namaPic}</div>
+                {selectedKwitansi.kepalaNama && (
+                  <div className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
+                    Mengetahui ({selectedKwitansi.kategori?.toLowerCase().includes('posyandu') ? 'Kepala Desa' : 'Kepala Sekolah'}): {selectedKwitansi.kepalaNama}
+                  </div>
+                )}
               </div>
 
               <div className="pt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">

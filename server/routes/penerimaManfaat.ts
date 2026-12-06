@@ -89,6 +89,17 @@ function cleanDuplicateGroupsAndLocations() {
           const loc = dbStore.beneficiaryLocations[locIdx];
           loc.defaultJumlah = accurateTotal;
           loc.klasifikasiPorsi = itemKlas;
+          const resolvedPic = String(item.picNama || item.kontakPerson || loc.picNama || g.picNama || '').trim();
+          const resolvedTel = String(item.nomorKontak || item.picKontak || loc.picTelepon || loc.kontak || g.nomorKontak || g.picKontak || '').trim();
+          const resolvedKepala = String(item.kepalaNama || loc.kepalaNama || g.kepalaNama || '').trim();
+          const resolvedAlamat = String(item.alamat || loc.alamat || g.alamat || g.deskripsi || '').trim();
+          if (resolvedPic) loc.picNama = resolvedPic;
+          if (resolvedTel) {
+            loc.picTelepon = resolvedTel;
+            loc.kontak = resolvedTel;
+          }
+          if (resolvedKepala) loc.kepalaNama = resolvedKepala;
+          if (resolvedAlamat) loc.alamat = resolvedAlamat;
           loc.kategoriBreakdown = {
             siswa: is3BItem ? 0 : s,
             guru: is3BItem ? (Number(item.targetGuru) || 0) : guru,
@@ -164,7 +175,7 @@ router.get('/groups', (req: Request, res: Response): void => {
 
 // Helper for Updating Group & Lembaga List
 async function updateGroupHandler(id: string, body: any, res: Response): Promise<void> {
-  const { nama, kategoriUtama, kategoriLembaga, klasifikasiPorsi, deskripsi, alamat, status, lembagaList, picNama, nomorKontak, picKontak } = body;
+  const { nama, kategoriUtama, kategoriLembaga, klasifikasiPorsi, deskripsi, alamat, status, lembagaList, picNama, kepalaNama, nomorKontak, picKontak } = body;
   const idx = dbStore.beneficiaryGroups.findIndex(g => g.id === id);
   if (idx === -1) {
     res.status(404).json({ success: false, message: 'Kelompok tidak ditemukan' });
@@ -183,6 +194,7 @@ async function updateGroupHandler(id: string, body: any, res: Response): Promise
     alamat: alamat !== undefined ? alamat : (deskripsi !== undefined ? deskripsi : existingGroup.alamat),
     deskripsi: deskripsi !== undefined ? deskripsi : (alamat !== undefined ? alamat : existingGroup.deskripsi),
     picNama: picNama !== undefined ? picNama : existingGroup.picNama,
+    kepalaNama: kepalaNama !== undefined ? kepalaNama : existingGroup.kepalaNama,
     nomorKontak: nomorKontak !== undefined ? nomorKontak : (picKontak !== undefined ? picKontak : existingGroup.nomorKontak),
     picKontak: picKontak !== undefined ? picKontak : (nomorKontak !== undefined ? nomorKontak : existingGroup.picKontak),
     status: status || existingGroup.status,
@@ -278,15 +290,26 @@ async function updateGroupHandler(id: string, body: any, res: Response): Promise
       const locId = item.id || matchedLoc?.id || `LOC-${id}-${lIdx + 1}`;
       item.id = locId; // assign ID back into item
 
+      const resolvedPicNama = String(item.picNama || item.kontakPerson || updatedGroup.picNama || '').trim();
+      const resolvedTel = String(item.nomorKontak || item.picKontak || updatedGroup.nomorKontak || updatedGroup.picKontak || '').trim();
+      const resolvedKepalaNama = String(item.kepalaNama || updatedGroup.kepalaNama || '').trim();
+      item.picNama = resolvedPicNama;
+      item.kontakPerson = resolvedPicNama;
+      item.nomorKontak = resolvedTel;
+      item.picKontak = resolvedTel;
+      item.kepalaNama = resolvedKepalaNama;
+
       const locData: BeneficiaryLocation = {
         id: locId,
         groupId: id,
         groupNama: updatedNama,
         namaInstansi: item.namaInstansi || `${updatedNama} - Instansi ${lIdx + 1}`,
+        npsn: item.npsn || '',
         alamat: item.alamat || updatedGroup.alamat || 'Kecamatan Pajarakan / Krejengan, Kabupaten Probolinggo',
-        kontak: item.nomorKontak || item.picKontak || updatedGroup.nomorKontak || updatedGroup.picKontak || '',
-        picNama: item.picNama || updatedGroup.picNama || '',
-        picTelepon: item.nomorKontak || item.picKontak || updatedGroup.nomorKontak || updatedGroup.picKontak || '',
+        kontak: resolvedTel,
+        picNama: resolvedPicNama,
+        picTelepon: resolvedTel,
+        kepalaNama: resolvedKepalaNama,
         kategoriLembaga: item.kategoriLembaga || kategoriLembaga || updatedGroup.kategoriLembaga,
         klasifikasiPorsi: itemKlas,
         breakdownKelas: item.breakdownKelas || {},
@@ -320,6 +343,9 @@ async function updateGroupHandler(id: string, body: any, res: Response): Promise
 
       if (recIdx !== -1) {
         const existingRec = dbStore.dailyBeneficiaryRecords[recIdx];
+        if (resolvedPicNama) existingRec.picNama = resolvedPicNama;
+        if (resolvedTel) existingRec.picTelepon = resolvedTel;
+        if (resolvedKepalaNama) existingRec.kepalaNama = resolvedKepalaNama;
         if (existingRec.statusKbm !== 'Libur Full') {
           existingRec.namaInstansi = locData.namaInstansi;
           existingRec.kategoriLembaga = locData.kategoriLembaga;
@@ -335,8 +361,8 @@ async function updateGroupHandler(id: string, body: any, res: Response): Promise
           };
           existingRec.jumlahAwal = locData.defaultJumlah;
           existingRec.totalPenerima = Math.max(0, locData.defaultJumlah + (existingRec.penambahan || 0) - (existingRec.pengurangan || 0));
-          await syncSaveDoc('dailyBeneficiaryRecords', existingRec.id, existingRec);
         }
+        await syncSaveDoc('dailyBeneficiaryRecords', existingRec.id, existingRec);
       }
     }
 
@@ -363,7 +389,7 @@ async function updateGroupHandler(id: string, body: any, res: Response): Promise
 
 // 2. POST GROUP (Create Group with optional Lembaga Sasaran list)
 router.post('/groups', async (req: Request, res: Response): Promise<void> => {
-  const { id, nama, kategoriUtama, kategoriLembaga, klasifikasiPorsi, deskripsi, alamat, status, lembagaList, picNama, nomorKontak, picKontak } = req.body;
+  const { id, nama, kategoriUtama, kategoriLembaga, klasifikasiPorsi, deskripsi, alamat, status, lembagaList, picNama, kepalaNama, nomorKontak, picKontak } = req.body;
   const groupNama = (nama && nama.trim()) || `Kelompok Sasaran #${dbStore.beneficiaryGroups.length + 1}`;
 
   // Only update if an explicit existing group ID was supplied
@@ -386,6 +412,7 @@ router.post('/groups', async (req: Request, res: Response): Promise<void> => {
     alamat: alamat || deskripsi || '',
     deskripsi: deskripsi || alamat || '',
     picNama: picNama || '',
+    kepalaNama: kepalaNama || '',
     nomorKontak: nomorKontak || picKontak || '',
     picKontak: picKontak || nomorKontak || '',
     urutan: nextUrutan,
@@ -466,11 +493,26 @@ router.post('/groups', async (req: Request, res: Response): Promise<void> => {
       const locId = item.id || `LOC-${groupId}-${idx + 1}`;
       item.id = locId;
 
+      const resolvedPicNama = String(item.picNama || item.kontakPerson || newGroup.picNama || '').trim();
+      const resolvedTel = String(item.nomorKontak || item.picKontak || newGroup.nomorKontak || newGroup.picKontak || '').trim();
+      const resolvedKepalaNama = String(item.kepalaNama || newGroup.kepalaNama || '').trim();
+      item.picNama = resolvedPicNama;
+      item.kontakPerson = resolvedPicNama;
+      item.nomorKontak = resolvedTel;
+      item.picKontak = resolvedTel;
+      item.kepalaNama = resolvedKepalaNama;
+
       const locData: BeneficiaryLocation = {
         id: locId,
         groupId: groupId,
         groupNama: groupNama,
         namaInstansi: item.namaInstansi || `${groupNama} - Instansi ${idx + 1}`,
+        npsn: item.npsn || '',
+        alamat: item.alamat || newGroup.alamat || '',
+        kontak: resolvedTel,
+        picNama: resolvedPicNama,
+        picTelepon: resolvedTel,
+        kepalaNama: resolvedKepalaNama,
         kategoriLembaga: item.kategoriLembaga || kategoriLembaga || newGroup.kategoriLembaga,
         klasifikasiPorsi: itemKlas,
         breakdownKelas: item.breakdownKelas || {},
@@ -565,7 +607,7 @@ router.get('/locations', (req: Request, res: Response): void => {
 
 // 5. POST LOCATION (Create Location)
 router.post('/locations', (req: Request, res: Response): void => {
-  const { groupId, groupNama, namaInstansi, alamat, kontak, kategoriBreakdown, defaultJumlah } = req.body;
+  const { groupId, groupNama, namaInstansi, npsn, alamat, kontak, picNama, picTelepon, kepalaNama, kategoriBreakdown, defaultJumlah } = req.body;
   if (!namaInstansi) {
     res.status(400).json({ success: false, message: 'Nama instansi/lokasi wajib diisi' });
     return;
@@ -577,14 +619,19 @@ router.post('/locations', (req: Request, res: Response): void => {
   );
 
   const locId = existingIdx !== -1 ? dbStore.beneficiaryLocations[existingIdx].id : `LOC-${Date.now()}`;
+  const parentGrp = dbStore.beneficiaryGroups.find(g => g.id === (groupId || 'GRP-001'));
 
   const locData: BeneficiaryLocation = {
     id: locId,
     groupId: groupId || 'GRP-001',
-    groupNama: groupNama || 'Umum',
+    groupNama: groupNama || parentGrp?.nama || 'Umum',
     namaInstansi,
-    alamat: alamat || '',
-    kontak: kontak || '',
+    npsn: npsn || '',
+    alamat: alamat || parentGrp?.alamat || '',
+    kontak: kontak || picTelepon || parentGrp?.nomorKontak || '',
+    picNama: picNama || parentGrp?.picNama || '',
+    picTelepon: picTelepon || kontak || parentGrp?.nomorKontak || '',
+    kepalaNama: kepalaNama || parentGrp?.kepalaNama || '',
     kategoriBreakdown: kategoriBreakdown || {},
     defaultJumlah: Number(defaultJumlah) || 0,
     status: 'Aktif'
@@ -611,11 +658,38 @@ router.put('/locations/:id', (req: Request, res: Response): void => {
     return;
   }
 
-  dbStore.beneficiaryLocations[idx] = {
+  const updatedLoc = {
     ...dbStore.beneficiaryLocations[idx],
     ...req.body
   };
-  syncSaveDoc('beneficiaryLocations', id, dbStore.beneficiaryLocations[idx]);
+  dbStore.beneficiaryLocations[idx] = updatedLoc;
+  syncSaveDoc('beneficiaryLocations', id, updatedLoc);
+
+  // Sync back to matching beneficiaryGroups.lembagaList item
+  const grp = dbStore.beneficiaryGroups.find(
+    (g) => g.id === updatedLoc.groupId || g.nama === updatedLoc.groupNama
+  );
+  if (grp && Array.isArray(grp.lembagaList)) {
+    const itemIdx = grp.lembagaList.findIndex(
+      (it: any) =>
+        it.id === id ||
+        (it.namaInstansi || '').trim().toLowerCase() === (updatedLoc.namaInstansi || '').trim().toLowerCase()
+    );
+    if (itemIdx !== -1) {
+      grp.lembagaList[itemIdx] = {
+        ...grp.lembagaList[itemIdx],
+        namaInstansi: updatedLoc.namaInstansi,
+        npsn: updatedLoc.npsn ?? grp.lembagaList[itemIdx].npsn,
+        alamat: updatedLoc.alamat ?? grp.lembagaList[itemIdx].alamat,
+        picNama: updatedLoc.picNama ?? grp.lembagaList[itemIdx].picNama,
+        kontakPerson: updatedLoc.picNama ?? grp.lembagaList[itemIdx].kontakPerson,
+        nomorKontak: updatedLoc.picTelepon || updatedLoc.kontak || grp.lembagaList[itemIdx].nomorKontak,
+        picKontak: updatedLoc.picTelepon || updatedLoc.kontak || grp.lembagaList[itemIdx].picKontak,
+        kepalaNama: updatedLoc.kepalaNama ?? grp.lembagaList[itemIdx].kepalaNama
+      };
+      syncSaveDoc('beneficiaryGroups', grp.id, grp);
+    }
+  }
 
   cleanDuplicateGroupsAndLocations();
   dbStore.addLog('USR-SYSTEM', 'Operator', 'Penerima Manfaat', 'Edit Lokasi', `Memperbarui lokasi: ${dbStore.beneficiaryLocations[idx].namaInstansi}`);

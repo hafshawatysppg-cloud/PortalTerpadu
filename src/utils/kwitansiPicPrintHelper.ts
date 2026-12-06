@@ -29,6 +29,7 @@ export interface KwitansiPicPeriodeData {
   namaPic: string;
   lembaga: string;
   telepon?: string;
+  kepalaNama?: string;
   jumlahHari: number;
   totalSasaran: number;
   skemaTarif: string;
@@ -181,19 +182,20 @@ const KWITANSI_PRINT_CSS = `
     text-align: left;
   }
   .sig-space {
-    height: 60px;
+    height: 54px;
   }
   .sig-name {
     font-weight: bold;
   }
-  .sig-center-block {
-    margin-top: 14px;
-    text-align: center;
+  .sig-bottom-table {
+    width: 100%;
+    border-collapse: collapse;
     font-size: 10.5pt;
+    margin-top: 16px;
   }
   .bottom-rule {
     border-top: 3px solid #222222;
-    margin-top: 44px;
+    margin-top: 28px;
   }
 `;
 
@@ -289,12 +291,22 @@ function renderKwitansiPicSheet(
         </tr>
       </table>
 
-      <div class="sig-center-block">
-        <div>Mengetahui,</div>
-        <div>Ka. SPPG</div>
-        <div class="sig-space"></div>
-        <div class="sig-name">${escapeHtml(data.kepalaSppg)}</div>
-      </div>
+      <table class="sig-bottom-table">
+        <tr>
+          <td class="sig-col-left">
+            <div>Mengetahui,</div>
+            <div>${escapeHtml(data.mode === 'posyandu' ? 'Kepala Desa' : 'Kepala Sekolah')}</div>
+            <div class="sig-space"></div>
+            <div class="sig-name">${escapeHtml(String(data.kepalaNama || '').trim() || '( .................................... )')}</div>
+          </td>
+          <td class="sig-col-right">
+            <div>Mengetahui,</div>
+            <div>Ka. SPPG</div>
+            <div class="sig-space"></div>
+            <div class="sig-name">${escapeHtml(data.kepalaSppg)}</div>
+          </td>
+        </tr>
+      </table>
 
       <div class="bottom-rule"></div>
     </div>
@@ -506,7 +518,7 @@ function drawKwitansiPicPdfPage(
   }
 
   // Signatures
-  const sigStartY = Math.max(y + 12, 134);
+  const sigStartY = Math.max(y + 10, 128);
   const rightColX = marginX + 100;
   const cetakIndo = formatTanggalIndoLong(data.tanggalCetak);
   const kotaLabel = config.profile.kabupaten || 'Probolinggo';
@@ -517,22 +529,29 @@ function drawKwitansiPicPdfPage(
   doc.text(`${kotaLabel}, ${cetakIndo}`, rightColX, sigStartY);
   doc.text('Pengawas Keuangan', rightColX, sigStartY + 5);
 
-  const sigNameY = sigStartY + 26;
+  const sigNameY = sigStartY + 24;
   doc.setFont('times', 'bold');
   doc.text(data.namaPic, marginX, sigNameY);
   doc.text(data.pengawasKeuangan, rightColX, sigNameY);
 
-  // Center Ka. SPPG
-  const mengetahuiY = sigNameY + 11;
-  doc.setFont('times', 'normal');
-  doc.text('Mengetahui,', centerX, mengetahuiY, { align: 'center' });
-  doc.text('Ka. SPPG', centerX, mengetahuiY + 5, { align: 'center' });
+  // Mengetahui: Left = Kepala Sekolah / Kepala Desa, Right = Ka. SPPG
+  const mengetahuiY = sigNameY + 10;
+  const kepalaLabel = data.mode === 'posyandu' ? 'Kepala Desa' : 'Kepala Sekolah';
+  const kepalaName = String(data.kepalaNama || '').trim() || '( .................................... )';
 
+  doc.setFont('times', 'normal');
+  doc.text('Mengetahui,', marginX, mengetahuiY);
+  doc.text(kepalaLabel, marginX, mengetahuiY + 5);
+  doc.text('Mengetahui,', rightColX, mengetahuiY);
+  doc.text('Ka. SPPG', rightColX, mengetahuiY + 5);
+
+  const mengetahuiNameY = mengetahuiY + 24;
   doc.setFont('times', 'bold');
-  doc.text(data.kepalaSppg, centerX, mengetahuiY + 26, { align: 'center' });
+  doc.text(kepalaName, marginX, mengetahuiNameY);
+  doc.text(data.kepalaSppg, rightColX, mengetahuiNameY);
 
   // Bottom thick rule
-  const bottomRuleY = Math.min(280, mengetahuiY + 40);
+  const bottomRuleY = Math.min(282, mengetahuiNameY + 14);
   doc.setDrawColor(34, 34, 34);
   doc.setLineWidth(0.9);
   doc.line(marginX, bottomRuleY, pageWidth - marginX, bottomRuleY);

@@ -445,6 +445,7 @@ export interface BeneficiaryGroup {
   deskripsi?: string;
   alamat?: string;
   picNama?: string;
+  kepalaNama?: string; // Nama Kepala Sekolah atau Kepala Desa
   nomorKontak?: string;
   picKontak?: string;
   urutan: number;
@@ -455,6 +456,8 @@ export interface BeneficiaryGroup {
     npsn?: string;
     alamat?: string;
     picNama?: string;
+    kontakPerson?: string;
+    kepalaNama?: string; // Nama Kepala Sekolah atau Kepala Desa
     nomorKontak?: string;
     picKontak?: string;
     kategoriLembaga?: KategoriLembaga;
@@ -479,6 +482,7 @@ export interface BeneficiaryLocation {
   kontak?: string;
   picNama?: string;
   picTelepon?: string;
+  kepalaNama?: string; // Nama Kepala Sekolah atau Kepala Desa
   kategoriLembaga?: KategoriLembaga;
   klasifikasiPorsi?: KlasifikasiPorsi;
   breakdownKelas?: Record<string, number>;
@@ -503,6 +507,9 @@ export interface DailyBeneficiaryRecord {
   groupNama: string;
   locationId: string;
   namaInstansi: string;
+  picNama?: string;
+  picTelepon?: string;
+  kepalaNama?: string;
   kategori: 'Siswa' | 'Balita' | 'Ibu Hamil' | 'Ibu Menyusui' | 'Guru / Staf' | 'Lainnya';
   kategoriLembaga?: KategoriLembaga;
   breakdownKelas?: Record<string, number>;

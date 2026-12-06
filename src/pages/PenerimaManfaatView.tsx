@@ -1804,10 +1804,19 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
           total
         });
 
+        const resolvedItemPic = String(l.picNama || l.kontakPerson || editingGroup.picNama || '').trim();
+        const resolvedItemTel = String(l.nomorKontak || l.picKontak || editingGroup.nomorKontak || editingGroup.picKontak || '').trim();
+        const resolvedItemKepala = String(l.kepalaNama || editingGroup.kepalaNama || '').trim();
+
         return {
           ...l,
           id: locId,
           namaInstansi: instName,
+          picNama: resolvedItemPic,
+          kontakPerson: resolvedItemPic,
+          nomorKontak: resolvedItemTel,
+          picKontak: resolvedItemTel,
+          kepalaNama: resolvedItemKepala,
           kategoriLembaga: itemCat,
           breakdownKelas: bd,
           targetSiswa: is3B ? 0 : s,
@@ -1843,36 +1852,43 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
         alamat: editingGroup.alamat || editingGroup.deskripsi || '',
         deskripsi: editingGroup.deskripsi || editingGroup.alamat || '',
         picNama: editingGroup.picNama || '',
+        kepalaNama: editingGroup.kepalaNama || '',
         nomorKontak: editingGroup.nomorKontak || editingGroup.picKontak || '',
         picKontak: editingGroup.picKontak || editingGroup.nomorKontak || '',
         lembagaList: sanitizedLembagaList
       };
 
-      const newLocs: BeneficiaryLocation[] = sanitizedLembagaList.map((item: any) => ({
-        id: item.id,
-        groupId,
-        groupNama,
-        namaInstansi: item.namaInstansi,
-        npsn: item.npsn || '',
-        alamat: item.alamat || '',
-        kontak: item.kontak || '',
-        picNama: item.picNama || '',
-        picTelepon: item.picTelepon || '',
-        kategoriLembaga: item.kategoriLembaga,
-        klasifikasiPorsi: item.klasifikasiPorsi,
-        breakdownKelas: item.breakdownKelas || {},
-        kategoriBreakdown: {
-          siswa: item.targetSiswa || 0,
-          guru: item.targetGuru || 0,
-          kader: item.targetKader || 0,
-          balita: item.targetBalita || 0,
-          ibuHamil: Number(item.breakdownKelas?.bumil_w || item.breakdownKelas?.bumil || 0),
-          ibuMenyusui: Number(item.breakdownKelas?.busui_w || item.breakdownKelas?.busui || 0),
-          breakdownKelas: item.breakdownKelas || {}
-        },
-        defaultJumlah: item.total || 0,
-        status: (item.status as 'Aktif' | 'Nonaktif') || 'Aktif'
-      }));
+      const newLocs: BeneficiaryLocation[] = sanitizedLembagaList.map((item: any) => {
+        const locPic = String(item.picNama || item.kontakPerson || editingGroup.picNama || '').trim();
+        const locTel = String(item.nomorKontak || item.picKontak || editingGroup.nomorKontak || editingGroup.picKontak || '').trim();
+        const locKepala = String(item.kepalaNama || editingGroup.kepalaNama || '').trim();
+        return {
+          id: item.id,
+          groupId,
+          groupNama,
+          namaInstansi: item.namaInstansi,
+          npsn: item.npsn || '',
+          alamat: item.alamat || editingGroup.alamat || editingGroup.deskripsi || '',
+          kontak: item.kontak || locTel,
+          picNama: locPic,
+          picTelepon: item.picTelepon || locTel,
+          kepalaNama: locKepala,
+          kategoriLembaga: item.kategoriLembaga,
+          klasifikasiPorsi: item.klasifikasiPorsi,
+          breakdownKelas: item.breakdownKelas || {},
+          kategoriBreakdown: {
+            siswa: item.targetSiswa || 0,
+            guru: item.targetGuru || 0,
+            kader: item.targetKader || 0,
+            balita: item.targetBalita || 0,
+            ibuHamil: Number(item.breakdownKelas?.bumil_w || item.breakdownKelas?.bumil || 0),
+            ibuMenyusui: Number(item.breakdownKelas?.busui_w || item.breakdownKelas?.busui || 0),
+            breakdownKelas: item.breakdownKelas || {}
+          },
+          defaultJumlah: item.total || 0,
+          status: (item.status as 'Aktif' | 'Nonaktif') || 'Aktif'
+        };
+      });
 
       // Local State Update before/with Backend REST API sync
       deletedGroupIds.current.delete(groupId);
@@ -3387,11 +3403,17 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                     kategoriLembaga: defaultCat,
                     alamat: '',
                     deskripsi: '',
+                    picNama: '',
+                    kepalaNama: '',
+                    nomorKontak: '',
+                    picKontak: '',
                     status: 'Aktif',
                     lembagaList: [
                       {
                         namaInstansi: `Instansi Sasaran 1`,
                         alamat: '',
+                        picNama: '',
+                        kepalaNama: '',
                         kategoriLembaga: defaultCat,
                         breakdownKelas: initialBd,
                         targetSiswa: 0,
@@ -3703,13 +3725,19 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                         </div>
                         <p className="text-xs text-slate-500 mt-0.5">{grp.deskripsi || 'Tidak ada deskripsi'}</p>
 
-                        {/* Nama PIC & Nomor Kontak Pengaturan Kelompok */}
-                        {(grp.picNama || grp.nomorKontak || grp.picKontak) ? (
+                        {/* Nama PIC, Kepala Sekolah/Desa & Nomor Kontak Pengaturan Kelompok */}
+                        {(grp.picNama || grp.kepalaNama || grp.nomorKontak || grp.picKontak) ? (
                           <div className="flex items-center gap-2 mt-2 flex-wrap">
                             {grp.picNama && (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-800 text-xs font-bold shadow-2xs">
                                 <User className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                 <span>PIC: <strong className="text-indigo-950 font-black">{grp.picNama}</strong></span>
+                              </span>
+                            )}
+                            {grp.kepalaNama && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-bold shadow-2xs">
+                                <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                <span>{is3BGrp ? 'Kepala Desa:' : 'Kepala Sekolah:'} <strong className="font-black">{grp.kepalaNama}</strong></span>
                               </span>
                             )}
                             {(grp.nomorKontak || grp.picKontak) && (
@@ -3733,7 +3761,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                         ) : (
                           <div className="flex items-center gap-1.5 mt-1.5 text-slate-400 text-xs">
                             <User className="w-3.5 h-3.5 text-slate-300" />
-                            <span className="text-[11px] italic">PIC & Nomor Kontak belum diatur</span>
+                            <span className="text-[11px] italic">PIC, Kepala Sekolah/Desa &amp; Kontak belum diatur</span>
                           </div>
                         )}
                       </div>
@@ -3936,7 +3964,8 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                                     total: tot > 0 ? tot : (l.defaultJumlah || 0),
                                     klasifikasiPorsi: itemKlas,
                                     picNama: (l as any).picNama || (l as any).kontakPerson || '',
-                                    nomorKontak: (l as any).nomorKontak || (l as any).picKontak || ''
+                                    nomorKontak: (l as any).nomorKontak || (l as any).picKontak || '',
+                                    kepalaNama: (l as any).kepalaNama || grp.kepalaNama || ''
                                   };
                                 });
 
@@ -3944,6 +3973,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                               ...grp,
                               alamat: grp.alamat || grp.deskripsi || '',
                               picNama: grp.picNama || '',
+                              kepalaNama: grp.kepalaNama || '',
                               nomorKontak: grp.nomorKontak || grp.picKontak || '',
                               picKontak: grp.picKontak || grp.nomorKontak || '',
                               kategoriLembaga: groupCat,
@@ -3952,6 +3982,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                                 {
                                   namaInstansi: `${grp.nama} - Instansi 1`,
                                   kategoriLembaga: groupCat,
+                                  kepalaNama: grp.kepalaNama || '',
                                   breakdownKelas: {},
                                   targetSiswa: 0,
                                   targetGuru: 0,
@@ -4117,12 +4148,20 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                                 </td>
                                 <td className="px-3 py-2.5 text-center font-extrabold text-emerald-600">{tot} Porsi</td>
                                 <td className="px-3 py-2.5 text-slate-600">
-                                  {(loc.picNama || loc.kontakPerson || loc.nomorKontak || loc.picKontak) ? (
+                                  {(loc.picNama || loc.kontakPerson || grp.picNama || loc.kepalaNama || grp.kepalaNama || loc.nomorKontak || loc.picKontak) ? (
                                     <div className="space-y-0.5">
-                                      {(loc.picNama || loc.kontakPerson) && (
+                                      {(loc.picNama || loc.kontakPerson || grp.picNama) && (
                                         <div className="font-bold text-slate-800 text-[11px] flex items-center gap-1">
                                           <User className="w-3 h-3 text-slate-400 shrink-0" />
-                                          <span className="truncate max-w-[120px]">{loc.picNama || loc.kontakPerson}</span>
+                                          <span className="truncate max-w-[140px]">{loc.picNama || loc.kontakPerson || grp.picNama}</span>
+                                        </div>
+                                      )}
+                                      {(loc.kepalaNama || grp.kepalaNama) && (
+                                        <div className="text-[10px] font-semibold text-amber-800 flex items-center gap-1">
+                                          <Award className="w-3 h-3 text-amber-500 shrink-0" />
+                                          <span className="truncate max-w-[140px]">
+                                            {is3BGrp ? 'Kades: ' : 'Kepsek: '}{loc.kepalaNama || grp.kepalaNama}
+                                          </span>
                                         </div>
                                       )}
                                       {(loc.nomorKontak || loc.picKontak) && (
@@ -4457,6 +4496,40 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                     showFormula={true}
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Nama PIC</label>
+                  <input
+                    type="text"
+                    value={editingLocation.picNama || ''}
+                    onChange={(e) => setEditingLocation({ ...editingLocation, picNama: e.target.value })}
+                    placeholder="Nama PIC lembaga / kader"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">No. Kontak / WA</label>
+                  <input
+                    type="tel"
+                    value={editingLocation.picTelepon || editingLocation.kontak || ''}
+                    onChange={(e) => setEditingLocation({ ...editingLocation, picTelepon: e.target.value, kontak: e.target.value })}
+                    placeholder="0812-3456-7890"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Nama Kepala Sekolah / Desa</label>
+                <input
+                  type="text"
+                  value={editingLocation.kepalaNama || ''}
+                  onChange={(e) => setEditingLocation({ ...editingLocation, kepalaNama: e.target.value })}
+                  placeholder="Nama Kepala Sekolah atau Kepala Desa"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs"
+                />
               </div>
 
               <div>

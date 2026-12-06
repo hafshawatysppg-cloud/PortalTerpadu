@@ -61,6 +61,7 @@ interface PicPeriodeItem {
   nomor: string;
   namaPic: string;
   telepon: string;
+  kepalaNama?: string;
   lembaga: string;
   kategoriLembaga: string;
   jumlahHari: number;
@@ -380,6 +381,7 @@ export const KwitansiPicPeriodeView: React.FC<KwitansiPicPeriodeViewProps> = ({
       namaPic: item.namaPic,
       lembaga: item.lembaga,
       telepon: item.telepon || '-',
+      kepalaNama: item.kepalaNama || '',
       jumlahHari: item.jumlahHari,
       totalSasaran: item.totalSasaran,
       skemaTarif: item.skemaTarif,
@@ -1090,7 +1092,8 @@ export const KwitansiPicPeriodeView: React.FC<KwitansiPicPeriodeViewProps> = ({
                             )}
                           </div>
                           <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {item.namaPic} • {item.skemaTarif}
+                            {item.namaPic}
+                            {item.kepalaNama ? ` • ${isPosyandu ? 'Kades' : 'Kepsek'}: ${item.kepalaNama}` : ''} • {item.skemaTarif}
                           </div>
                         </td>
                         <td className="py-2.5 px-2 text-center">
@@ -1362,16 +1365,30 @@ export const KwitansiPicPeriodeView: React.FC<KwitansiPicPeriodeViewProps> = ({
                   </tbody>
                 </table>
 
-                {/* Area Tanda Tangan: Mengetahui Ka. SPPG */}
-                <div className="text-center text-[14px] mt-5">
-                  <div>Mengetahui,</div>
-                  <div>Ka. SPPG</div>
-                  <div className="h-16" />
-                  <div className="font-bold">{selectedKwitansiData.kepalaSppg}</div>
-                </div>
+                {/* Area Tanda Tangan: Mengetahui Kepala Sekolah/Desa & Ka. SPPG */}
+                <table className="w-full border-collapse text-[14px] mt-5">
+                  <tbody>
+                    <tr>
+                      <td className="w-[58%] align-top">
+                        <div>Mengetahui,</div>
+                        <div>{isPosyandu ? 'Kepala Desa' : 'Kepala Sekolah'}</div>
+                        <div className="h-14" />
+                        <div className="font-bold">
+                          {selectedKwitansiData.kepalaNama?.trim() || '( .................................... )'}
+                        </div>
+                      </td>
+                      <td className="w-[42%] align-top">
+                        <div>Mengetahui,</div>
+                        <div>Ka. SPPG</div>
+                        <div className="h-14" />
+                        <div className="font-bold">{selectedKwitansiData.kepalaSppg}</div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
 
                 {/* Garis Tebal Bawah Halaman */}
-                <div className="border-t-[3px] border-gray-900 mt-14" />
+                <div className="border-t-[3px] border-gray-900 mt-10" />
               </div>
             )}
           </div>

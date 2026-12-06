@@ -530,6 +530,7 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
         namaInstansi: newName,
         picNama: editingGroup.picNama || '',
         kontakPerson: editingGroup.picNama || '',
+        kepalaNama: editingGroup.kepalaNama || '',
         nomorKontak: editingGroup.nomorKontak || editingGroup.picKontak || '',
         picKontak: editingGroup.nomorKontak || editingGroup.picKontak || '',
         kategoriLembaga: currentCategory,
@@ -555,6 +556,23 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
     setEditingGroup({
       ...editingGroup,
       picNama: newPic,
+      lembagaList: updatedList
+    });
+  };
+
+  const handleGroupKepalaChange = (newKepala: string) => {
+    const prevKepala = editingGroup.kepalaNama || '';
+    const currentList = editingGroup.lembagaList ? [...editingGroup.lembagaList] : [];
+    const updatedList = currentList.map((item) => {
+      if (!item.kepalaNama || item.kepalaNama === prevKepala) {
+        return { ...item, kepalaNama: newKepala };
+      }
+      return item;
+    });
+
+    setEditingGroup({
+      ...editingGroup,
+      kepalaNama: newKepala,
       lembagaList: updatedList
     });
   };
@@ -628,6 +646,7 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
       namaInstansi: newInstName,
       picNama: editingGroup.picNama || '',
       kontakPerson: editingGroup.picNama || '',
+      kepalaNama: editingGroup.kepalaNama || '',
       nomorKontak: editingGroup.nomorKontak || editingGroup.picKontak || '',
       picKontak: editingGroup.nomorKontak || editingGroup.picKontak || '',
       kategoriLembaga: currentCategory,
@@ -1183,10 +1202,32 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
                   value={editingGroup.nomorKontak || editingGroup.picKontak || ''}
                   onChange={(e) => handleGroupKontakChange(e.target.value)}
                   placeholder="e.g. 0812-3456-7890"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all font-mono"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base sm:text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all font-mono"
                 />
                 <span className="text-[10px] text-slate-400 mt-1 block">
                   Nomor kontak aktif penanggung jawab (otomatis tersinkron ke kontak lembaga).
+                </span>
+              </div>
+
+              {/* Nama Kepala Sekolah / Kepala Desa */}
+              <div className="md:col-span-2">
+                <label className="text-xs font-bold text-slate-700 block mb-1 flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5 text-amber-600" />
+                  Nama Kepala Sekolah / Desa
+                </label>
+                <input
+                  type="text"
+                  value={editingGroup.kepalaNama || ''}
+                  onChange={(e) => handleGroupKepalaChange(e.target.value)}
+                  placeholder={
+                    activeConfig.id.includes('3B') || activeConfig.targetCategory === '3B'
+                      ? 'e.g. H. Ahmad Muzakki (Nama Kepala Desa untuk TTD Kwitansi PIC Posyandu)'
+                      : 'e.g. Drs. H. Abdulloh, M.Pd (Nama Kepala Sekolah untuk TTD Kwitansi PIC Sekolah)'
+                  }
+                  className="w-full px-3.5 py-2.5 min-h-[44px] bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base sm:text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all"
+                />
+                <span className="text-[10px] text-slate-400 mt-1 block">
+                  Tersinkronisasi otomatis ke tanda tangan Kepala Sekolah (Kwitansi PIC Sekolah) atau Kepala Desa (Kwitansi PIC Posyandu).
                 </span>
               </div>
             </div>
@@ -1409,12 +1450,12 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Baris Kontak & PIC Lembaga Sasaran (Otomatis Terisi Mengikuti Identitas Kelompok) */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-white/70 p-2.5 rounded-xl border border-slate-200/70">
+                      {/* Baris Kontak, PIC & Kepala Sekolah/Desa Lembaga Sasaran (Otomatis Terisi Mengikuti Identitas Kelompok) */}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 bg-white/70 p-2.5 rounded-xl border border-slate-200/70">
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-bold text-slate-500 shrink-0 flex items-center gap-1">
                             <User className="w-3.5 h-3.5 text-emerald-600" />
-                            PIC Lembaga:
+                            PIC:
                           </span>
                           <input
                             type="text"
@@ -1424,14 +1465,14 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
                               list[idx] = { ...list[idx], picNama: e.target.value, kontakPerson: e.target.value };
                               setEditingGroup({ ...editingGroup, lembagaList: list });
                             }}
-                            placeholder="Nama PIC lembaga (terisi otomatis dari identitas kelompok)"
-                            className="flex-1 px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                            placeholder="Nama PIC lembaga"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 min-h-[38px] bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                           />
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-bold text-slate-500 shrink-0 flex items-center gap-1">
                             <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                            No. Kontak:
+                            Kontak:
                           </span>
                           <input
                             type="tel"
@@ -1441,8 +1482,25 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
                               list[idx] = { ...list[idx], nomorKontak: e.target.value, picKontak: e.target.value };
                               setEditingGroup({ ...editingGroup, lembagaList: list });
                             }}
-                            placeholder="WhatsApp / Telepon PIC lembaga (terisi otomatis)"
-                            className="flex-1 px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-mono"
+                            placeholder="WhatsApp / Telepon"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 min-h-[38px] bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-mono"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-slate-500 shrink-0 flex items-center gap-1">
+                            <Award className="w-3.5 h-3.5 text-amber-600" />
+                            {is3BItem ? 'Kepala Desa:' : 'Kepala Sekolah:'}
+                          </span>
+                          <input
+                            type="text"
+                            value={item.kepalaNama !== undefined && item.kepalaNama !== '' ? item.kepalaNama : (editingGroup.kepalaNama || '')}
+                            onChange={(e) => {
+                              const list = [...(editingGroup.lembagaList || [])];
+                              list[idx] = { ...list[idx], kepalaNama: e.target.value };
+                              setEditingGroup({ ...editingGroup, lembagaList: list });
+                            }}
+                            placeholder={is3BItem ? 'Nama Kepala Desa' : 'Nama Kepala Sekolah'}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 min-h-[38px] bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
                           />
                         </div>
                       </div>
@@ -1867,6 +1925,10 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
                     kategoriLembaga: 'SD / MI',
                     klasifikasiPorsi: 'Porsi Kecil',
                     deskripsi: '',
+                    picNama: '',
+                    kepalaNama: '',
+                    nomorKontak: '',
+                    picKontak: '',
                     status: 'Aktif',
                     lembagaList: [
                       {
@@ -1875,6 +1937,7 @@ export const GroupFormModal: React.FC<GroupFormModalProps> = ({
                         klasifikasiPorsi: 'Porsi Kecil',
                         alamat: '',
                         kontakPerson: '',
+                        kepalaNama: '',
                         targetSiswa: 0,
                         targetGuru: 0,
                         breakdownKelas: {}

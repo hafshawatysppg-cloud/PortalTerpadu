@@ -1244,6 +1244,14 @@ export async function printKwitansiPicA5(
   const kotaLabel = config.profile.kabupaten || 'Probolinggo';
   const sppgName = config.letterhead.namaSppg || config.profile.namaSppg || 'SPPG Badan Gizi Nasional';
 
+  const isPosyandu = Boolean(
+    record.kategori?.toLowerCase().includes('posyandu') ||
+    record.lembaga?.toLowerCase().includes('posyandu') ||
+    record.lembaga?.toLowerCase().includes('3b')
+  );
+  const kepalaLabel = isPosyandu ? 'Kepala Desa' : 'Kepala Sekolah';
+  const kepalaNamaText = String(record.kepalaNama || '').trim() || '........................';
+
   const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -1262,10 +1270,11 @@ export async function printKwitansiPicA5(
     table.kw td.lbl { width: 145px; font-weight: 700; color: #334155; }
     table.kw td.col { width: 12px; text-align: center; font-weight: 700; }
     .terbilang { font-weight: 700; font-style: italic; color: #0f766e; }
-    .bottom { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; }
-    .amt-box { background: #f1f5f9; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 8px 14px; font-size: 13pt; font-weight: 900; color: #0f172a; font-variant-numeric: tabular-nums; }
-    .sig-box { text-align: center; min-width: 190px; font-size: 8.5pt; }
-    .sig-space { height: 42px; }
+    .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-top: 12px; }
+    .amt-box { background: #f1f5f9; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 12pt; font-weight: 900; color: #0f172a; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .sig-row { display: flex; gap: 18px; align-items: flex-end; }
+    .sig-box { text-align: center; min-width: 145px; font-size: 8pt; }
+    .sig-space { height: 36px; }
     .sig-name { font-weight: 800; border-top: 1px solid #0f172a; padding-top: 3px; }
   </style>
 </head>
@@ -1303,12 +1312,21 @@ export async function printKwitansiPicA5(
     </table>
     <div class="bottom">
       <div class="amt-box">${escapeHtml(formatRupiah(record.totalInsentif))}</div>
-      <div class="sig-box">
-        <div>${escapeHtml(kotaLabel)}, ${escapeHtml(formatTanggalIndo(record.tanggalKwitansi))}</div>
-        <div>Yang Menerima,</div>
-        <div class="sig-space"></div>
-        <div class="sig-name">( ${escapeHtml(record.namaPic)} )</div>
-        <div style="font-size:7.5pt;color:#475569;">Telp. ${escapeHtml(record.telepon || '-')}</div>
+      <div class="sig-row">
+        <div class="sig-box">
+          <div>Mengetahui,</div>
+          <div>${escapeHtml(kepalaLabel)}</div>
+          <div class="sig-space"></div>
+          <div class="sig-name">( ${escapeHtml(kepalaNamaText)} )</div>
+          <div style="font-size:7pt;color:#475569;">${escapeHtml(record.lembaga)}</div>
+        </div>
+        <div class="sig-box">
+          <div>${escapeHtml(kotaLabel)}, ${escapeHtml(formatTanggalIndo(record.tanggalKwitansi))}</div>
+          <div>Yang Menerima,</div>
+          <div class="sig-space"></div>
+          <div class="sig-name">( ${escapeHtml(record.namaPic)} )</div>
+          <div style="font-size:7pt;color:#475569;">Telp. ${escapeHtml(record.telepon || '-')}</div>
+        </div>
       </div>
     </div>
   </div>
@@ -1421,30 +1439,47 @@ export async function generateKwitansiPdf(
   doc.text(`${record.namaPic} (${record.nik || '-'})`, 52, y);
 
   // Amount badge
-  const footerY = Math.max(y + 10, 104);
+  const footerY = Math.max(y + 9, 102);
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(12, footerY + 2, 68, 15, 2, 2, 'FD');
+  doc.roundedRect(12, footerY + 2, 56, 15, 2, 2, 'FD');
 
-  doc.setFontSize(13.5);
+  doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text(formatRupiah(record.totalInsentif), 17, footerY + 11.5);
+  doc.text(formatRupiah(record.totalInsentif), 15, footerY + 11.5);
 
-  // Signatures on right
-  doc.setFontSize(8.2);
+  // Signatures: Center-right = Kepala Sekolah / Kepala Desa, Right = Penerima
+  const isPosyandu = Boolean(
+    record.kategori?.toLowerCase().includes('posyandu') ||
+    record.lembaga?.toLowerCase().includes('posyandu') ||
+    record.lembaga?.toLowerCase().includes('3b')
+  );
+  const kepalaLabel = isPosyandu ? 'Kepala Desa' : 'Kepala Sekolah';
+  const kepalaNamaText = String(record.kepalaNama || '').trim() || '........................';
+
+  doc.setFontSize(7.8);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(30, 41, 59);
-  doc.text(`${kotaLabel}, ${formatTanggalIndo(record.tanggalKwitansi)}`, 132, footerY - 1);
-  doc.text('Yang Menerima,', 132, footerY + 4);
 
+  // Left signature (Kepala Sekolah / Kepala Desa)
+  doc.text('Mengetahui,', 78, footerY - 1);
+  doc.text(kepalaLabel, 78, footerY + 4);
   doc.setDrawColor(30, 41, 59);
   doc.setLineWidth(0.3);
-  doc.line(132, footerY + 21, 192, footerY + 21);
+  doc.line(78, footerY + 20, 128, footerY + 20);
   doc.setFont('helvetica', 'bold');
-  doc.text(`( ${record.namaPic} )`, 132, footerY + 25.5);
+  doc.text(`( ${kepalaNamaText} )`, 78, footerY + 24.5, { maxWidth: 52 });
+
+  // Right signature (Penerima)
   doc.setFont('helvetica', 'normal');
-  doc.text(`Telp. ${record.telepon || '-'}`, 132, footerY + 29.5);
+  doc.text(`${kotaLabel}, ${formatTanggalIndo(record.tanggalKwitansi)}`, 136, footerY - 1);
+  doc.text('Yang Menerima,', 136, footerY + 4);
+  doc.line(136, footerY + 20, 195, footerY + 20);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`( ${record.namaPic} )`, 136, footerY + 24.5, { maxWidth: 60 });
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Telp. ${record.telepon || '-'}`, 136, footerY + 28.5);
 
   doc.save(`Kwitansi_${record.nomorKwitansi.replace(/[\/\\]/g, '_')}_${record.namaPic.replace(/\s+/g, '_')}.pdf`);
 }

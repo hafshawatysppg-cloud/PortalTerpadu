@@ -3309,10 +3309,95 @@ class EnterpriseDataStore {
     return summary.totalPenerima || 1250;
   }
 
-  public getBeneficiaryRecordsForDate(tanggal: string): DailyBeneficiaryRecord[] {
-    return this.dailyBeneficiaryRecords.filter(
-      r => r.tanggal === tanggal && r.createdBy !== 'System Copy' && !(r.createdBy === 'USR-001' && r.createdAt?.endsWith('06:30:00'))
+  public resolveBeneficiaryContact(opts: {
+    locationId?: string;
+    groupId?: string;
+    namaInstansi?: string;
+    groupNama?: string;
+  }): { picNama: string; telepon: string; kepalaNama: string } {
+    const cleanInstansi = String(opts.namaInstansi || '').replace(' (Guru)', '').trim().toLowerCase();
+    const cleanGroupNama = String(opts.groupNama || '').trim().toLowerCase();
+    const loc = this.beneficiaryLocations.find(
+      (l) =>
+        (opts.locationId && l.id === opts.locationId) ||
+        (cleanInstansi && l.namaInstansi.trim().toLowerCase() === cleanInstansi)
     );
+
+    let picNama = '';
+    let telepon = '';
+    let kepalaNama = '';
+
+    // 1. Prioritaskan rincian lembaga pada Pengaturan Kelompok (beneficiaryGroups.lembagaList)
+    for (const grp of this.beneficiaryGroups) {
+      if (Array.isArray(grp.lembagaList) && grp.lembagaList.length > 0) {
+        const matchedItem = grp.lembagaList.find(
+          (item: any) =>
+            (opts.locationId && item.id === opts.locationId) ||
+            (loc?.id && item.id === loc.id) ||
+            (cleanInstansi && String(item.namaInstansi || '').trim().toLowerCase() === cleanInstansi)
+        );
+        if (matchedItem) {
+          const itemPic = String((matchedItem as any).picNama || (matchedItem as any).kontakPerson || '').trim();
+          const itemTel = String((matchedItem as any).nomorKontak || (matchedItem as any).picKontak || '').trim();
+          const itemKepala = String((matchedItem as any).kepalaNama || '').trim();
+          if (itemPic) picNama = itemPic;
+          if (itemTel) telepon = itemTel;
+          if (itemKepala) kepalaNama = itemKepala;
+          if (!picNama && grp.picNama) picNama = String(grp.picNama).trim();
+          if (!telepon && (grp.nomorKontak || grp.picKontak)) telepon = String(grp.nomorKontak || grp.picKontak || '').trim();
+          if (!kepalaNama && grp.kepalaNama) kepalaNama = String(grp.kepalaNama).trim();
+          break;
+        }
+      }
+    }
+
+    // 2. Fallback dari beneficiaryLocations
+    if (loc) {
+      if (!picNama) picNama = String(loc.picNama || (loc as any).kontakPerson || '').trim();
+      if (!telepon) telepon = String(loc.picTelepon || loc.kontak || '').trim();
+      if (!kepalaNama) kepalaNama = String(loc.kepalaNama || '').trim();
+    }
+
+    // 3. Fallback dari level Kelompok (beneficiaryGroups)
+    if (!picNama || !telepon || !kepalaNama) {
+      const targetGroupId = opts.groupId || loc?.groupId;
+      const matchedGrp = this.beneficiaryGroups.find(
+        (g) =>
+          (targetGroupId && g.id === targetGroupId) ||
+          (cleanGroupNama && g.nama.trim().toLowerCase() === cleanGroupNama) ||
+          (cleanInstansi && g.nama.trim().toLowerCase() === cleanInstansi)
+      );
+      if (matchedGrp) {
+        if (!picNama && matchedGrp.picNama) picNama = String(matchedGrp.picNama).trim();
+        if (!telepon && (matchedGrp.nomorKontak || matchedGrp.picKontak)) {
+          telepon = String(matchedGrp.nomorKontak || matchedGrp.picKontak || '').trim();
+        }
+        if (!kepalaNama && matchedGrp.kepalaNama) kepalaNama = String(matchedGrp.kepalaNama).trim();
+      }
+    }
+
+    return { picNama, telepon, kepalaNama };
+  }
+
+  public getBeneficiaryRecordsForDate(tanggal: string): DailyBeneficiaryRecord[] {
+    return this.dailyBeneficiaryRecords
+      .filter(
+        r => r.tanggal === tanggal && r.createdBy !== 'System Copy' && !(r.createdBy === 'USR-001' && r.createdAt?.endsWith('06:30:00'))
+      )
+      .map((r) => {
+        const resolved = this.resolveBeneficiaryContact({
+          locationId: r.locationId,
+          groupId: r.groupId,
+          namaInstansi: r.namaInstansi,
+          groupNama: r.groupNama
+        });
+        return {
+          ...r,
+          picNama: resolved.picNama || r.picNama || '',
+          picTelepon: resolved.telepon || r.picTelepon || '',
+          kepalaNama: resolved.kepalaNama || r.kepalaNama || ''
+        };
+      });
   }
 
   public getBeneficiarySummaryForDate(tanggal: string): DailyBeneficiarySummary {
@@ -4866,6 +4951,7 @@ class EnterpriseDataStore {
       nomor: string;
       namaPic: string;
       telepon: string;
+      kepalaNama: string;
       lembaga: string;
       kategoriLembaga: string;
       jumlahHari: number;
@@ -4965,6 +5051,7 @@ class EnterpriseDataStore {
       normName: string;
       namaPic: string;
       telepon: string;
+      kepalaNama: string;
       kategoriLembaga: string;
     }
 
@@ -4981,14 +5068,22 @@ class EnterpriseDataStore {
       const norm = cleanName.toLowerCase();
       if (!norm) continue;
       if (!byNormName.has(norm)) {
+        const resolved = this.resolveBeneficiaryContact({
+          locationId: loc.id,
+          groupId: loc.groupId,
+          namaInstansi: cleanName,
+          groupNama: loc.groupNama
+        });
         const entry: InstEntry = {
           lembagaId: loc.id,
           namaInstansi: cleanName,
           normName: norm,
           namaPic:
+            resolved.picNama ||
             (loc.picNama || '').trim() ||
             `${kategori === 'posyandu' ? 'Kader' : 'PIC'} ${cleanName}`,
-          telepon: (loc.picTelepon || loc.kontak || '').trim() || '-',
+          telepon: resolved.telepon || (loc.picTelepon || loc.kontak || '').trim() || '-',
+          kepalaNama: resolved.kepalaNama || (loc.kepalaNama || '').trim(),
           kategoriLembaga:
             loc.kategoriLembaga ||
             (kategori === 'posyandu' ? 'Posyandu / 3B & Balita' : 'Sekolah / Madrasah')
@@ -5004,12 +5099,22 @@ class EnterpriseDataStore {
       const norm = cleanName.toLowerCase();
       const existing = (r.locationId ? byLocId.get(r.locationId) : undefined) || byNormName.get(norm);
       if (!existing && norm) {
+        const resolved = this.resolveBeneficiaryContact({
+          locationId: r.locationId,
+          groupId: r.groupId,
+          namaInstansi: cleanName,
+          groupNama: r.groupNama
+        });
         const entry: InstEntry = {
           lembagaId: r.locationId || `LOC-${norm.replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`,
           namaInstansi: cleanName,
           normName: norm,
-          namaPic: `${kategori === 'posyandu' ? 'Kader' : 'PIC'} ${cleanName}`,
-          telepon: '-',
+          namaPic:
+            resolved.picNama ||
+            (r.picNama || '').trim() ||
+            `${kategori === 'posyandu' ? 'Kader' : 'PIC'} ${cleanName}`,
+          telepon: resolved.telepon || (r.picTelepon || '').trim() || '-',
+          kepalaNama: resolved.kepalaNama || (r.kepalaNama || '').trim(),
           kategoriLembaga:
             r.kategoriLembaga ||
             (kategori === 'posyandu' ? 'Posyandu / 3B & Balita' : 'Sekolah / Madrasah')
@@ -5094,6 +5199,7 @@ class EnterpriseDataStore {
         nomor: String(idx + 1).padStart(2, '0'),
         namaPic: inst.namaPic,
         telepon: inst.telepon,
+        kepalaNama: inst.kepalaNama,
         lembaga: inst.namaInstansi,
         kategoriLembaga: inst.kategoriLembaga,
         jumlahHari,
