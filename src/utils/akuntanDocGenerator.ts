@@ -248,12 +248,10 @@ export async function generateSlipGajiPdf(
   doc.setTextColor(30, 41, 59);
 
   doc.text('Penerima Gaji,', 25, sigY);
-  doc.line(25, sigY + 20, 75, sigY + 20);
   doc.text(`( ${record.nama} )`, 25, sigY + 25);
   doc.text(`NIK. ${record.nik}`, 25, sigY + 29);
 
   doc.text('Bagian Keuangan / Akuntan SPPG,', 130, sigY);
-  doc.line(130, sigY + 20, 185, sigY + 20);
   doc.text('( Bagian Keuangan SPPG )', 130, sigY + 25);
   doc.text('Status: LUNAS TRANSFER', 130, sigY + 29);
 
@@ -1275,7 +1273,7 @@ export async function printKwitansiPicA5(
     .sig-row { display: flex; gap: 18px; align-items: flex-end; }
     .sig-box { text-align: center; min-width: 145px; font-size: 8pt; }
     .sig-space { height: 36px; }
-    .sig-name { font-weight: 800; border-top: 1px solid #0f172a; padding-top: 3px; }
+    .sig-name { font-weight: 800; padding-top: 3px; }
   </style>
 </head>
 <body>
@@ -1465,9 +1463,6 @@ export async function generateKwitansiPdf(
   // Left signature (Kepala Sekolah / Kepala Desa)
   doc.text('Mengetahui,', 78, footerY - 1);
   doc.text(kepalaLabel, 78, footerY + 4);
-  doc.setDrawColor(30, 41, 59);
-  doc.setLineWidth(0.3);
-  doc.line(78, footerY + 20, 128, footerY + 20);
   doc.setFont('helvetica', 'bold');
   doc.text(`( ${kepalaNamaText} )`, 78, footerY + 24.5, { maxWidth: 52 });
 
@@ -1475,7 +1470,6 @@ export async function generateKwitansiPdf(
   doc.setFont('helvetica', 'normal');
   doc.text(`${kotaLabel}, ${formatTanggalIndo(record.tanggalKwitansi)}`, 136, footerY - 1);
   doc.text('Yang Menerima,', 136, footerY + 4);
-  doc.line(136, footerY + 20, 195, footerY + 20);
   doc.setFont('helvetica', 'bold');
   doc.text(`( ${record.namaPic} )`, 136, footerY + 24.5, { maxWidth: 60 });
   doc.setFont('helvetica', 'normal');

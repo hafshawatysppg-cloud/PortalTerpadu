@@ -75,7 +75,7 @@ export const OfficialPdfPrintModal: React.FC<OfficialPdfPrintModalProps> = ({
                 Preview Dokumen Cetak Resmi SPPG (Halaman 1 - 6)
               </h2>
               <p className="text-xs text-slate-500">
-                Format resmi Badan Gizi Nasional sesuai standar verifikasi PLOG & Kepala SPPG.
+                Format resmi Badan Gizi Nasional sesuai standar verifikasi Pengawas Gizi &amp; Kepala SPPG.
               </p>
             </div>
           </div>

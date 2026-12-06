@@ -309,10 +309,6 @@ export const SLIP_GAJI_PRINT_CSS = `
     text-align: center;
     font-size: 10.5pt;
   }
-  .bottom-rule {
-    border-top: 3px solid #222222;
-    margin-top: 52px;
-  }
 `;
 
 export function renderSlipGajiSheet(
@@ -413,8 +409,6 @@ export function renderSlipGajiSheet(
         <div class="sig-space"></div>
         <div class="sig-name">${escapeHtml(data.kepalaSppg)}</div>
       </div>
-
-      <div class="bottom-rule"></div>
     </div>
   `;
 }
@@ -649,12 +643,6 @@ function drawSlipGajiPdfPage(
 
   doc.setFont('times', 'bold');
   doc.text(data.kepalaSppg, centerX, mengetahuiY + 26, { align: 'center' });
-
-  // Bottom thick rule
-  const bottomRuleY = Math.min(282, mengetahuiY + 42);
-  doc.setDrawColor(34, 34, 34);
-  doc.setLineWidth(0.9);
-  doc.line(marginX, bottomRuleY, pageWidth - marginX, bottomRuleY);
 }
 
 export async function downloadSlipGajiOfficialPdf(

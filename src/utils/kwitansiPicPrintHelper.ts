@@ -193,10 +193,6 @@ const KWITANSI_PRINT_CSS = `
     font-size: 10.5pt;
     margin-top: 16px;
   }
-  .bottom-rule {
-    border-top: 3px solid #222222;
-    margin-top: 28px;
-  }
 `;
 
 function renderKwitansiPicSheet(
@@ -307,8 +303,6 @@ function renderKwitansiPicSheet(
           </td>
         </tr>
       </table>
-
-      <div class="bottom-rule"></div>
     </div>
   `;
 }
@@ -549,12 +543,6 @@ function drawKwitansiPicPdfPage(
   doc.setFont('times', 'bold');
   doc.text(kepalaName, marginX, mengetahuiNameY);
   doc.text(data.kepalaSppg, rightColX, mengetahuiNameY);
-
-  // Bottom thick rule
-  const bottomRuleY = Math.min(282, mengetahuiNameY + 14);
-  doc.setDrawColor(34, 34, 34);
-  doc.setLineWidth(0.9);
-  doc.line(marginX, bottomRuleY, pageWidth - marginX, bottomRuleY);
 }
 
 export async function downloadKwitansiPicPeriodePdf(

@@ -37,6 +37,7 @@ import {
 } from '../../utils/imageCompression';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { GlobalReportFooter } from '../document/GlobalReportFooter';
+import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface SuhuPengolahanViewProps {
   currentPath: string;
@@ -1683,6 +1684,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                 )}
               </tbody>
             </table>
+            <DocumentSignatures documentTypeId="laporan-gizi" className="hidden print:block mt-4" />
             <GlobalReportFooter documentTypeId="laporan-menu" className="hidden print:block mt-4" />
           </div>
         </div>
@@ -1906,6 +1908,7 @@ export const SuhuPengolahanView: React.FC<SuhuPengolahanViewProps> = ({ currentP
                   })}
                 </tbody>
               </table>
+              <DocumentSignatures documentTypeId="laporan-gizi" className="hidden print:block mt-4" />
               <GlobalReportFooter documentTypeId="laporan-menu" className="hidden print:block mt-4" />
             </div>
           ) : (

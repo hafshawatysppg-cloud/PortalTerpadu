@@ -15,6 +15,7 @@ export interface GlobalReportHeaderProps {
   hideBorder?: boolean;
   className?: string;
   isPrintPreview?: boolean;
+  showOfficialBadge?: boolean;
 }
 
 export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
@@ -30,7 +31,8 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
   metadata = [],
   hideBorder = false,
   className = '',
-  isPrintPreview = false
+  isPrintPreview = false,
+  showOfficialBadge = true
 }) => {
   const { config, getDocTypeConfig } = useDocumentTemplate();
   const letterhead = config.letterhead;
@@ -147,7 +149,7 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
         </div>
 
         {/* BADGE DOKUMEN RESMI (JIKA POSISI BUKAN CENTER) */}
-        {letterhead.logoPosition !== 'center' && (
+        {letterhead.logoPosition !== 'center' && showOfficialBadge && (
           <div className="hidden sm:flex flex-col items-end justify-center shrink-0 pl-2">
             <span className="px-2.5 py-1 bg-blue-950 text-white font-bold text-[9px] tracking-wider rounded uppercase">
               DOKUMEN RESMI

@@ -39,6 +39,7 @@ import {
 } from '../../utils/imageCompression';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { GlobalReportFooter } from '../document/GlobalReportFooter';
+import { DocumentSignatures } from '../document/DocumentSignatures';
 
 interface SuhuMasukOmprengViewProps {
   currentPath: string;
@@ -1682,6 +1683,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
                 )}
               </tbody>
             </table>
+            <DocumentSignatures documentTypeId="laporan-gizi" className="hidden print:block mt-4" />
             <GlobalReportFooter documentTypeId="laporan-menu" className="hidden print:block mt-4" />
           </div>
         </div>
@@ -1905,6 +1907,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
                   })}
                 </tbody>
               </table>
+              <DocumentSignatures documentTypeId="laporan-gizi" className="hidden print:block mt-4" />
               <GlobalReportFooter documentTypeId="laporan-menu" className="hidden print:block mt-4" />
             </div>
           ) : (

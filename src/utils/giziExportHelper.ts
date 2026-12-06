@@ -13,9 +13,9 @@ import {
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
-  resolveOfficialReportSigners,
-  buildOfficialThreeColumnSignatureHtml,
-  drawOfficialThreeColumnSignaturePdf
+  resolveGiziReportSigners,
+  buildOfficialTwoColumnSignatureHtml,
+  drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
@@ -267,7 +267,7 @@ export const exportMasterMenuToPdf = async (
   const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -348,7 +348,7 @@ export const exportMasterMenuToPdf = async (
     margin: { left: 14, right: 14 }
   });
 
-  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+  drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
     startY: ((doc as any).lastAutoTable?.finalY || 200) + 12,
     marginLeft: 14,
     marginRight: 14,
@@ -374,8 +374,8 @@ export const printMasterMenuA4 = async (
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
-  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialTwoColumnSignatureHtml(officialSigners, {
     marginTopPx: 26,
     fontSizePt: '10pt',
     gapHeightPx: 54,
@@ -705,7 +705,7 @@ export const exportSiklusMenuRangeToPdf = async (
   const config = await resolveMasterDocumentTemplateConfig(filterInfo?.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
   const sortedEntries = [...entries].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
 
   sortedEntries.forEach((entry, idx) => {
@@ -919,7 +919,7 @@ export const exportSiklusMenuRangeToPdf = async (
       margin: { left: 14, right: 14 }
     });
 
-    drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+    drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
       startY: ((doc as any).lastAutoTable?.finalY || 170) + 8,
       marginLeft: 14,
       marginRight: 14,
@@ -946,8 +946,8 @@ export const printSiklusMenuA4 = async (
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
-  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialTwoColumnSignatureHtml(officialSigners, {
     marginTopPx: 18,
     fontSizePt: '9pt',
     gapHeightPx: 44,

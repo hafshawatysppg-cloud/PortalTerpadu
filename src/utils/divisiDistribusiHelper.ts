@@ -523,6 +523,218 @@ export function drawOfficialThreeColumnSignaturePdf(
   return nameY + 4;
 }
 
+export interface OfficialReportSignersDouble {
+  col1: OfficialReportSignerItem;
+  col2: OfficialReportSignerItem;
+}
+
+/**
+ * Penandatangan Cetak Laporan Terpadu Modul Akuntan (2 kolom, tanpa Kepala Lapangan):
+ * - Col 1: Diperiksa Oleh / Pengawas Keuangan
+ * - Col 2: Disetujui Oleh / Kepala SPPG
+ */
+export function resolveAkuntanTwoColumnSigners(
+  divisiList: Array<Partial<DivisiSignerCandidate>>,
+  templateConfig?: MasterDocumentTemplateConfig
+): OfficialReportSignersDouble {
+  const triple = resolveOfficialReportSigners(divisiList, templateConfig);
+  return {
+    col1: triple.col2,
+    col2: triple.col3
+  };
+}
+
+/**
+ * Penandatangan seluruh dokumen laporan Menu Gizi (2 kolom, tanpa Akuntan & Kepala Lapangan):
+ * - Col 1: Disusun Oleh / Pengawas Gizi
+ * - Col 2: Disetujui Oleh / Kepala SPPG
+ */
+export function resolveGiziReportSigners(
+  divisiList: Array<Partial<DivisiSignerCandidate>>,
+  templateConfig?: MasterDocumentTemplateConfig
+): OfficialReportSignersDouble {
+  const sigs = templateConfig?.signatures || [];
+  const triple = resolveOfficialReportSigners(divisiList, templateConfig);
+
+  const matchedGizi = findDivisiByMatchers(
+    divisiList,
+    ['pengawas gizi', 'ahli gizi', 'tenaga ahli gizi', 'divisi gizi', 'gizi'],
+    ['pengawas gizi', 'ahli gizi', 'gizi'],
+    ['GIZI', 'PG', 'AG', 'AHLI-GIZI']
+  );
+  const templateGizi = findTemplateSignatureByKeywords(sigs, [
+    'pengawas gizi',
+    'ahli gizi',
+    'nutrisionis',
+    'gizi'
+  ]);
+
+  const rawJabatanGizi = String(matchedGizi?.jabatanNama || '').trim();
+  const rawNamaDivisiGizi = String(matchedGizi?.nama || '').trim();
+  const giziJabatan =
+    rawJabatanGizi ||
+    (rawNamaDivisiGizi.toLowerCase().includes('pengawas') ? rawNamaDivisiGizi : 'Pengawas Gizi');
+
+  const giziNama = isValidSignerName(matchedGizi?.kepalaDivisi)
+    ? matchedGizi!.kepalaDivisi!.trim()
+    : isValidSignerName(templateGizi?.nama)
+    ? templateGizi!.nama.trim()
+    : 'Fitria, S. ST';
+
+  return {
+    col1: {
+      roleLabel: 'Disusun Oleh',
+      jabatan: giziJabatan,
+      nama: giziNama,
+      signatureImageUrl: templateGizi?.signatureImageUrl,
+      stampImageUrl: templateGizi?.stampImageUrl
+    },
+    col2: triple.col3
+  };
+}
+
+/**
+ * Menghasilkan blok HTML tanda tangan 2 kolom rata kiri.
+ */
+export function buildOfficialTwoColumnSignatureHtml(
+  signers: OfficialReportSignersDouble,
+  options?: {
+    marginTopPx?: number;
+    fontSizePt?: string;
+    gapHeightPx?: number;
+    fontFamily?: string;
+    imageMap?: Partial<Record<'col1' | 'col2', { sigUrl?: string; stampUrl?: string }>>;
+  }
+): string {
+  const marginTop = options?.marginTopPx ?? 22;
+  const fontSize = options?.fontSizePt ?? '9.5pt';
+  const gapHeight = options?.gapHeightPx ?? 52;
+  const fontFamCss = options?.fontFamily ? `font-family: ${options.fontFamily};` : '';
+  const cols: Array<{ key: 'col1' | 'col2'; item: OfficialReportSignerItem }> = [
+    { key: 'col1', item: signers.col1 },
+    { key: 'col2', item: signers.col2 }
+  ];
+
+  const colsHtml = cols
+    .map(({ key, item }) => {
+      const customImgs = options?.imageMap?.[key];
+      const sigSrc = customImgs?.sigUrl || item.signatureImageUrl || '';
+      const stampSrc = customImgs?.stampUrl || item.stampImageUrl || '';
+      return `
+        <div style="text-align: left; display: flex; flex-direction: column; align-items: flex-start;">
+          <div style="line-height: 1.38;">
+            <div style="font-weight: 400;">${escapeSigHtml(item.roleLabel)}</div>
+            <div style="font-weight: 400;">${escapeSigHtml(item.jabatan)}</div>
+          </div>
+          <div style="position: relative; height: ${gapHeight}px; width: 100%; display: flex; align-items: center; justify-content: flex-start; margin: 4px 0;">
+            ${
+              stampSrc
+                ? `<img src="${escapeSigHtml(stampSrc)}" alt="Stempel" style="max-height: ${Math.max(36, gapHeight - 6)}px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 48px; z-index: 1;" />`
+                : ''
+            }
+            ${
+              sigSrc
+                ? `<img src="${escapeSigHtml(sigSrc)}" alt="TTD ${escapeSigHtml(item.nama)}" style="max-height: ${Math.max(36, gapHeight - 6)}px; max-width: 130px; object-fit: contain; position: relative; z-index: 2;" />`
+                : ''
+            }
+          </div>
+          <div style="font-weight: 700; text-decoration: none; text-align: left;">${escapeSigHtml(
+            formatNameInParentheses(item.nama)
+          )}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="official-sig-block" style="width: 100%; margin-top: ${marginTop}px; page-break-inside: avoid; text-align: left; font-size: ${fontSize}; color: #0f172a; ${fontFamCss}">
+      <div style="font-weight: 700; margin-bottom: 4px; text-align: left;">Mengetahui</div>
+      <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 28px; width: 100%; align-items: start; text-align: left;">
+        ${colsHtml}
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Menggambar blok tanda tangan 2 kolom rata kiri pada jsPDF.
+ */
+export function drawOfficialTwoColumnSignaturePdf(
+  doc: jsPDF,
+  signers: OfficialReportSignersDouble,
+  options?: {
+    startY: number;
+    marginLeft?: number;
+    marginRight?: number;
+    bottomMargin?: number;
+    fontName?: 'helvetica' | 'times' | 'courier';
+    fontSize?: number;
+    signatureSpaceMm?: number;
+    onAddPage?: () => number | void;
+    imageMap?: Partial<Record<'col1' | 'col2', { sigUrl?: string }>>;
+  }
+): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginLeft = options?.marginLeft ?? 12;
+  const marginRight = options?.marginRight ?? 12;
+  const bottomMargin = options?.bottomMargin ?? 14;
+  const fontName = options?.fontName ?? 'helvetica';
+  const fontSize = options?.fontSize ?? 9;
+  const sigSpaceMm = options?.signatureSpaceMm ?? 20;
+
+  let y = options?.startY ?? 20;
+  const requiredHeight = 14 + sigSpaceMm + 8;
+
+  if (y + requiredHeight > pageHeight - bottomMargin) {
+    doc.addPage();
+    const nextY = options?.onAddPage?.();
+    y = typeof nextY === 'number' ? nextY : 20;
+  }
+
+  const contentWidth = pageWidth - marginLeft - marginRight;
+  const colPositions = [
+    marginLeft,
+    marginLeft + contentWidth * 0.56
+  ];
+  const items: Array<{ key: 'col1' | 'col2'; item: OfficialReportSignerItem }> = [
+    { key: 'col1', item: signers.col1 },
+    { key: 'col2', item: signers.col2 }
+  ];
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(fontSize);
+  doc.setFont(fontName, 'bold');
+  doc.text('Mengetahui', marginLeft, y);
+
+  const labelY = y + 5.5;
+  const jabatanY = labelY + 4.3;
+  const nameY = jabatanY + sigSpaceMm;
+
+  items.forEach(({ key, item }, idx) => {
+    const colX = colPositions[idx];
+    doc.setFont(fontName, 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(15, 23, 42);
+    doc.text(item.roleLabel, colX, labelY);
+    doc.text(item.jabatan, colX, jabatanY);
+
+    const imgUrl = options?.imageMap?.[key]?.sigUrl;
+    if (imgUrl) {
+      try {
+        doc.addImage(imgUrl, getPdfImgFormat(imgUrl), colX, jabatanY + 2, 26, Math.max(10, sigSpaceMm - 5));
+      } catch {
+        // ignore invalid signature image
+      }
+    }
+
+    doc.setFont(fontName, 'bold');
+    doc.text(formatNameInParentheses(item.nama), colX, nameY);
+  });
+
+  return nameY + 4;
+}
+
 export interface BastFasilitasSignerInfo {
   pihakPertamaNama: string;
   pihakPertamaJabatan: string;

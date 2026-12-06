@@ -1534,9 +1534,6 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
                   <div className="h-16" />
                   <div className="font-bold">{selectedSlipData.kepalaSppg}</div>
                 </div>
-
-                {/* Garis Tebal Bawah Halaman */}
-                <div className="border-t-[3px] border-gray-900 mt-14" />
               </div>
             )}
           </div>

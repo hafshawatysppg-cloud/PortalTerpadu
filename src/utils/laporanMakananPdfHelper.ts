@@ -11,9 +11,9 @@ import {
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
-  resolveOfficialReportSigners,
-  buildOfficialThreeColumnSignatureHtml,
-  drawOfficialThreeColumnSignaturePdf
+  resolveGiziReportSigners,
+  buildOfficialTwoColumnSignatureHtml,
+  drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
@@ -143,8 +143,8 @@ export const printLaporanMakananA4 = async ({
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
-  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialTwoColumnSignatureHtml(officialSigners, {
     marginTopPx: 18,
     fontSizePt: '9.5pt',
     gapHeightPx: 46,
@@ -409,7 +409,7 @@ export const exportLaporanMakananToPdf = async ({
   const config = await resolveMasterDocumentTemplateConfig(templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -703,8 +703,8 @@ export const exportLaporanMakananToPdf = async ({
     drawPhotoSection('4. DOKUMENTASI SUHU MASUK OMPRENG BAHAN PANGAN', omprengRecords);
   }
 
-  // Final Signature Block (3-column left-aligned Mengetahui synced with Master Divisi)
-  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+  // Final Signature Block (2-column Pengawas Gizi & Kepala SPPG synced with Master Divisi)
+  drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
     startY: Math.max(currentY + 4, 165),
     marginLeft: 14,
     marginRight: 14,

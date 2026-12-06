@@ -1386,9 +1386,6 @@ export const KwitansiPicPeriodeView: React.FC<KwitansiPicPeriodeViewProps> = ({
                     </tr>
                   </tbody>
                 </table>
-
-                {/* Garis Tebal Bawah Halaman */}
-                <div className="border-t-[3px] border-gray-900 mt-10" />
               </div>
             )}
           </div>

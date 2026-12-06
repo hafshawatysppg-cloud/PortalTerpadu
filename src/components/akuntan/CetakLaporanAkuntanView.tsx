@@ -271,6 +271,7 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
         <GlobalReportHeader
           documentTypeId="laporan-keuangan"
           showMetaGrid={false}
+          showOfficialBadge={false}
           className="mb-2"
         />
 

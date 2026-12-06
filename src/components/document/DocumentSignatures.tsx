@@ -3,6 +3,9 @@ import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { MasterDivisi } from '../../types';
 import {
   fetchMasterDivisiList,
+  OfficialReportSignerItem,
+  resolveAkuntanTwoColumnSigners,
+  resolveGiziReportSigners,
   resolveOfficialReportSigners
 } from '../../utils/divisiDistribusiHelper';
 
@@ -23,7 +26,7 @@ const formatParenName = (name: string): string => {
 };
 
 export const DocumentSignatures: React.FC<DocumentSignaturesProps> = ({
-  documentTypeId: _documentTypeId,
+  documentTypeId,
   signatureIds: _signatureIds,
   layout: _layout,
   cityDate: _cityDate,
@@ -65,8 +68,20 @@ export const DocumentSignatures: React.FC<DocumentSignaturesProps> = ({
       ? externalDivisiList
       : fetchedDivisiList;
 
-  const signers = resolveOfficialReportSigners(effectiveDivisiList, config);
-  const columns = [signers.col1, signers.col2, signers.col3];
+  const isGiziDoc = documentTypeId === 'laporan-gizi' || documentTypeId === 'laporan-menu';
+  const isAkuntanLaporanDoc = documentTypeId === 'laporan-keuangan';
+
+  let columns: OfficialReportSignerItem[];
+  if (isGiziDoc) {
+    const giziSigners = resolveGiziReportSigners(effectiveDivisiList, config);
+    columns = [giziSigners.col1, giziSigners.col2];
+  } else if (isAkuntanLaporanDoc) {
+    const akuntanSigners = resolveAkuntanTwoColumnSigners(effectiveDivisiList, config);
+    columns = [akuntanSigners.col1, akuntanSigners.col2];
+  } else {
+    const signers = resolveOfficialReportSigners(effectiveDivisiList, config);
+    columns = [signers.col1, signers.col2, signers.col3];
+  }
 
   return (
     <div
@@ -76,7 +91,7 @@ export const DocumentSignatures: React.FC<DocumentSignaturesProps> = ({
         Mengetahui
       </div>
 
-      <div className="grid grid-cols-3 gap-6 text-left text-xs items-start">
+      <div className={`grid ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-3'} gap-6 text-left text-xs items-start`}>
         {columns.map((item, idx) => (
           <div key={idx} className="flex flex-col items-start text-left">
             <div className="leading-snug text-slate-900">

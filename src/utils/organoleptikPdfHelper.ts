@@ -9,9 +9,9 @@ import {
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
-  resolveOfficialReportSigners,
-  buildOfficialThreeColumnSignatureHtml,
-  drawOfficialThreeColumnSignaturePdf
+  resolveGiziReportSigners,
+  buildOfficialTwoColumnSignatureHtml,
+  drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
@@ -84,8 +84,8 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
-  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialTwoColumnSignatureHtml(officialSigners, {
     marginTopPx: 22,
     fontSizePt: '10pt',
     gapHeightPx: 54,
@@ -410,7 +410,7 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   const config = await resolveMasterDocumentTemplateConfig(data.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const officialSigners = resolveGiziReportSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -599,8 +599,8 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
     ny += 4.2;
   }
 
-  // 6. Tanda Tangan (3-kolom Mengetahui rata kiri sinkron Master Divisi)
-  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+  // 6. Tanda Tangan (2-kolom Pengawas Gizi & Kepala SPPG sinkron Master Divisi)
+  drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
     startY: Math.max(ny + 8, 218),
     marginLeft: marginX,
     marginRight: marginX,

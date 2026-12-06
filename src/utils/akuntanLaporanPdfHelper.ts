@@ -21,9 +21,9 @@ import {
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
-  resolveOfficialReportSigners,
-  buildOfficialThreeColumnSignatureHtml,
-  drawOfficialThreeColumnSignaturePdf
+  resolveAkuntanTwoColumnSigners,
+  buildOfficialTwoColumnSignatureHtml,
+  drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
@@ -182,8 +182,8 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     `${window.location.origin}${resolveLetterheadLogoUrl(config.letterhead.logoUrl)}`;
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
-  const sigBlockHtml = buildOfficialThreeColumnSignatureHtml(officialSigners, {
+  const officialSigners = resolveAkuntanTwoColumnSigners(divisiList, config);
+  const sigBlockHtml = buildOfficialTwoColumnSignatureHtml(officialSigners, {
     marginTopPx: 20,
     fontSizePt: '9pt',
     gapHeightPx: 48
@@ -642,22 +642,38 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
     .rpt-table .empty { text-align: center; font-style: italic; color: #64748b; padding: 8px; }
     .tot-row td { background: #f1f5f9; font-weight: 700; border-top: 1.5px solid #0f172a; }
     .sum-strip { display: flex; justify-content: space-between; gap: 10px; background: #f0fdfa; border: 1px solid #0f766e; padding: 5px 8px; font-size: 8pt; margin-top: 4px; page-break-inside: avoid; }
+    .print-page-shell { width: 100%; border-collapse: collapse; border: none; }
+    .print-page-shell > thead { display: table-header-group; }
+    .print-page-shell > thead > tr > td.print-kop-cell,
+    .print-page-shell > tbody > tr > td.print-body-cell { border: none; padding: 0; vertical-align: top; }
   </style>
 </head>
 <body>
-  ${kopHtml}
-  <div class="doc-title">
-    <h2>LAPORAN KEUANGAN TERPADU MODUL AKUNTAN (RAB &amp; REALISASI)</h2>
-    <p>Tanggal Operasional: ${escapeHtml(tglLabel)} (${escapeHtml(params.selectedDate)})</p>
-  </div>
-  <div class="meta-grid">
-    <div><strong>Sasaran PM:</strong> ${params.beneficiaryInfo.totalPm.toLocaleString('id-ID')} PM (PB: ${params.beneficiaryInfo.porsiBesar.toLocaleString('id-ID')} | PK: ${params.beneficiaryInfo.porsiKecil.toLocaleString('id-ID')})</div>
-    <div><strong>Pagu Harian Total:</strong> ${escapeHtml(formatRupiah(totals.paguTotal))}</div>
-    <div><strong>Pagu Bahan Baku:</strong> ${escapeHtml(formatRupiah(totals.paguBb))} | <strong>Pagu Operasional:</strong> ${escapeHtml(formatRupiah(totals.paguOp))}</div>
-    <div><strong>Dicetak Pada:</strong> ${escapeHtml(printedAt)}</div>
-  </div>
-  ${blocks.join('')}
-  ${sigBlockHtml}
+  <table class="print-page-shell">
+    <thead>
+      <tr>
+        <td class="print-kop-cell">${kopHtml}</td>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="print-body-cell">
+          <div class="doc-title">
+            <h2>LAPORAN KEUANGAN TERPADU MODUL AKUNTAN (RAB &amp; REALISASI)</h2>
+            <p>Tanggal Operasional: ${escapeHtml(tglLabel)} (${escapeHtml(params.selectedDate)})</p>
+          </div>
+          <div class="meta-grid">
+            <div><strong>Sasaran PM:</strong> ${params.beneficiaryInfo.totalPm.toLocaleString('id-ID')} PM (PB: ${params.beneficiaryInfo.porsiBesar.toLocaleString('id-ID')} | PK: ${params.beneficiaryInfo.porsiKecil.toLocaleString('id-ID')})</div>
+            <div><strong>Pagu Harian Total:</strong> ${escapeHtml(formatRupiah(totals.paguTotal))}</div>
+            <div><strong>Pagu Bahan Baku:</strong> ${escapeHtml(formatRupiah(totals.paguBb))} | <strong>Pagu Operasional:</strong> ${escapeHtml(formatRupiah(totals.paguOp))}</div>
+            <div><strong>Dicetak Pada:</strong> ${escapeHtml(printedAt)}</div>
+          </div>
+          ${blocks.join('')}
+          ${sigBlockHtml}
+        </td>
+      </tr>
+    </tbody>
+  </table>
 </body>
 </html>`;
 
@@ -708,7 +724,7 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
   const config = await resolveMasterDocumentTemplateConfig(params.templateConfig);
   const logoDataUrl = await loadImageAsPngDataUrl(resolveLetterheadLogoUrl(config.letterhead.logoUrl));
   const divisiList = await fetchMasterDivisiList();
-  const officialSigners = resolveOfficialReportSigners(divisiList, config);
+  const officialSigners = resolveAkuntanTwoColumnSigners(divisiList, config);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -725,6 +741,17 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
     });
 
   const firstAfterKopY = drawKop();
+  const kopMarginTop = firstAfterKopY + 2;
+  const drawnKopPages = new Set<number>([1]);
+  const ensureKopOnCurrentPage = (): number => {
+    const pageInfo = (doc as any).internal?.getCurrentPageInfo?.();
+    const pageNumber = typeof pageInfo?.pageNumber === 'number' ? pageInfo.pageNumber : doc.getNumberOfPages();
+    if (!drawnKopPages.has(pageNumber)) {
+      drawnKopPages.add(pageNumber);
+      return drawKop() + 2;
+    }
+    return kopMarginTop;
+  };
 
   doc.setFont('times', 'bold');
   doc.setFontSize(11);
@@ -758,8 +785,7 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
   const ensureSpace = (minSpace = 36) => {
     if (currentY > 280 - minSpace) {
       doc.addPage('a4', 'portrait');
-      const nextY = drawKop();
-      currentY = nextY + 2;
+      currentY = ensureKopOnCurrentPage();
     }
   };
 
@@ -787,7 +813,7 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
   const runTable = (head: any[][], body: any[][], foot?: any[][], colStyles?: Record<number, any>) => {
     autoTable(doc, {
       startY: currentY,
-      margin: { left: 12, right: 12 },
+      margin: { left: 12, right: 12, top: kopMarginTop, bottom: 14 },
       theme: 'grid',
       head,
       body,
@@ -817,7 +843,7 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
       },
       columnStyles: colStyles || {},
       didDrawPage: () => {
-        // subsequent pages keep clean margin
+        ensureKopOnCurrentPage();
       }
     });
     currentY = ((doc as any).lastAutoTable?.finalY || currentY + 20) + 6;
@@ -1111,8 +1137,8 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
     );
   }
 
-  // Signature block (3-column left-aligned Mengetahui synced with Master Divisi)
-  drawOfficialThreeColumnSignaturePdf(doc, officialSigners, {
+  // Signature block (2-column left-aligned Mengetahui synced with Master Divisi, without Kepala Lapangan)
+  drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
     startY: currentY + 6,
     marginLeft: 12,
     marginRight: 12,
@@ -1120,7 +1146,7 @@ export const exportLaporanAkuntanToPdf = async (params: LaporanAkuntanParams): P
     fontName: 'times',
     fontSize: 9,
     signatureSpaceMm: 20,
-    onAddPage: () => drawKop() + 4
+    onAddPage: () => ensureKopOnCurrentPage() + 2
   });
 
   doc.save(`Laporan_Keuangan_Akuntan_SPPG_${params.selectedDate}.pdf`);
