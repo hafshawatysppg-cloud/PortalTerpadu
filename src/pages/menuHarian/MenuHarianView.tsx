@@ -31,6 +31,7 @@ import {
   Table as TableIcon
 } from 'lucide-react';
 import {
+  DailyBeneficiaryRecord,
   MenuHarianHargaItem,
   MenuHarianRecord,
   MenuHarianSasaran,
@@ -38,6 +39,10 @@ import {
 } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
+import {
+  subscribeOperationalSlice,
+  waitForOperationalHydration
+} from '../../lib/firestoreOperationalStore';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageToJpeg,
@@ -45,6 +50,7 @@ import {
 } from '../../utils/imageCompression';
 import {
   getSiklusMenuForDate,
+  getMasterMenuDishesForDate,
   getAllAvailableSiklusDates,
   SyncedSiklusData,
   AvailableSiklusDate
@@ -52,12 +58,14 @@ import {
 import {
   DEFAULT_MENU_HARIAN_IDENTITY,
   EMPTY_MENU_HARIAN_SASARAN,
+  aggregateBeneficiaryRecordsToSasaran,
   buildMenuHarianReportText,
   copyTextToClipboard,
   extractGiziNumbers,
   formatAngkaGiziId,
   formatRibuanId,
   formatTanggalMenuHarianLengkap,
+  mergeMasterDishesIntoPriceRows,
   normalizeHargaItems,
   normalizeSasaran,
   sumHargaItems,
@@ -197,12 +205,41 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
   // Realtime sync from Firestore
   const { data: realtimeMenus } = useFirestoreRealtime<MenuHarianRecord>('menuHarian');
+  const { data: realtimeBeneficiaries } = useFirestoreRealtime<DailyBeneficiaryRecord>('dailyBeneficiaryRecords');
 
   // Form State — Top: Tanggal Operasional -> Nama Menu & Kandungan Gizi (Porsi Besar & Porsi Kecil) -> Bottom: Upload Foto Menu
   const [editingId, setEditingId] = useState<string | null>(null);
   const [availableSiklusDates, setAvailableSiklusDates] = useState<AvailableSiklusDate[]>(() => getAllAvailableSiklusDates());
   const [tanggalOperasional, setTanggalOperasional] = useState<string>(todayStr);
   const [syncInfo, setSyncInfo] = useState<SyncedSiklusData | null>(null);
+  const [masterDishSync, setMasterDishSync] = useState<{
+    found: boolean;
+    dishes: string[];
+    source: 'master_menu' | 'siklus_menu' | 'none';
+  }>({ found: false, dishes: [], source: 'none' });
+  const [beneficiarySyncInfo, setBeneficiarySyncInfo] = useState<{
+    loaded: boolean;
+    found: boolean;
+    statusLock: 'DRAFT' | 'FINAL' | 'NONE';
+    activeInstitutionCount: number;
+    liburFullCount: number;
+    totalDistribusi: number;
+    sasaran: MenuHarianSasaran;
+    institutionsByBucket: Record<keyof MenuHarianSasaran, string[]>;
+  }>({
+    loaded: false,
+    found: false,
+    statusLock: 'NONE',
+    activeInstitutionCount: 0,
+    liburFullCount: 0,
+    totalDistribusi: 0,
+    sasaran: { ...EMPTY_MENU_HARIAN_SASARAN },
+    institutionsByBucket: { tk: [], sd: [], smp: [], sma: [], balita: [], bumil_busui: [] },
+  });
+  const [isSyncingMasterMenu, setIsSyncingMasterMenu] = useState<boolean>(false);
+  const [isSyncingBeneficiaries, setIsSyncingBeneficiaries] = useState<boolean>(false);
+  const beneficiaryFetchSeqRef = useRef<number>(0);
+  const prevSyncDateRef = useRef<string>(todayStr);
   const [namaMenu, setNamaMenu] = useState<string>('');
   const [kategoriPorsi, setKategoriPorsi] = useState<string>('Porsi Besar & Porsi Kecil');
 
@@ -370,15 +407,39 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     [tanggalOperasional]
   );
 
-  // Synchronize Nama Menu & Kandungan Gizi automatically from Siklus Menu
-  const applySiklusDataForDate = (date: string, force = false) => {
-    if (editingId && !force) return;
+  // Synchronize Nama Menu, Kandungan Gizi & Rincian Harga Item Menu (Porsi Kecil & Porsi Besar) from Master Menu & Siklus Menu
+  const applySiklusDataForDate = (date: string, force = false, isSameDateUpdate = false) => {
+    const masterDishes = getMasterMenuDishesForDate(date);
+    setMasterDishSync(masterDishes);
 
     const synced = getSiklusMenuForDate(date);
     setSyncInfo(synced);
 
+    if (editingId && !force) {
+      return;
+    }
+
+    const existingRecord = !editingId ? records.find((r) => r.tanggalOperasional === date) : undefined;
+
+    if (force) {
+      if (masterDishes.found && masterDishes.dishes.length > 0) {
+        setNamaMenu(masterDishes.dishes.join(', '));
+        setItemsPorsiKecilRows((prev) =>
+          mergeMasterDishesIntoPriceRows(masterDishes.dishes, prev, createEmptyHargaRow, true)
+        );
+        setItemsPorsiBesarRows((prev) =>
+          mergeMasterDishesIntoPriceRows(masterDishes.dishes, prev, createEmptyHargaRow, true)
+        );
+      } else {
+        setItemsPorsiKecilRows([createEmptyHargaRow()]);
+        setItemsPorsiBesarRows([createEmptyHargaRow()]);
+      }
+    }
+
     if (synced && synced.found) {
-      setNamaMenu(synced.namaMenu || '');
+      if (!force) {
+        setNamaMenu(synced.namaMenu || '');
+      }
       setKategoriPorsi(synced.kategoriPorsi || 'Porsi Besar & Porsi Kecil');
 
       setBesarEnergi(synced.giziPorsiBesar?.energiKkal ? String(synced.giziPorsiBesar.energiKkal) : '');
@@ -403,45 +464,62 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
       setCatatanGizi(synced.catatanGizi || '');
 
-      // If an existing record for this date already has a photo in records, preserve or preview it
-      const existingRecord = records.find(r => r.tanggalOperasional === date);
-      if (existingRecord) {
-        if (existingRecord.fotoMenuUrl && !fotoMenuUrl) {
-          setFotoMenuUrl(existingRecord.fotoMenuUrl || '');
-          setFotoFileName(existingRecord.fotoFileName || '');
-          setFotoFileSizeKb(existingRecord.fotoFileSizeKb || 0);
-        }
-        const exKecil = normalizeHargaItems(existingRecord.itemsPorsiKecil);
-        const exBesar = normalizeHargaItems(existingRecord.itemsPorsiBesar);
-        if (exKecil.length > 0) {
-          setItemsPorsiKecilRows(exKecil.map((it) => createEmptyHargaRow(it.nama, String(it.harga))));
-        }
-        if (exBesar.length > 0) {
-          setItemsPorsiBesarRows(exBesar.map((it) => createEmptyHargaRow(it.nama, String(it.harga))));
-        }
-        if (existingRecord.sasaran) {
-          setSasaranForm(normalizeSasaran(existingRecord.sasaran));
-        }
-      } else if (synced.namaMenu) {
-        // Pre-populate item names if rows are still blank
-        const hasAnyItem = itemsPorsiKecilRows.some((r) => r.nama.trim() || r.harga.trim());
-        if (!hasAnyItem) {
-          const parts = synced.namaMenu.split(',').map((s) => s.trim()).filter(Boolean);
-          if (parts.length > 0) {
-            setItemsPorsiKecilRows(parts.map((p) => createEmptyHargaRow(p, '')));
+      if (!force) {
+        if (existingRecord && !isSameDateUpdate) {
+          if (existingRecord.fotoMenuUrl) {
+            setFotoMenuUrl(existingRecord.fotoMenuUrl || '');
+            setFotoFileName(existingRecord.fotoFileName || '');
+            setFotoFileSizeKb(existingRecord.fotoFileSizeKb || 0);
           }
+          const exKecil = normalizeHargaItems(existingRecord.itemsPorsiKecil);
+          const exBesar = normalizeHargaItems(existingRecord.itemsPorsiBesar);
+          if (exKecil.length > 0) {
+            setItemsPorsiKecilRows(exKecil.map((it) => createEmptyHargaRow(it.nama, String(it.harga))));
+          } else if (masterDishes.dishes.length > 0) {
+            setItemsPorsiKecilRows(masterDishes.dishes.map((d) => createEmptyHargaRow(d, '')));
+          } else {
+            setItemsPorsiKecilRows([createEmptyHargaRow()]);
+          }
+
+          if (exBesar.length > 0) {
+            setItemsPorsiBesarRows(exBesar.map((it) => createEmptyHargaRow(it.nama, String(it.harga))));
+          } else if (masterDishes.dishes.length > 0) {
+            setItemsPorsiBesarRows(masterDishes.dishes.map((d) => createEmptyHargaRow(d, '')));
+          } else {
+            setItemsPorsiBesarRows([createEmptyHargaRow()]);
+          }
+
+          if (existingRecord.sasaran && sumSasaranDistribusi(normalizeSasaran(existingRecord.sasaran)) > 0) {
+            setSasaranForm(normalizeSasaran(existingRecord.sasaran));
+          }
+        } else if (masterDishes.found && masterDishes.dishes.length > 0) {
+          setItemsPorsiKecilRows((prev) =>
+            isSameDateUpdate
+              ? mergeMasterDishesIntoPriceRows(masterDishes.dishes, prev, createEmptyHargaRow, true)
+              : masterDishes.dishes.map((d) => createEmptyHargaRow(d, ''))
+          );
+          setItemsPorsiBesarRows((prev) =>
+            isSameDateUpdate
+              ? mergeMasterDishesIntoPriceRows(masterDishes.dishes, prev, createEmptyHargaRow, true)
+              : masterDishes.dishes.map((d) => createEmptyHargaRow(d, ''))
+          );
+        } else if (!isSameDateUpdate) {
+          setItemsPorsiKecilRows([createEmptyHargaRow()]);
+          setItemsPorsiBesarRows([createEmptyHargaRow()]);
         }
       }
 
       if (force) {
         showToast(
-          `Nama Menu & Kandungan Gizi berhasil disinkronkan dari Siklus Menu (${(synced.namaMenu || '').slice(0, 35)}...)`,
+          `Nama Menu, Rincian Item (Porsi Kecil & Besar) & Kandungan Gizi berhasil disinkronkan dari Master/Siklus Menu (${masterDishes.dishes.length || 0} item)`,
           'success'
         );
       }
     } else {
-      // JIKA DATA DI SIKLUS MENU MASIH KOSONG MAKA DATA DI FORM MENU HARIAN HARUS KOSONG
-      setNamaMenu('');
+      // JIKA DATA DI MASTER MENU / SIKLUS MENU MASIH KOSONG MAKA DATA DI FORM MENU HARIAN DIKOSONGKAN
+      if (!force) {
+        setNamaMenu('');
+      }
       setKategoriPorsi('Porsi Besar & Porsi Kecil');
 
       setBesarEnergi('');
@@ -466,40 +544,183 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
       setCatatanGizi('');
 
-      if (!editingId) {
-        setFotoMenuUrl('');
-        setFotoFileName('');
-        setFotoFileSizeKb(0);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
+      if (!force && existingRecord && !isSameDateUpdate) {
+        const exKecil = normalizeHargaItems(existingRecord.itemsPorsiKecil);
+        const exBesar = normalizeHargaItems(existingRecord.itemsPorsiBesar);
+        setItemsPorsiKecilRows(
+          exKecil.length > 0
+            ? exKecil.map((it) => createEmptyHargaRow(it.nama, String(it.harga)))
+            : [createEmptyHargaRow()]
+        );
+        setItemsPorsiBesarRows(
+          exBesar.length > 0
+            ? exBesar.map((it) => createEmptyHargaRow(it.nama, String(it.harga)))
+            : [createEmptyHargaRow()]
+        );
+        if (existingRecord.sasaran && sumSasaranDistribusi(normalizeSasaran(existingRecord.sasaran)) > 0) {
+          setSasaranForm(normalizeSasaran(existingRecord.sasaran));
+        }
+        if (existingRecord.fotoMenuUrl) {
+          setFotoMenuUrl(existingRecord.fotoMenuUrl || '');
+          setFotoFileName(existingRecord.fotoFileName || '');
+          setFotoFileSizeKb(existingRecord.fotoFileSizeKb || 0);
+        }
+      } else if (!editingId) {
+        if (!isSameDateUpdate) {
+          setItemsPorsiKecilRows([createEmptyHargaRow()]);
+          setItemsPorsiBesarRows([createEmptyHargaRow()]);
+          setFotoMenuUrl('');
+          setFotoFileName('');
+          setFotoFileSizeKb(0);
+          if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+          }
         }
       }
 
       if (force) {
-        showToast(`Data di Siklus Menu untuk tanggal ${formatTanggalIndo(date).formatted} masih kosong, formulir menu harian dikosongkan.`, 'info');
+        showToast(`Data di Master/Siklus Menu untuk tanggal ${formatTanggalIndo(date).formatted} masih kosong.`, 'info');
       }
+    }
+  };
+
+  // Synchronize Sasaran Penerima Manfaat with Penerima Manfaat Harian by institution category
+  const syncBeneficiariesForDate = async (
+    date: string,
+    forceApply = false,
+    withToast = false
+  ) => {
+    if (!date) return;
+    const seq = ++beneficiaryFetchSeqRef.current;
+    if (forceApply) setIsSyncingBeneficiaries(true);
+
+    let effectiveRecords: DailyBeneficiaryRecord[] = [];
+    let statusLock: 'DRAFT' | 'FINAL' | 'NONE' = 'NONE';
+
+    try {
+      const res = await fetch(`/api/v1/penerima-manfaat/by-date?tanggal=${encodeURIComponent(date)}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.records)) {
+          effectiveRecords = json.records;
+          statusLock =
+            effectiveRecords.length > 0
+              ? (json.summary?.statusLock === 'FINAL' || (!json.isDraft && json.hasPlanning) ? 'FINAL' : 'DRAFT')
+              : 'NONE';
+        }
+      }
+    } catch {
+      // Fallback to realtimeBeneficiaries below
+    }
+
+    if (effectiveRecords.length === 0 && Array.isArray(realtimeBeneficiaries)) {
+      const rtFiltered = realtimeBeneficiaries.filter((r) => r.tanggal === date);
+      if (rtFiltered.length > 0) {
+        effectiveRecords = rtFiltered;
+        const allFinal = rtFiltered.every((r) => r.status === 'FINAL');
+        statusLock = allFinal ? 'FINAL' : 'DRAFT';
+      }
+    }
+
+    if (seq !== beneficiaryFetchSeqRef.current) return;
+
+    const agg = aggregateBeneficiaryRecordsToSasaran(effectiveRecords);
+    const found = effectiveRecords.length > 0;
+    setBeneficiarySyncInfo({
+      loaded: true,
+      found,
+      statusLock,
+      activeInstitutionCount: agg.activeInstitutionCount,
+      liburFullCount: agg.liburFullCount,
+      totalDistribusi: agg.totalDistribusi,
+      sasaran: agg.sasaran,
+      institutionsByBucket: agg.institutionsByBucket,
+    });
+
+    const existingRecord = !editingId ? records.find((r) => r.tanggalOperasional === date) : undefined;
+    const existingHasSasaran =
+      Boolean(existingRecord?.sasaran && sumSasaranDistribusi(normalizeSasaran(existingRecord.sasaran)) > 0);
+
+    if (forceApply) {
+      setSasaranForm(agg.sasaran);
+      if (withToast) {
+        if (found) {
+          showToast(
+            `Data Sasaran berhasil disinkronkan dari Penerima Manfaat Harian (${agg.activeInstitutionCount} lembaga aktif, total ${formatRibuanId(agg.totalDistribusi)} porsi).`,
+            'success'
+          );
+        } else {
+          showToast(
+            `Belum ada data Penerima Manfaat Harian untuk tanggal ${formatTanggalIndo(date).formatted}.`,
+            'info'
+          );
+        }
+      }
+    } else if (!editingId && !existingHasSasaran) {
+      setSasaranForm(found ? agg.sasaran : { ...EMPTY_MENU_HARIAN_SASARAN });
+    }
+
+    if (forceApply) setIsSyncingBeneficiaries(false);
+  };
+
+  const handleManualSyncMasterMenu = async () => {
+    setIsSyncingMasterMenu(true);
+    try {
+      await waitForOperationalHydration();
+      setAvailableSiklusDates(getAllAvailableSiklusDates());
+      applySiklusDataForDate(tanggalOperasional, true, true);
+    } finally {
+      setIsSyncingMasterMenu(false);
     }
   };
 
   // Sync automatically on date change
   useEffect(() => {
-    applySiklusDataForDate(tanggalOperasional);
+    const isSameDate = prevSyncDateRef.current === tanggalOperasional;
+    prevSyncDateRef.current = tanggalOperasional;
+    applySiklusDataForDate(tanggalOperasional, false, isSameDate);
+    void syncBeneficiariesForDate(tanggalOperasional, false, false);
   }, [tanggalOperasional]);
 
-  // Sync in real time when Siklus Menu is saved in another component/tab
+  // Ensure initial hydration of Master Menu & Siklus Menu reflects immediately
   useEffect(() => {
-    const handleSiklusUpdated = () => {
+    let active = true;
+    void waitForOperationalHydration().then(() => {
+      if (!active) return;
       setAvailableSiklusDates(getAllAvailableSiklusDates());
-      applySiklusDataForDate(tanggalOperasional, false);
+      applySiklusDataForDate(tanggalOperasional, false, true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Re-sync beneficiaries when realtime Firestore dailyBeneficiaryRecords updates
+  useEffect(() => {
+    if (!realtimeBeneficiaries) return;
+    void syncBeneficiariesForDate(tanggalOperasional, false, false);
+  }, [realtimeBeneficiaries]);
+
+  // Sync in real time when Master Menu or Siklus Menu is updated in another module/tab
+  useEffect(() => {
+    const handleMenuSourcesUpdated = () => {
+      setAvailableSiklusDates(getAllAvailableSiklusDates());
+      applySiklusDataForDate(tanggalOperasional, false, true);
     };
 
-    window.addEventListener('sppg_siklus_menu_changed', handleSiklusUpdated);
-    window.addEventListener('storage', handleSiklusUpdated);
+    const unsubMaster = subscribeOperationalSlice('masterMenus', handleMenuSourcesUpdated);
+    const unsubSiklus = subscribeOperationalSlice('siklusCycles', handleMenuSourcesUpdated);
+    window.addEventListener('sppg-master-menu-updated', handleMenuSourcesUpdated);
+    window.addEventListener('sppg_siklus_menu_changed', handleMenuSourcesUpdated);
+    window.addEventListener('storage', handleMenuSourcesUpdated);
     return () => {
-      window.removeEventListener('sppg_siklus_menu_changed', handleSiklusUpdated);
-      window.removeEventListener('storage', handleSiklusUpdated);
+      unsubMaster();
+      unsubSiklus();
+      window.removeEventListener('sppg-master-menu-updated', handleMenuSourcesUpdated);
+      window.removeEventListener('sppg_siklus_menu_changed', handleMenuSourcesUpdated);
+      window.removeEventListener('storage', handleMenuSourcesUpdated);
     };
-  }, [tanggalOperasional]);
+  }, [tanggalOperasional, editingId, records]);
 
   // Combine component helper into namaMenu when user fills helper inputs
   const applyKomponenToNamaMenu = () => {
@@ -603,7 +824,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-    applySiklusDataForDate(todayStr, true);
+    applySiklusDataForDate(todayStr, true, false);
+    void syncBeneficiariesForDate(todayStr, true, false);
   };
 
   const handleEditRecord = (rec: MenuHarianRecord) => {
@@ -1544,21 +1766,46 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
           {/* RINCIAN HARGA ITEM PORSI KECIL & PORSI BESAR                 */}
           {/* ============================================================ */}
           <div className="space-y-4 pt-2 border-t border-slate-200/80 dark:border-slate-800">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Coins className="w-4 h-4 text-amber-500" />
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                  Rincian Harga Item Menu (Porsi Kecil &amp; Porsi Besar)
-                </h3>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Coins className="w-4 h-4 text-amber-500" />
+                  <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                    Rincian Harga Item Menu (Porsi Kecil &amp; Porsi Besar)
+                  </h3>
+                  {masterDishSync.found ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      Sinkron {masterDishSync.source === 'master_menu' ? 'Master Menu' : 'Siklus Menu'} ({masterDishSync.dishes.length} item)
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                      Master Menu tanggal ini kosong
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Isian nama item Porsi Kecil &amp; Porsi Besar otomatis terhubung dengan Master Menu tanggal operasional (harga tetap tersimpan saat sinkronisasi).
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyKecilToBesar}
-                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Salin Daftar Item Porsi Kecil ke Porsi Besar</span>
-              </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleManualSyncMasterMenu()}
+                  disabled={isSyncingMasterMenu}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingMasterMenu ? 'animate-spin' : ''}`} />
+                  <span>Sinkronkan Master Menu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyKecilToBesar}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salin Daftar Item Porsi Kecil ke Porsi Besar</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -1746,34 +1993,89 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
           {/* DATA SASARAN PENERIMA & TOTAL DISTRIBUSI                     */}
           {/* ============================================================ */}
           <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/50 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-900/60 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                  Data Sasaran Penerima Manfaat
-                </h3>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Users className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                    Data Sasaran Penerima Manfaat
+                  </h3>
+                  {beneficiarySyncInfo.found ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      Penerima Manfaat Harian ({beneficiarySyncInfo.statusLock}) &bull; {beneficiarySyncInfo.activeInstitutionCount} lembaga aktif
+                    </span>
+                  ) : beneficiarySyncInfo.loaded ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                      Data Penerima Manfaat Harian belum ada
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Otomatis terhubung dengan Penerima Manfaat Harian sesuai jenis lembaga (PAUD/TK, SD/MI, SMP/MTs, SMA/SMK/MA, Balita, Bumil/Busui).
+                  {beneficiarySyncInfo.liburFullCount > 0 && ` (${beneficiarySyncInfo.liburFullCount} lembaga Libur Full tidak dihitung)`}
+                </p>
               </div>
-              <div className="px-3.5 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-extrabold inline-flex items-center gap-2 self-start sm:self-center tabular-nums shadow-xs">
-                <span>Total Distribusi:</span>
-                <span>{formatRibuanId(totalDistribusiLive)} porsi</span>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void syncBeneficiariesForDate(tanggalOperasional, true, true)}
+                  disabled={isSyncingBeneficiaries}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBeneficiaries ? 'animate-spin' : ''}`} />
+                  <span>Sinkronkan Penerima Manfaat</span>
+                </button>
+                <div className="px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 tabular-nums shadow-xs">
+                  <span>Total Distribusi:</span>
+                  <span>{formatRibuanId(totalDistribusiLive)} porsi</span>
+                </div>
               </div>
             </div>
 
+            {beneficiarySyncInfo.found &&
+              totalDistribusiLive !== beneficiarySyncInfo.totalDistribusi && (
+                <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-900/70 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <span className="text-amber-900 dark:text-amber-200 font-semibold">
+                    Data Penerima Manfaat Harian terbaru mencatat total{' '}
+                    <strong className="tabular-nums">{formatRibuanId(beneficiarySyncInfo.totalDistribusi)} porsi</strong>.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSasaranForm(beneficiarySyncInfo.sasaran)}
+                    className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Terapkan Data Terbaru
+                  </button>
+                </div>
+              )}
+
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {[
-                { key: 'tk', label: 'TK' },
-                { key: 'sd', label: 'SD' },
-                { key: 'smp', label: 'SMP' },
-                { key: 'sma', label: 'SMA' },
-                { key: 'balita', label: 'Balita' },
-                { key: 'bumil_busui', label: 'Bumil/Busui' },
+                { key: 'tk', label: 'TK', hint: 'PAUD / TK / RA' },
+                { key: 'sd', label: 'SD', hint: 'SD / MI' },
+                { key: 'smp', label: 'SMP', hint: 'SMP / MTs' },
+                { key: 'sma', label: 'SMA', hint: 'SMA / SMK / MA' },
+                { key: 'balita', label: 'Balita', hint: 'Posyandu / 3B' },
+                { key: 'bumil_busui', label: 'Bumil/Busui', hint: 'Posyandu / 3B' },
               ].map((field) => {
                 const k = field.key as keyof MenuHarianSasaran;
+                const matchedInstitutions = beneficiarySyncInfo.institutionsByBucket[k] || [];
                 return (
                   <div key={field.key} className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                      {field.label}
-                    </label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        {field.label}
+                      </label>
+                      {matchedInstitutions.length > 0 && (
+                        <span
+                          className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400"
+                          title={matchedInstitutions.join(', ')}
+                        >
+                          {matchedInstitutions.length} lbg
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="number"
                       min="0"
@@ -1787,6 +2089,9 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                       placeholder="0"
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
+                    <span className="block text-[10px] text-slate-400 truncate">
+                      {matchedInstitutions.length > 0 ? matchedInstitutions.join(', ') : field.hint}
+                    </span>
                   </div>
                 );
               })}

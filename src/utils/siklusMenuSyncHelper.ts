@@ -298,6 +298,54 @@ export function getSiklusMenuForDate(dateStr: string): SyncedSiklusData {
   };
 }
 
+export interface MasterMenuDishesResult {
+  found: boolean;
+  tanggal: string;
+  dishes: string[];
+  source: 'master_menu' | 'siklus_menu' | 'none';
+}
+
+/**
+ * Retrieve ordered dish names from Master Menu for a given operational date,
+ * falling back to Siklus Menu dishes if Master Menu does not have an entry.
+ */
+export function getMasterMenuDishesForDate(dateStr: string): MasterMenuDishesResult {
+  if (!dateStr) {
+    return { found: false, tanggal: '', dishes: [], source: 'none' };
+  }
+
+  const masterMenus = loadMasterMenus();
+  const matchedMaster = masterMenus.find((m) => m.tanggalPelaksanaan === dateStr);
+  const masterItems = (matchedMaster?.menuItems || [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+
+  if (masterItems.length > 0) {
+    return {
+      found: true,
+      tanggal: dateStr,
+      dishes: masterItems,
+      source: 'master_menu',
+    };
+  }
+
+  const syncedSiklus = getSiklusMenuForDate(dateStr);
+  const siklusDishes = (syncedSiklus.dishesList || [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+
+  if (siklusDishes.length > 0) {
+    return {
+      found: true,
+      tanggal: dateStr,
+      dishes: siklusDishes,
+      source: 'siklus_menu',
+    };
+  }
+
+  return { found: false, tanggal: dateStr, dishes: [], source: 'none' };
+}
+
 /**
  * Get all available dates that have Siklus Menu or Master Menu data configured.
  */

@@ -1,4 +1,9 @@
-import { MenuHarianHargaItem, MenuHarianRecord, MenuHarianSasaran } from '../types';
+import {
+  DailyBeneficiaryRecord,
+  MenuHarianHargaItem,
+  MenuHarianRecord,
+  MenuHarianSasaran,
+} from '../types';
 
 export const DEFAULT_MENU_HARIAN_IDENTITY = {
   namaSppg: 'SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN 001',
@@ -86,6 +91,234 @@ export function sumSasaranDistribusi(sasaran: MenuHarianSasaran): number {
     (Number(sasaran.balita) || 0) +
     (Number(sasaran.bumil_busui) || 0)
   );
+}
+
+/**
+ * Merge Master Menu dish names into a price item row list (for Porsi Kecil or Porsi Besar),
+ * preserving existing entered prices when item names match (or by index on same-date sync).
+ */
+export function mergeMasterDishesIntoPriceRows<
+  T extends { rowId: string; nama: string; harga: string }
+>(
+  dishes: string[],
+  currentRows: T[],
+  createRow: (nama: string, harga: string) => T,
+  allowIndexFallback: boolean
+): T[] {
+  const cleaned = dishes.map((d) => String(d || '').trim()).filter(Boolean);
+  if (cleaned.length === 0) {
+    return [createRow('', '')];
+  }
+
+  const priceByNormalizedName = new Map<string, string>();
+  currentRows.forEach((row) => {
+    const key = row.nama.trim().toLowerCase();
+    if (key && row.harga && !priceByNormalizedName.has(key)) {
+      priceByNormalizedName.set(key, row.harga);
+    }
+  });
+
+  return cleaned.map((dishName, idx) => {
+    const key = dishName.toLowerCase();
+    let preservedHarga = priceByNormalizedName.get(key) || '';
+    if (!preservedHarga && allowIndexFallback && currentRows[idx]?.harga) {
+      preservedHarga = currentRows[idx].harga;
+    }
+    return createRow(dishName, preservedHarga);
+  });
+}
+
+export interface AggregatedBeneficiarySasaranResult {
+  sasaran: MenuHarianSasaran;
+  totalDistribusi: number;
+  activeInstitutionCount: number;
+  liburFullCount: number;
+  institutionsByBucket: Record<keyof MenuHarianSasaran, string[]>;
+}
+
+function classifyNon3BInstitutionKey(
+  rawCat: string,
+  groupNama: string,
+  instNama: string
+): keyof MenuHarianSasaran {
+  const cat = rawCat.trim().toLowerCase();
+  const combined = `${rawCat} ${groupNama} ${instNama}`.toLowerCase();
+
+  if (
+    cat === 'paud / tk / ra' ||
+    combined.includes('paud') ||
+    combined.includes('taman kanak') ||
+    /\btk\b/.test(combined) ||
+    /\bra\b/.test(combined) ||
+    /\bkb\b/.test(combined)
+  ) {
+    return 'tk';
+  }
+
+  if (
+    cat === 'smp / mts' ||
+    combined.includes('smp') ||
+    combined.includes('mts')
+  ) {
+    return 'smp';
+  }
+
+  if (
+    cat === 'sma / smk / ma' ||
+    combined.includes('sma') ||
+    combined.includes('smk') ||
+    combined.includes('aliyah') ||
+    /\bma\b/.test(combined)
+  ) {
+    return 'sma';
+  }
+
+  if (
+    cat === 'sd / mi' ||
+    combined.includes('sekolah dasar') ||
+    combined.includes('madrasah ibtidaiyah') ||
+    /\bsd\b/.test(combined) ||
+    /\bsdn\b/.test(combined) ||
+    /\bmi\b/.test(combined) ||
+    /\bmin\b/.test(combined) ||
+    /\bmis\b/.test(combined)
+  ) {
+    return 'sd';
+  }
+
+  if (cat === 'pondok pesantren' || combined.includes('pesantren') || combined.includes('ponpes')) {
+    return 'sma';
+  }
+
+  return 'sd';
+}
+
+/**
+ * Aggregate DailyBeneficiaryRecord[] from Penerima Manfaat Harian into Menu Harian
+ * sasaran buckets (`tk`, `sd`, `smp`, `sma`, `balita`, `bumil_busui`) by institution type (`kategoriLembaga`).
+ */
+export function aggregateBeneficiaryRecordsToSasaran(
+  records: DailyBeneficiaryRecord[]
+): AggregatedBeneficiarySasaranResult {
+  const sasaran: MenuHarianSasaran = { ...EMPTY_MENU_HARIAN_SASARAN };
+  const institutionsByBucket: Record<keyof MenuHarianSasaran, string[]> = {
+    tk: [],
+    sd: [],
+    smp: [],
+    sma: [],
+    balita: [],
+    bumil_busui: [],
+  };
+
+  let activeInstitutionCount = 0;
+  let liburFullCount = 0;
+
+  if (!Array.isArray(records) || records.length === 0) {
+    return {
+      sasaran,
+      totalDistribusi: 0,
+      activeInstitutionCount: 0,
+      liburFullCount: 0,
+      institutionsByBucket,
+    };
+  }
+
+  records.forEach((rec) => {
+    const totalPenerima = Math.max(0, Math.round(Number(rec.totalPenerima) || 0));
+    if (
+      rec.statusKbm === 'Libur Full' ||
+      rec.catatan?.includes('Libur Full') ||
+      totalPenerima === 0
+    ) {
+      liburFullCount += 1;
+      return;
+    }
+
+    activeInstitutionCount += 1;
+    const rawCat = String(rec.kategoriLembaga || '').trim();
+    const groupNama = String(rec.groupNama || '').trim();
+    const instNama = String(rec.namaInstansi || '').trim();
+    const upperCat = rawCat.toUpperCase();
+    const upperGroup = groupNama.toUpperCase();
+    const lowerInst = instNama.toLowerCase();
+
+    const rs = rec.rincianSasaran;
+    const bd: Record<string, any> = rec.breakdownKelas || rs?.breakdownKelas || {};
+
+    const is3B =
+      upperCat.includes('3B') ||
+      upperGroup.includes('3B') ||
+      lowerInst.includes('posyandu') ||
+      lowerInst.includes('3b') ||
+      rawCat === 'Balita / Posyandu' ||
+      rawCat === 'Bumil & Busui' ||
+      rec.kategori === 'Balita' ||
+      rec.kategori === 'Ibu Hamil' ||
+      rec.kategori === 'Ibu Menyusui' ||
+      upperGroup.includes('BALITA') ||
+      upperGroup.includes('HAMIL') ||
+      upperGroup.includes('MENYUSUI') ||
+      upperGroup.includes('BUMIL') ||
+      upperGroup.includes('BUSUI');
+
+    if (is3B) {
+      const balitaBd =
+        (Number(bd.balita511_l) || 0) +
+        (Number(bd.balita511_p) || 0) +
+        (Number(bd.balita1259_l) || 0) +
+        (Number(bd.balita1259_p) || 0) ||
+        (Number(bd.baduta) || 0) + (Number(bd.balita) || 0);
+      let balitaVal = Math.max(0, Math.round(Number(rs?.balita) || balitaBd || 0));
+
+      const bumilBd = Number(bd.bumil_w ?? bd.bumil) || 0;
+      const busuiBd = Number(bd.busui_w ?? bd.busui) || 0;
+      const rsBumilBusui = (Number(rs?.ibuHamil) || 0) + (Number(rs?.ibuMenyusui) || 0);
+      let bumilBusuiVal = Math.max(0, Math.round(rsBumilBusui || (bumilBd + busuiBd) || 0));
+
+      if (rawCat === 'Balita / Posyandu' && bumilBusuiVal === 0) {
+        balitaVal = balitaVal || totalPenerima;
+      } else if (rawCat === 'Bumil & Busui' && balitaVal === 0) {
+        bumilBusuiVal = bumilBusuiVal || totalPenerima;
+      } else if (balitaVal === 0 && bumilBusuiVal === 0) {
+        if (
+          rec.kategori === 'Ibu Hamil' ||
+          rec.kategori === 'Ibu Menyusui' ||
+          upperGroup.includes('HAMIL') ||
+          upperGroup.includes('MENYUSUI') ||
+          lowerInst.includes('hamil') ||
+          lowerInst.includes('menyusui')
+        ) {
+          bumilBusuiVal = totalPenerima;
+        } else {
+          balitaVal = totalPenerima;
+        }
+      }
+
+      if (balitaVal > 0) {
+        sasaran.balita += balitaVal;
+        if (instNama) institutionsByBucket.balita.push(`${instNama} (${balitaVal})`);
+      }
+      if (bumilBusuiVal > 0) {
+        sasaran.bumil_busui += bumilBusuiVal;
+        if (instNama) institutionsByBucket.bumil_busui.push(`${instNama} (${bumilBusuiVal})`);
+      }
+      return;
+    }
+
+    const bucket = classifyNon3BInstitutionKey(rawCat, groupNama, instNama);
+    sasaran[bucket] += totalPenerima;
+    if (instNama) {
+      institutionsByBucket[bucket].push(`${instNama} (${totalPenerima})`);
+    }
+  });
+
+  return {
+    sasaran,
+    totalDistribusi: sumSasaranDistribusi(sasaran),
+    activeInstitutionCount,
+    liburFullCount,
+    institutionsByBucket,
+  };
 }
 
 export function extractGiziNumbers(rec: MenuHarianRecord) {
