@@ -12,9 +12,7 @@ import {
 } from './akuntanDocGenerator';
 import {
   fetchMasterDivisiList,
-  resolveGiziReportSigners,
-  buildOfficialTwoColumnSignatureHtml,
-  drawOfficialTwoColumnSignaturePdf
+  resolveGiziReportSigners
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
 
@@ -75,6 +73,86 @@ const escapeHtml = (str: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 
+const formatParenSignerName = (name: string): string => {
+  const clean = String(name || '').trim();
+  if (!clean) return '(-)';
+  if (clean.startsWith('(') && clean.endsWith(')')) return clean;
+  return `(${clean})`;
+};
+
+const PEMERIKSA_EMPTY_NAME = '( .................................... )';
+
+const buildOrganoleptikSignatureHtml = (
+  signers: ReturnType<typeof resolveGiziReportSigners>,
+  gapHeightPx = 54
+): string => {
+  const pengawas = signers.col1;
+  const kepala = signers.col2;
+
+  const pengawasImgHtml = `
+    ${
+      pengawas.stampImageUrl
+        ? `<img src="${escapeHtml(pengawas.stampImageUrl)}" alt="Stempel" style="max-height: ${Math.max(36, gapHeightPx - 6)}px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 48px; z-index: 1;" />`
+        : ''
+    }
+    ${
+      pengawas.signatureImageUrl
+        ? `<img src="${escapeHtml(pengawas.signatureImageUrl)}" alt="TTD ${escapeHtml(pengawas.nama)}" style="max-height: ${Math.max(36, gapHeightPx - 6)}px; max-width: 130px; object-fit: contain; position: relative; z-index: 2;" />`
+        : ''
+    }
+  `;
+
+  const kepalaImgHtml = `
+    ${
+      kepala.stampImageUrl
+        ? `<img src="${escapeHtml(kepala.stampImageUrl)}" alt="Stempel" style="max-height: ${Math.max(36, gapHeightPx - 6)}px; max-width: 52px; object-fit: contain; opacity: 0.78; position: absolute; left: 54%; transform: translateX(-50%); z-index: 1;" />`
+        : ''
+    }
+    ${
+      kepala.signatureImageUrl
+        ? `<img src="${escapeHtml(kepala.signatureImageUrl)}" alt="TTD ${escapeHtml(kepala.nama)}" style="max-height: ${Math.max(36, gapHeightPx - 6)}px; max-width: 130px; object-fit: contain; position: relative; z-index: 2;" />`
+        : ''
+    }
+  `;
+
+  return `
+    <div class="organoleptik-sig-block" style="width: 100%; margin-top: 22px; page-break-inside: avoid; font-size: 10pt; color: #0f172a; font-family: &quot;Times New Roman&quot;, Times, serif;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; width: 100%;">
+        <div style="text-align: left; display: flex; flex-direction: column; align-items: flex-start; min-width: 200px;">
+          <div style="line-height: 1.38;">
+            <div style="font-weight: 400;">${escapeHtml(pengawas.roleLabel)}</div>
+            <div style="font-weight: 400;">${escapeHtml(pengawas.jabatan)}</div>
+          </div>
+          <div style="position: relative; height: ${gapHeightPx}px; width: 100%; display: flex; align-items: center; justify-content: flex-start; margin: 4px 0;">
+            ${pengawasImgHtml}
+          </div>
+          <div style="font-weight: 700; text-align: left;">${escapeHtml(formatParenSignerName(pengawas.nama))}</div>
+        </div>
+
+        <div style="text-align: center; display: flex; flex-direction: column; align-items: center; min-width: 210px;">
+          <div style="line-height: 1.38;">
+            <div style="font-weight: 400;">&nbsp;</div>
+            <div style="font-weight: 400;">Pemeriksa</div>
+          </div>
+          <div style="position: relative; height: ${gapHeightPx}px; width: 100%; margin: 4px 0;"></div>
+          <div style="font-weight: 700; text-align: center; white-space: nowrap;">${PEMERIKSA_EMPTY_NAME}</div>
+        </div>
+      </div>
+
+      <div style="margin-top: 22px; width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center;">
+        <div style="line-height: 1.38; text-align: center;">
+          <div style="font-weight: 400;">Mengetahui</div>
+          <div style="font-weight: 400;">${escapeHtml(kepala.jabatan)}</div>
+        </div>
+        <div style="position: relative; height: ${gapHeightPx}px; width: 220px; display: flex; align-items: center; justify-content: center; margin: 4px 0;">
+          ${kepalaImgHtml}
+        </div>
+        <div style="font-weight: 700; text-align: center;">${escapeHtml(formatParenSignerName(kepala.nama))}</div>
+      </div>
+    </div>
+  `;
+};
+
 /**
  * Generates an isolated A4 portrait HTML document containing ONLY the
  * Checklist Uji Organoleptik attachment (starting strictly from Kop Surat)
@@ -88,12 +166,7 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
   const kopHtml = buildMasterKopHtml(config, logoSrc);
   const divisiList = await fetchMasterDivisiList();
   const officialSigners = resolveGiziReportSigners(divisiList, config);
-  const sigBlockHtml = buildOfficialTwoColumnSignatureHtml(officialSigners, {
-    marginTopPx: 22,
-    fontSizePt: '10pt',
-    gapHeightPx: 54,
-    fontFamily: '"Times New Roman", Times, serif'
-  });
+  const sigBlockHtml = buildOrganoleptikSignatureHtml(officialSigners, 54);
 
   const displayRows =
     data.rows.length > 0
@@ -615,17 +688,76 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
     ny += 4.2;
   }
 
-  // 6. Tanda Tangan (2-kolom Pengawas Gizi & Kepala SPPG sinkron Master Divisi)
-  drawOfficialTwoColumnSignaturePdf(doc, officialSigners, {
-    startY: Math.max(ny + 8, 218),
-    marginLeft: marginX,
-    marginRight: marginX,
-    bottomMargin: 14,
-    fontName: 'times',
-    fontSize: 10,
-    signatureSpaceMm: 20,
-    onAddPage: () => kopCtrl.ensureKopOnCurrentPage() + 2
-  });
+  // 6. Tanda Tangan: Pengawas Gizi (kiri), Pemeriksa (kanan, titik-titik), Kepala SPPG (paling bawah tengah)
+  const pengawas = officialSigners.col1;
+  const kepala = officialSigners.col2;
+  const sigSpaceMm = 18;
+  const totalSigHeightMm = 66;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const bottomMargin = 14;
+
+  let sigY = ny + 7;
+  if (sigY + totalSigHeightMm > pageHeight - bottomMargin) {
+    doc.addPage();
+    sigY = kopCtrl.ensureKopOnCurrentPage() + 4;
+  }
+
+  const labelY = sigY;
+  const jabatanY = labelY + 4.5;
+  const nameY = jabatanY + sigSpaceMm;
+  const rightCenterX = pageWidth - marginX - 28;
+  const centerX = pageWidth / 2;
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(10);
+
+  // Kiri: Pengawas Gizi (seperti yang sudah ada)
+  doc.setFont('times', 'normal');
+  doc.text(pengawas.roleLabel, marginX, labelY);
+  doc.text(pengawas.jabatan, marginX, jabatanY);
+
+  if (pengawas.signatureImageUrl) {
+    try {
+      const sigPng = await loadImageAsPngDataUrl(pengawas.signatureImageUrl);
+      if (sigPng) {
+        doc.addImage(sigPng, 'PNG', marginX, jabatanY + 2, 26, Math.max(10, sigSpaceMm - 5));
+      }
+    } catch {
+      // ignore invalid signature image
+    }
+  }
+
+  doc.setFont('times', 'bold');
+  doc.text(formatParenSignerName(pengawas.nama), marginX, nameY);
+
+  // Kanan: Pemeriksa (nama kosong dikasih titik-titik)
+  doc.setFont('times', 'normal');
+  doc.text('Pemeriksa', rightCenterX, jabatanY, { align: 'center' });
+  doc.setFont('times', 'bold');
+  doc.text(PEMERIKSA_EMPTY_NAME, rightCenterX, nameY, { align: 'center' });
+
+  // Paling bawah di tengah: Kepala SPPG
+  const kLabelY = nameY + 10;
+  const kJabatanY = kLabelY + 4.5;
+  const kNameY = kJabatanY + sigSpaceMm;
+
+  doc.setFont('times', 'normal');
+  doc.text('Mengetahui', centerX, kLabelY, { align: 'center' });
+  doc.text(kepala.jabatan, centerX, kJabatanY, { align: 'center' });
+
+  if (kepala.signatureImageUrl) {
+    try {
+      const kSigPng = await loadImageAsPngDataUrl(kepala.signatureImageUrl);
+      if (kSigPng) {
+        doc.addImage(kSigPng, 'PNG', centerX - 13, kJabatanY + 2, 26, Math.max(10, sigSpaceMm - 5));
+      }
+    } catch {
+      // ignore invalid signature image
+    }
+  }
+
+  doc.setFont('times', 'bold');
+  doc.text(formatParenSignerName(kepala.nama), centerX, kNameY, { align: 'center' });
 
   const fileDate = data.tanggalPemeriksaan || new Date().toISOString().split('T')[0];
   doc.save(`Checklist_Uji_Organoleptik_${fileDate}.pdf`);

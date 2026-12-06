@@ -16,11 +16,15 @@ import { generateUniqueDocId } from '../../lib/firestoreHelper';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import { safeParseJson } from '../../lib/safeJson';
 import { MasterMenuRecord } from '../../types/masterMenu';
+import { MasterDivisi } from '../../types';
 import { printOrganoleptikA4, downloadOrganoleptikPdf } from '../../utils/organoleptikPdfHelper';
+import {
+  fetchMasterDivisiList,
+  resolveGiziReportSigners
+} from '../../utils/divisiDistribusiHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { PrintableReportShell } from '../document/PrintableReportShell';
-import { DocumentSignatures } from '../document/DocumentSignatures';
 
 export interface OrganoleptikRow {
   no: number;
@@ -64,6 +68,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
   const { config: docTemplateConfig } = useDocumentTemplate();
   const [activeTab, setActiveTab] = useState<'form' | 'print' | 'riwayat'>('form');
   const [records, setRecords] = useState<OrganoleptikRecord[]>([]);
+  const [divisiList, setDivisiList] = useState<MasterDivisi[]>([]);
 
   const [editingId, setEditingId] = useState<string>('');
   const [namaPemeriksa, setNamaPemeriksa] = useState<string>('');
@@ -75,6 +80,41 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
   const [kesimpulan, setKesimpulan] = useState<'Aman dikonsumsi' | 'Tidak aman dikonsumsi'>('Aman dikonsumsi');
 
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadDivisi = (force = false) => {
+      fetchMasterDivisiList(force).then((list) => {
+        if (mounted && Array.isArray(list)) {
+          setDivisiList(list);
+        }
+      });
+    };
+    loadDivisi(false);
+    const onDivisiRefresh = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ collection?: string }>).detail;
+      if (!detail?.collection || detail.collection === 'divisi') {
+        loadDivisi(true);
+      }
+    };
+    window.addEventListener('sppg-mysql-collection-refresh', onDivisiRefresh);
+    return () => {
+      mounted = false;
+      window.removeEventListener('sppg-mysql-collection-refresh', onDivisiRefresh);
+    };
+  }, []);
+
+  const officialSigners = React.useMemo(
+    () => resolveGiziReportSigners(divisiList, docTemplateConfig),
+    [divisiList, docTemplateConfig]
+  );
+
+  const formatParenSignerName = (name?: string) => {
+    const clean = String(name || '').trim();
+    if (!clean) return '(-)';
+    if (clean.startsWith('(') && clean.endsWith(')')) return clean;
+    return `(${clean})`;
+  };
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToast({ text, type });
@@ -662,8 +702,82 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
             </div>
           </div>
 
-          {/* Tanda Tangan */}
-          <DocumentSignatures documentTypeId="laporan-gizi" className="mt-6 pt-2" />
+          {/* Tanda Tangan: Pengawas Gizi (Kiri), Pemeriksa (Kanan, nama kosong titik-titik), Kepala SPPG (Paling Bawah Tengah) */}
+          <div className="w-full mt-6 pt-2 page-break-inside-avoid text-slate-900 text-xs">
+            <div className="flex flex-row justify-between items-start gap-6 w-full">
+              {/* Sebelah Kiri: Pengawas Gizi */}
+              <div className="flex flex-col items-start text-left min-w-[160px]">
+                <div className="leading-snug text-slate-900">
+                  <span className="block font-normal">{officialSigners.col1.roleLabel}</span>
+                  <span className="block font-normal">{officialSigners.col1.jabatan}</span>
+                </div>
+
+                <div className="h-14 my-1.5 w-full flex items-center justify-start relative">
+                  {officialSigners.col1.stampImageUrl && (
+                    <img
+                      src={officialSigners.col1.stampImageUrl}
+                      alt="Cap Resmi SPPG"
+                      className="max-h-12 max-w-12 object-contain opacity-80 pointer-events-none absolute left-10 z-0"
+                    />
+                  )}
+                  {officialSigners.col1.signatureImageUrl && (
+                    <img
+                      src={officialSigners.col1.signatureImageUrl}
+                      alt={`Tanda Tangan ${officialSigners.col1.nama}`}
+                      className="max-h-12 max-w-[130px] object-contain relative z-10"
+                    />
+                  )}
+                </div>
+
+                <div className="font-bold text-slate-950 text-left">
+                  {formatParenSignerName(officialSigners.col1.nama)}
+                </div>
+              </div>
+
+              {/* Sebelah Kanan: Pemeriksa (nama kosong dikasih titik-titik) */}
+              <div className="flex flex-col items-center text-center min-w-[175px]">
+                <div className="leading-snug text-slate-900">
+                  <span className="block font-normal">&nbsp;</span>
+                  <span className="block font-normal">Pemeriksa</span>
+                </div>
+
+                <div className="h-14 my-1.5 w-full" />
+
+                <div className="font-bold text-slate-950 text-center whitespace-nowrap">
+                  ( .................................... )
+                </div>
+              </div>
+            </div>
+
+            {/* Paling Bawah Tengah: Kepala SPPG */}
+            <div className="mt-6 flex flex-col items-center text-center w-full">
+              <div className="leading-snug text-slate-900 text-center">
+                <span className="block font-normal">Mengetahui</span>
+                <span className="block font-normal">{officialSigners.col2.jabatan}</span>
+              </div>
+
+              <div className="h-14 my-1.5 w-52 flex items-center justify-center relative">
+                {officialSigners.col2.stampImageUrl && (
+                  <img
+                    src={officialSigners.col2.stampImageUrl}
+                    alt="Cap Resmi SPPG"
+                    className="max-h-12 max-w-12 object-contain opacity-80 pointer-events-none absolute left-1/2 translate-x-1 z-0"
+                  />
+                )}
+                {officialSigners.col2.signatureImageUrl && (
+                  <img
+                    src={officialSigners.col2.signatureImageUrl}
+                    alt={`Tanda Tangan ${officialSigners.col2.nama}`}
+                    className="max-h-12 max-w-[130px] object-contain relative z-10"
+                  />
+                )}
+              </div>
+
+              <div className="font-bold text-slate-950 text-center">
+                {formatParenSignerName(officialSigners.col2.nama)}
+              </div>
+            </div>
+          </div>
           </PrintableReportShell>
         </div>
       )}
