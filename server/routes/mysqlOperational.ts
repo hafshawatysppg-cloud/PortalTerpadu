@@ -54,13 +54,45 @@ router.post('/menu-harian', requireAuth, async (req: Request, res: Response) => 
       return;
     }
 
-    const imageUrl = sanitizeMysqlImageUrl(body.image_url ?? body.fotoMenuUrl);
+    const itemsPorsiKecil = Array.isArray(body.itemsPorsiKecil ?? body.items_porsi_kecil)
+      ? (body.itemsPorsiKecil ?? body.items_porsi_kecil).map((it: any) => ({
+          nama: String(it?.nama || '').trim(),
+          harga: Math.max(0, Math.round(Number(it?.harga) || 0)),
+        }))
+      : [];
+    const itemsPorsiBesar = Array.isArray(body.itemsPorsiBesar ?? body.items_porsi_besar)
+      ? (body.itemsPorsiBesar ?? body.items_porsi_besar).map((it: any) => ({
+          nama: String(it?.nama || '').trim(),
+          harga: Math.max(0, Math.round(Number(it?.harga) || 0)),
+        }))
+      : [];
+    const totalHargaKecil = itemsPorsiKecil.reduce((s: number, it: { harga: number }) => s + it.harga, 0);
+    const totalHargaBesar = itemsPorsiBesar.reduce((s: number, it: { harga: number }) => s + it.harga, 0);
+    const rawSasaran = body.sasaran || {};
+    const sasaran = {
+      tk: Math.max(0, Math.round(Number(rawSasaran.tk) || 0)),
+      sd: Math.max(0, Math.round(Number(rawSasaran.sd) || 0)),
+      smp: Math.max(0, Math.round(Number(rawSasaran.smp) || 0)),
+      sma: Math.max(0, Math.round(Number(rawSasaran.sma) || 0)),
+      balita: Math.max(0, Math.round(Number(rawSasaran.balita) || 0)),
+      bumil_busui: Math.max(0, Math.round(Number(rawSasaran.bumil_busui ?? rawSasaran.bumilBusui) || 0)),
+    };
+    const totalDistribusi =
+      sasaran.tk + sasaran.sd + sasaran.smp + sasaran.sma + sasaran.balita + sasaran.bumil_busui;
+
+    const imageUrl = sanitizeMysqlImageUrl(body.image_url ?? body.fotoMenuUrl ?? body.foto_menu);
     const id = String(body.id || `MENU-${Date.now()}`);
     const record = {
       ...body,
       id,
       namaMenu,
-      tanggalOperasional: String(body.tanggalOperasional || body.tanggal_operasional || new Date().toISOString().split('T')[0]),
+      tanggalOperasional: String(body.tanggalOperasional || body.tanggal_operasional || body.tanggal || new Date().toISOString().split('T')[0]),
+      itemsPorsiKecil,
+      itemsPorsiBesar,
+      totalHargaKecil,
+      totalHargaBesar,
+      sasaran,
+      totalDistribusi,
       fotoMenuUrl: imageUrl,
       image_url: imageUrl,
     };
@@ -88,11 +120,45 @@ router.put('/menu-harian/:id', requireAuth, async (req: Request, res: Response) 
     const { id } = req.params;
     const body = req.body || {};
     const existing = dbStore.menuHarian.find((m) => m.id === id);
-    const imageUrl = sanitizeMysqlImageUrl(body.image_url ?? body.fotoMenuUrl ?? existing?.fotoMenuUrl);
+    const imageUrl = sanitizeMysqlImageUrl(body.image_url ?? body.fotoMenuUrl ?? body.foto_menu ?? existing?.fotoMenuUrl);
+
+    const itemsPorsiKecil = Array.isArray(body.itemsPorsiKecil ?? body.items_porsi_kecil ?? existing?.itemsPorsiKecil)
+      ? (body.itemsPorsiKecil ?? body.items_porsi_kecil ?? existing?.itemsPorsiKecil).map((it: any) => ({
+          nama: String(it?.nama || '').trim(),
+          harga: Math.max(0, Math.round(Number(it?.harga) || 0)),
+        }))
+      : [];
+    const itemsPorsiBesar = Array.isArray(body.itemsPorsiBesar ?? body.items_porsi_besar ?? existing?.itemsPorsiBesar)
+      ? (body.itemsPorsiBesar ?? body.items_porsi_besar ?? existing?.itemsPorsiBesar).map((it: any) => ({
+          nama: String(it?.nama || '').trim(),
+          harga: Math.max(0, Math.round(Number(it?.harga) || 0)),
+        }))
+      : [];
+    const totalHargaKecil = itemsPorsiKecil.reduce((s: number, it: { harga: number }) => s + it.harga, 0);
+    const totalHargaBesar = itemsPorsiBesar.reduce((s: number, it: { harga: number }) => s + it.harga, 0);
+
+    const rawSasaran = body.sasaran ?? existing?.sasaran ?? {};
+    const sasaran = {
+      tk: Math.max(0, Math.round(Number(rawSasaran.tk) || 0)),
+      sd: Math.max(0, Math.round(Number(rawSasaran.sd) || 0)),
+      smp: Math.max(0, Math.round(Number(rawSasaran.smp) || 0)),
+      sma: Math.max(0, Math.round(Number(rawSasaran.sma) || 0)),
+      balita: Math.max(0, Math.round(Number(rawSasaran.balita) || 0)),
+      bumil_busui: Math.max(0, Math.round(Number(rawSasaran.bumil_busui ?? rawSasaran.bumilBusui) || 0)),
+    };
+    const totalDistribusi =
+      sasaran.tk + sasaran.sd + sasaran.smp + sasaran.sma + sasaran.balita + sasaran.bumil_busui;
+
     const updatedRecord = {
       ...(existing || {}),
       ...body,
       id,
+      itemsPorsiKecil,
+      itemsPorsiBesar,
+      totalHargaKecil,
+      totalHargaBesar,
+      sasaran,
+      totalDistribusi,
       fotoMenuUrl: imageUrl,
       image_url: imageUrl,
     };

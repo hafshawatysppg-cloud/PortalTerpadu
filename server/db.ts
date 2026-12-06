@@ -112,6 +112,15 @@ export async function initMysqlTables(): Promise<{
         hari_tanggal_formatted VARCHAR(120) DEFAULT '',
         nama_menu VARCHAR(255) NOT NULL,
         kategori_porsi VARCHAR(120) DEFAULT 'Porsi Besar & Porsi Kecil',
+        nama_sppg VARCHAR(255) DEFAULT 'SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN 001',
+        yayasan VARCHAR(255) DEFAULT 'YAYASAN HAFSHAWATY',
+        ka_sppg VARCHAR(150) DEFAULT 'Sri Rohayu, S. Pd',
+        plog VARCHAR(150) DEFAULT 'Fitria, S. ST',
+        plok VARCHAR(150) DEFAULT 'Muhammad Fadil, S.Akun',
+        items_porsi_kecil LONGTEXT NULL,
+        items_porsi_besar LONGTEXT NULL,
+        total_harga_kecil DECIMAL(12,2) DEFAULT 0,
+        total_harga_besar DECIMAL(12,2) DEFAULT 0,
         energi_kkal DECIMAL(10,2) DEFAULT 0,
         protein_gram DECIMAL(10,2) DEFAULT 0,
         lemak_gram DECIMAL(10,2) DEFAULT 0,
@@ -119,6 +128,8 @@ export async function initMysqlTables(): Promise<{
         serat_gram DECIMAL(10,2) DEFAULT 0,
         gizi_porsi_besar JSON NULL,
         gizi_porsi_kecil JSON NULL,
+        sasaran TEXT NULL,
+        total_distribusi INT DEFAULT 0,
         rincian_komponen JSON NULL,
         catatan_gizi TEXT NULL,
         image_url MEDIUMTEXT NULL,
@@ -373,6 +384,17 @@ export async function initMysqlTables(): Promise<{
       { table: 'siklus_menu_mysql', column: 'sasaran_kecil', ddl: "VARCHAR(40) DEFAULT 'SD 1-3'" },
       { table: 'siklus_menu_mysql', column: 'sasaran_besar', ddl: "VARCHAR(40) DEFAULT 'SMP/SMA'" },
       { table: 'menu_harian_mysql', column: 'serat_gram', ddl: 'DECIMAL(10,2) DEFAULT 0' },
+      { table: 'menu_harian_mysql', column: 'nama_sppg', ddl: "VARCHAR(255) DEFAULT 'SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN 001'" },
+      { table: 'menu_harian_mysql', column: 'yayasan', ddl: "VARCHAR(255) DEFAULT 'YAYASAN HAFSHAWATY'" },
+      { table: 'menu_harian_mysql', column: 'ka_sppg', ddl: "VARCHAR(150) DEFAULT 'Sri Rohayu, S. Pd'" },
+      { table: 'menu_harian_mysql', column: 'plog', ddl: "VARCHAR(150) DEFAULT 'Fitria, S. ST'" },
+      { table: 'menu_harian_mysql', column: 'plok', ddl: "VARCHAR(150) DEFAULT 'Muhammad Fadil, S.Akun'" },
+      { table: 'menu_harian_mysql', column: 'items_porsi_kecil', ddl: 'LONGTEXT NULL' },
+      { table: 'menu_harian_mysql', column: 'items_porsi_besar', ddl: 'LONGTEXT NULL' },
+      { table: 'menu_harian_mysql', column: 'total_harga_kecil', ddl: 'DECIMAL(12,2) DEFAULT 0' },
+      { table: 'menu_harian_mysql', column: 'total_harga_besar', ddl: 'DECIMAL(12,2) DEFAULT 0' },
+      { table: 'menu_harian_mysql', column: 'sasaran', ddl: 'TEXT NULL' },
+      { table: 'menu_harian_mysql', column: 'total_distribusi', ddl: 'INT DEFAULT 0' },
       { table: 'daftar_petugas', column: 'id_petugas', ddl: 'VARCHAR(4) NULL' },
       { table: 'daftar_petugas', column: 'divisi', ddl: "VARCHAR(150) DEFAULT ''" },
       { table: 'daftar_petugas', column: 'kode_divisi', ddl: "VARCHAR(50) DEFAULT ''" },
@@ -633,50 +655,138 @@ export const mysqlMenuHarian = {
       params
     );
 
-    return rows.map((r) => ({
-      id: r.id,
-      tanggalOperasional: r.tanggal_operasional,
-      hari: r.hari || '',
-      hariTanggalFormatted: r.hari_tanggal_formatted || '',
-      namaMenu: r.nama_menu,
-      kategoriPorsi: r.kategori_porsi || 'Porsi Besar & Porsi Kecil',
-      energiKkal: Number(r.energi_kkal) || 0,
-      proteinGram: Number(r.protein_gram) || 0,
-      lemakGram: Number(r.lemak_gram) || 0,
-      karbohidratGram: Number(r.karbohidrat_gram) || 0,
-      seratGram: Number(r.serat_gram) || 0,
-      giziPorsiBesar: safeParseJsonField(r.gizi_porsi_besar, {}),
-      giziPorsiKecil: safeParseJsonField(r.gizi_porsi_kecil, {}),
-      rincianKomponen: safeParseJsonField(r.rincian_komponen, {}),
-      catatanGizi: r.catatan_gizi || '',
-      fotoMenuUrl: r.image_url || '',
-      image_url: r.image_url || '',
-      fotoFileName: r.foto_file_name || '',
-      fotoFileSizeKb: Number(r.foto_file_size_kb) || 0,
-      petugas: r.petugas || 'Ahli Gizi SPPG',
-      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
-      updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
-    }));
+    return rows.map((r) => {
+      const itemsPorsiKecil = safeParseJsonField<Array<{ nama: string; harga: number }>>(r.items_porsi_kecil, []);
+      const itemsPorsiBesar = safeParseJsonField<Array<{ nama: string; harga: number }>>(r.items_porsi_besar, []);
+      const sasaran = safeParseJsonField<Record<string, number>>(r.sasaran, {
+        tk: 0,
+        sd: 0,
+        smp: 0,
+        sma: 0,
+        balita: 0,
+        bumil_busui: 0,
+      });
+      const computedKecil = Array.isArray(itemsPorsiKecil)
+        ? itemsPorsiKecil.reduce((sum, item) => sum + (Number(item?.harga) || 0), 0)
+        : 0;
+      const computedBesar = Array.isArray(itemsPorsiBesar)
+        ? itemsPorsiBesar.reduce((sum, item) => sum + (Number(item?.harga) || 0), 0)
+        : 0;
+      const computedDistribusi =
+        (Number(sasaran?.tk) || 0) +
+        (Number(sasaran?.sd) || 0) +
+        (Number(sasaran?.smp) || 0) +
+        (Number(sasaran?.sma) || 0) +
+        (Number(sasaran?.balita) || 0) +
+        (Number(sasaran?.bumil_busui) || 0);
+
+      return {
+        id: r.id,
+        tanggalOperasional: r.tanggal_operasional,
+        hari: r.hari || '',
+        hariTanggalFormatted: r.hari_tanggal_formatted || '',
+        namaMenu: r.nama_menu,
+        kategoriPorsi: r.kategori_porsi || 'Porsi Besar & Porsi Kecil',
+        namaSppg: r.nama_sppg || 'SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN 001',
+        yayasan: r.yayasan || 'YAYASAN HAFSHAWATY',
+        kaSppg: r.ka_sppg || 'Sri Rohayu, S. Pd',
+        plog: r.plog || 'Fitria, S. ST',
+        plok: r.plok || 'Muhammad Fadil, S.Akun',
+        itemsPorsiKecil: Array.isArray(itemsPorsiKecil) ? itemsPorsiKecil : [],
+        itemsPorsiBesar: Array.isArray(itemsPorsiBesar) ? itemsPorsiBesar : [],
+        totalHargaKecil: Number(r.total_harga_kecil) || computedKecil,
+        totalHargaBesar: Number(r.total_harga_besar) || computedBesar,
+        energiKkal: Number(r.energi_kkal) || 0,
+        proteinGram: Number(r.protein_gram) || 0,
+        lemakGram: Number(r.lemak_gram) || 0,
+        karbohidratGram: Number(r.karbohidrat_gram) || 0,
+        seratGram: Number(r.serat_gram) || 0,
+        giziPorsiBesar: safeParseJsonField(r.gizi_porsi_besar, {}),
+        giziPorsiKecil: safeParseJsonField(r.gizi_porsi_kecil, {}),
+        sasaran: {
+          tk: Number(sasaran?.tk) || 0,
+          sd: Number(sasaran?.sd) || 0,
+          smp: Number(sasaran?.smp) || 0,
+          sma: Number(sasaran?.sma) || 0,
+          balita: Number(sasaran?.balita) || 0,
+          bumil_busui: Number(sasaran?.bumil_busui) || 0,
+        },
+        totalDistribusi: Number(r.total_distribusi) || computedDistribusi,
+        rincianKomponen: safeParseJsonField(r.rincian_komponen, {}),
+        catatanGizi: r.catatan_gizi || '',
+        fotoMenuUrl: r.image_url || '',
+        image_url: r.image_url || '',
+        fotoFileName: r.foto_file_name || '',
+        fotoFileSizeKb: Number(r.foto_file_size_kb) || 0,
+        petugas: r.petugas || 'Ahli Gizi SPPG',
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+        updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
+      };
+    });
   },
 
   async upsert(record: Record<string, any>): Promise<boolean> {
     const activePool = getMysqlPool();
     if (!activePool) return false;
 
-    const imageUrl = sanitizeMysqlImageUrl(record.image_url ?? record.fotoMenuUrl);
+    const imageUrl = sanitizeMysqlImageUrl(record.image_url ?? record.fotoMenuUrl ?? record.foto_menu);
+    const itemsKecil = Array.isArray(record.itemsPorsiKecil ?? record.items_porsi_kecil)
+      ? (record.itemsPorsiKecil ?? record.items_porsi_kecil).map((it: any) => ({
+          nama: String(it?.nama || '').trim(),
+          harga: Math.max(0, Math.round(Number(it?.harga) || 0)),
+        }))
+      : [];
+    const itemsBesar = Array.isArray(record.itemsPorsiBesar ?? record.items_porsi_besar)
+      ? (record.itemsPorsiBesar ?? record.items_porsi_besar).map((it: any) => ({
+          nama: String(it?.nama || '').trim(),
+          harga: Math.max(0, Math.round(Number(it?.harga) || 0)),
+        }))
+      : [];
+
+    const totalHargaKecil = itemsKecil.reduce((s: number, it: { harga: number }) => s + it.harga, 0);
+    const totalHargaBesar = itemsBesar.reduce((s: number, it: { harga: number }) => s + it.harga, 0);
+
+    const rawSasaran = record.sasaran || {};
+    const normalizedSasaran = {
+      tk: Math.max(0, Math.round(Number(rawSasaran.tk) || 0)),
+      sd: Math.max(0, Math.round(Number(rawSasaran.sd) || 0)),
+      smp: Math.max(0, Math.round(Number(rawSasaran.smp) || 0)),
+      sma: Math.max(0, Math.round(Number(rawSasaran.sma) || 0)),
+      balita: Math.max(0, Math.round(Number(rawSasaran.balita) || 0)),
+      bumil_busui: Math.max(0, Math.round(Number(rawSasaran.bumil_busui ?? rawSasaran.bumilBusui) || 0)),
+    };
+    const totalDistribusi =
+      normalizedSasaran.tk +
+      normalizedSasaran.sd +
+      normalizedSasaran.smp +
+      normalizedSasaran.sma +
+      normalizedSasaran.balita +
+      normalizedSasaran.bumil_busui;
+
     await activePool.execute<ResultSetHeader>(
       `INSERT INTO menu_harian_mysql (
         id, tanggal_operasional, hari, hari_tanggal_formatted, nama_menu, kategori_porsi,
+        nama_sppg, yayasan, ka_sppg, plog, plok,
+        items_porsi_kecil, items_porsi_besar, total_harga_kecil, total_harga_besar,
         energi_kkal, protein_gram, lemak_gram, karbohidrat_gram, serat_gram,
-        gizi_porsi_besar, gizi_porsi_kecil, rincian_komponen, catatan_gizi,
-        image_url, foto_file_name, foto_file_size_kb, petugas
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        gizi_porsi_besar, gizi_porsi_kecil, sasaran, total_distribusi,
+        rincian_komponen, catatan_gizi, image_url, foto_file_name, foto_file_size_kb, petugas
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         tanggal_operasional = VALUES(tanggal_operasional),
         hari = VALUES(hari),
         hari_tanggal_formatted = VALUES(hari_tanggal_formatted),
         nama_menu = VALUES(nama_menu),
         kategori_porsi = VALUES(kategori_porsi),
+        nama_sppg = VALUES(nama_sppg),
+        yayasan = VALUES(yayasan),
+        ka_sppg = VALUES(ka_sppg),
+        plog = VALUES(plog),
+        plok = VALUES(plok),
+        items_porsi_kecil = VALUES(items_porsi_kecil),
+        items_porsi_besar = VALUES(items_porsi_besar),
+        total_harga_kecil = VALUES(total_harga_kecil),
+        total_harga_besar = VALUES(total_harga_besar),
         energi_kkal = VALUES(energi_kkal),
         protein_gram = VALUES(protein_gram),
         lemak_gram = VALUES(lemak_gram),
@@ -684,6 +794,8 @@ export const mysqlMenuHarian = {
         serat_gram = VALUES(serat_gram),
         gizi_porsi_besar = VALUES(gizi_porsi_besar),
         gizi_porsi_kecil = VALUES(gizi_porsi_kecil),
+        sasaran = VALUES(sasaran),
+        total_distribusi = VALUES(total_distribusi),
         rincian_komponen = VALUES(rincian_komponen),
         catatan_gizi = VALUES(catatan_gizi),
         image_url = VALUES(image_url),
@@ -692,18 +804,29 @@ export const mysqlMenuHarian = {
         petugas = VALUES(petugas)`,
       [
         String(record.id),
-        String(record.tanggalOperasional || record.tanggal_operasional || ''),
+        String(record.tanggalOperasional || record.tanggal_operasional || record.tanggal || ''),
         String(record.hari || ''),
         String(record.hariTanggalFormatted || record.hari_tanggal_formatted || ''),
         String(record.namaMenu || record.nama_menu || ''),
         String(record.kategoriPorsi || record.kategori_porsi || 'Porsi Besar & Porsi Kecil'),
+        String(record.namaSppg ?? record.nama_sppg ?? 'SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN 001'),
+        String(record.yayasan ?? 'YAYASAN HAFSHAWATY'),
+        String(record.kaSppg ?? record.ka_sppg ?? 'Sri Rohayu, S. Pd'),
+        String(record.plog ?? 'Fitria, S. ST'),
+        String(record.plok ?? 'Muhammad Fadil, S.Akun'),
+        JSON.stringify(itemsKecil),
+        JSON.stringify(itemsBesar),
+        totalHargaKecil,
+        totalHargaBesar,
         Number(record.energiKkal) || 0,
         Number(record.proteinGram) || 0,
         Number(record.lemakGram) || 0,
         Number(record.karbohidratGram) || 0,
         Number(record.seratGram) || 0,
-        JSON.stringify(record.giziPorsiBesar || {}),
-        JSON.stringify(record.giziPorsiKecil || {}),
+        JSON.stringify(record.giziPorsiBesar ?? record.gizi_porsi_besar ?? {}),
+        JSON.stringify(record.giziPorsiKecil ?? record.gizi_porsi_kecil ?? {}),
+        JSON.stringify(normalizedSasaran),
+        totalDistribusi,
         JSON.stringify(record.rincianKomponen || {}),
         String(record.catatanGizi || ''),
         imageUrl,

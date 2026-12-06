@@ -1031,6 +1031,20 @@ export interface FoodWasteRecord {
   createdBy?: string;
 }
 
+export interface MenuHarianHargaItem {
+  nama: string;
+  harga: number;
+}
+
+export interface MenuHarianSasaran {
+  tk: number;
+  sd: number;
+  smp: number;
+  sma: number;
+  balita: number;
+  bumil_busui: number;
+}
+
 export interface MenuHarianRecord {
   id: string;
   tanggalOperasional: string; // Format YYYY-MM-DD
@@ -1038,6 +1052,15 @@ export interface MenuHarianRecord {
   hariTanggalFormatted?: string; // e.g. "Selasa, 29 September 2026"
   namaMenu: string;
   kategoriPorsi?: string; // e.g. "Standar / Umum" | "Porsi Besar & Porsi Kecil" | "Porsi Besar" | "Porsi Kecil"
+  namaSppg?: string;
+  yayasan?: string;
+  kaSppg?: string;
+  plog?: string;
+  plok?: string;
+  itemsPorsiKecil?: MenuHarianHargaItem[];
+  itemsPorsiBesar?: MenuHarianHargaItem[];
+  totalHargaKecil?: number;
+  totalHargaBesar?: number;
   energiKkal: number;
   proteinGram: number;
   lemakGram: number;
@@ -1045,6 +1068,8 @@ export interface MenuHarianRecord {
   seratGram?: number;
   giziPorsiBesar?: NilaiGiziPorsi;
   giziPorsiKecil?: NilaiGiziPorsi;
+  sasaran?: MenuHarianSasaran;
+  totalDistribusi?: number;
   rincianKomponen?: {
     karbohidrat?: string;
     laukHewani?: string;

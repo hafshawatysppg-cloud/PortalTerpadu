@@ -21,9 +21,21 @@ import {
   Users,
   Calculator,
   Info,
-  Layers
+  Layers,
+  Plus,
+  Copy,
+  CheckCheck,
+  Building2,
+  Coins,
+  LayoutGrid,
+  Table as TableIcon
 } from 'lucide-react';
-import { MenuHarianRecord, NilaiGiziPorsi } from '../../types';
+import {
+  MenuHarianHargaItem,
+  MenuHarianRecord,
+  MenuHarianSasaran,
+  NilaiGiziPorsi
+} from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { getAuthHeaders } from '../../lib/authHeaders';
@@ -37,6 +49,71 @@ import {
   SyncedSiklusData,
   AvailableSiklusDate
 } from '../../utils/siklusMenuSyncHelper';
+import {
+  DEFAULT_MENU_HARIAN_IDENTITY,
+  EMPTY_MENU_HARIAN_SASARAN,
+  buildMenuHarianReportText,
+  copyTextToClipboard,
+  extractGiziNumbers,
+  formatAngkaGiziId,
+  formatRibuanId,
+  formatTanggalMenuHarianLengkap,
+  normalizeHargaItems,
+  normalizeSasaran,
+  sumHargaItems,
+  sumSasaranDistribusi
+} from '../../utils/menuHarianReportHelper';
+
+const LAST_IDENTITY_STORAGE_KEY = 'sppg_menu_harian_last_identity';
+
+interface HargaItemRow {
+  rowId: string;
+  nama: string;
+  harga: string;
+}
+
+function createEmptyHargaRow(nama = '', harga = ''): HargaItemRow {
+  return {
+    rowId: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    nama,
+    harga,
+  };
+}
+
+function loadLastIdentity() {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(LAST_IDENTITY_STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        namaSppg: String(parsed?.namaSppg || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg),
+        yayasan: String(parsed?.yayasan || DEFAULT_MENU_HARIAN_IDENTITY.yayasan),
+        kaSppg: String(parsed?.kaSppg || DEFAULT_MENU_HARIAN_IDENTITY.kaSppg),
+        plog: String(parsed?.plog || DEFAULT_MENU_HARIAN_IDENTITY.plog),
+        plok: String(parsed?.plok || DEFAULT_MENU_HARIAN_IDENTITY.plok),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_MENU_HARIAN_IDENTITY };
+}
+
+function saveLastIdentity(identity: {
+  namaSppg: string;
+  yayasan: string;
+  kaSppg: string;
+  plog: string;
+  plok: string;
+}) {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(LAST_IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface MenuHarianViewProps {
   currentPath?: string;
@@ -155,6 +232,26 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   const [sayurKomponen, setSayurKomponen] = useState<string>('');
   const [buahSusuKomponen, setBuahSusuKomponen] = useState<string>('');
 
+  // Identitas & Pejabat SPPG (otomatis mengingat nilai terakhir yang disimpan)
+  const [namaSppg, setNamaSppg] = useState<string>(() => loadLastIdentity().namaSppg);
+  const [yayasan, setYayasan] = useState<string>(() => loadLastIdentity().yayasan);
+  const [kaSppg, setKaSppg] = useState<string>(() => loadLastIdentity().kaSppg);
+  const [plog, setPlog] = useState<string>(() => loadLastIdentity().plog);
+  const [plok, setPlok] = useState<string>(() => loadLastIdentity().plok);
+
+  // Rincian Harga per Item (Porsi Kecil & Porsi Besar)
+  const [itemsPorsiKecilRows, setItemsPorsiKecilRows] = useState<HargaItemRow[]>([
+    createEmptyHargaRow()
+  ]);
+  const [itemsPorsiBesarRows, setItemsPorsiBesarRows] = useState<HargaItemRow[]>([
+    createEmptyHargaRow()
+  ]);
+
+  // Sasaran Penerima
+  const [sasaranForm, setSasaranForm] = useState<MenuHarianSasaran>({
+    ...EMPTY_MENU_HARIAN_SASARAN
+  });
+
   // Upload Foto Menu State (Bottom section)
   const [fotoMenuUrl, setFotoMenuUrl] = useState<string>('');
   const [fotoFileName, setFotoFileName] = useState<string>('');
@@ -167,6 +264,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   // Filter & Preview Modal State
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -177,6 +276,20 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
+  };
+
+  const handleCopyLaporan = async (rec: MenuHarianRecord) => {
+    const text = buildMenuHarianReportText(rec);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedId(rec.id);
+      showToast('Teks laporan Menu Harian berhasil disalin ke clipboard!', 'success');
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === rec.id ? null : prev));
+      }, 2500);
+    } else {
+      showToast('Gagal menyalin teks laporan. Coba izinkan akses clipboard browser.', 'error');
+    }
   };
 
   const fetchRecords = async () => {
@@ -208,6 +321,49 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
       setRecords(sorted);
     }
   }, [realtimeMenus]);
+
+  // If no saved localStorage identity yet, remember the latest saved record's SPPG identity
+  useEffect(() => {
+    if (editingId || records.length === 0) return;
+    try {
+      const hasLocal = typeof window !== 'undefined' && Boolean(window.localStorage.getItem(LAST_IDENTITY_STORAGE_KEY));
+      if (!hasLocal && records[0]?.namaSppg) {
+        setNamaSppg(records[0].namaSppg || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg);
+        setYayasan(records[0].yayasan || DEFAULT_MENU_HARIAN_IDENTITY.yayasan);
+        setKaSppg(records[0].kaSppg || DEFAULT_MENU_HARIAN_IDENTITY.kaSppg);
+        setPlog(records[0].plog || DEFAULT_MENU_HARIAN_IDENTITY.plog);
+        setPlok(records[0].plok || DEFAULT_MENU_HARIAN_IDENTITY.plok);
+      }
+    } catch {
+      // ignore
+    }
+  }, [records, editingId]);
+
+  const parsedItemsKecil = useMemo<MenuHarianHargaItem[]>(
+    () =>
+      itemsPorsiKecilRows
+        .map((r) => ({
+          nama: r.nama.trim(),
+          harga: Math.max(0, Math.round(Number(String(r.harga).replace(/[^\d]/g, '')) || 0)),
+        }))
+        .filter((r) => r.nama.length > 0 || r.harga > 0),
+    [itemsPorsiKecilRows]
+  );
+
+  const parsedItemsBesar = useMemo<MenuHarianHargaItem[]>(
+    () =>
+      itemsPorsiBesarRows
+        .map((r) => ({
+          nama: r.nama.trim(),
+          harga: Math.max(0, Math.round(Number(String(r.harga).replace(/[^\d]/g, '')) || 0)),
+        }))
+        .filter((r) => r.nama.length > 0 || r.harga > 0),
+    [itemsPorsiBesarRows]
+  );
+
+  const totalHargaKecilLive = useMemo(() => sumHargaItems(parsedItemsKecil), [parsedItemsKecil]);
+  const totalHargaBesarLive = useMemo(() => sumHargaItems(parsedItemsBesar), [parsedItemsBesar]);
+  const totalDistribusiLive = useMemo(() => sumSasaranDistribusi(sasaranForm), [sasaranForm]);
 
   const infoTanggalOperasional = useMemo(
     () => formatTanggalIndo(tanggalOperasional),
@@ -249,10 +405,32 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
       // If an existing record for this date already has a photo in records, preserve or preview it
       const existingRecord = records.find(r => r.tanggalOperasional === date);
-      if (existingRecord?.fotoMenuUrl && !fotoMenuUrl) {
-        setFotoMenuUrl(existingRecord.fotoMenuUrl || '');
-        setFotoFileName(existingRecord.fotoFileName || '');
-        setFotoFileSizeKb(existingRecord.fotoFileSizeKb || 0);
+      if (existingRecord) {
+        if (existingRecord.fotoMenuUrl && !fotoMenuUrl) {
+          setFotoMenuUrl(existingRecord.fotoMenuUrl || '');
+          setFotoFileName(existingRecord.fotoFileName || '');
+          setFotoFileSizeKb(existingRecord.fotoFileSizeKb || 0);
+        }
+        const exKecil = normalizeHargaItems(existingRecord.itemsPorsiKecil);
+        const exBesar = normalizeHargaItems(existingRecord.itemsPorsiBesar);
+        if (exKecil.length > 0) {
+          setItemsPorsiKecilRows(exKecil.map((it) => createEmptyHargaRow(it.nama, String(it.harga))));
+        }
+        if (exBesar.length > 0) {
+          setItemsPorsiBesarRows(exBesar.map((it) => createEmptyHargaRow(it.nama, String(it.harga))));
+        }
+        if (existingRecord.sasaran) {
+          setSasaranForm(normalizeSasaran(existingRecord.sasaran));
+        }
+      } else if (synced.namaMenu) {
+        // Pre-populate item names if rows are still blank
+        const hasAnyItem = itemsPorsiKecilRows.some((r) => r.nama.trim() || r.harga.trim());
+        if (!hasAnyItem) {
+          const parts = synced.namaMenu.split(',').map((s) => s.trim()).filter(Boolean);
+          if (parts.length > 0) {
+            setItemsPorsiKecilRows(parts.map((p) => createEmptyHargaRow(p, '')));
+          }
+        }
       }
 
       if (force) {
@@ -397,9 +575,28 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     }
   };
 
+  const handleCopyKecilToBesar = () => {
+    const validKecil = itemsPorsiKecilRows.filter((r) => r.nama.trim() || r.harga.trim());
+    if (validKecil.length === 0) {
+      showToast('Isikan daftar item Porsi Kecil terlebih dahulu.', 'info');
+      return;
+    }
+    setItemsPorsiBesarRows(validKecil.map((r) => createEmptyHargaRow(r.nama, r.harga)));
+    showToast('Daftar item & harga Porsi Kecil berhasil disalin ke Porsi Besar. Silakan sesuaikan harga yang berbeda.', 'success');
+  };
+
   const handleResetForm = () => {
     setEditingId(null);
     setTanggalOperasional(todayStr);
+    const lastId = loadLastIdentity();
+    setNamaSppg(lastId.namaSppg);
+    setYayasan(lastId.yayasan);
+    setKaSppg(lastId.kaSppg);
+    setPlog(lastId.plog);
+    setPlok(lastId.plok);
+    setItemsPorsiKecilRows([createEmptyHargaRow()]);
+    setItemsPorsiBesarRows([createEmptyHargaRow()]);
+    setSasaranForm({ ...EMPTY_MENU_HARIAN_SASARAN });
     setFotoMenuUrl('');
     setFotoFileName('');
     setFotoFileSizeKb(0);
@@ -415,6 +612,26 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 
     setEditingId(rec.id);
     setTanggalOperasional(rec.tanggalOperasional || todayStr);
+    setNamaSppg(rec.namaSppg || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg);
+    setYayasan(rec.yayasan || DEFAULT_MENU_HARIAN_IDENTITY.yayasan);
+    setKaSppg(rec.kaSppg || DEFAULT_MENU_HARIAN_IDENTITY.kaSppg);
+    setPlog(rec.plog || DEFAULT_MENU_HARIAN_IDENTITY.plog);
+    setPlok(rec.plok || DEFAULT_MENU_HARIAN_IDENTITY.plok);
+
+    const kecilItems = normalizeHargaItems(rec.itemsPorsiKecil);
+    const besarItems = normalizeHargaItems(rec.itemsPorsiBesar);
+    setItemsPorsiKecilRows(
+      kecilItems.length > 0
+        ? kecilItems.map((it) => createEmptyHargaRow(it.nama, String(it.harga)))
+        : [createEmptyHargaRow()]
+    );
+    setItemsPorsiBesarRows(
+      besarItems.length > 0
+        ? besarItems.map((it) => createEmptyHargaRow(it.nama, String(it.harga)))
+        : [createEmptyHargaRow()]
+    );
+    setSasaranForm(normalizeSasaran(rec.sasaran));
+
     setNamaMenu(rec.namaMenu || '');
     setKategoriPorsi(rec.kategoriPorsi || 'Porsi Besar & Porsi Kecil');
 
@@ -452,8 +669,13 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
       return;
     }
 
-    if (!namaMenu.trim()) {
-      showToast('Nama Menu wajib diisi.', 'error');
+    const derivedNamaMenu =
+      namaMenu.trim() ||
+      parsedItemsKecil.map((i) => i.nama).filter(Boolean).join(', ') ||
+      parsedItemsBesar.map((i) => i.nama).filter(Boolean).join(', ');
+
+    if (!derivedNamaMenu) {
+      showToast('Nama Menu atau daftar item menu wajib diisi.', 'error');
       return;
     }
 
@@ -479,10 +701,26 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
     try {
       const finalFotoMenuUrl = fotoMenuUrl;
 
+      const identityPayload = {
+        namaSppg: namaSppg.trim() || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg,
+        yayasan: yayasan.trim() || DEFAULT_MENU_HARIAN_IDENTITY.yayasan,
+        kaSppg: kaSppg.trim() || DEFAULT_MENU_HARIAN_IDENTITY.kaSppg,
+        plog: plog.trim() || DEFAULT_MENU_HARIAN_IDENTITY.plog,
+        plok: plok.trim() || DEFAULT_MENU_HARIAN_IDENTITY.plok,
+      };
+
       const payload = {
         tanggalOperasional,
-        namaMenu: namaMenu.trim(),
+        tanggal: tanggalOperasional,
+        namaMenu: derivedNamaMenu,
         kategoriPorsi,
+        ...identityPayload,
+        itemsPorsiKecil: parsedItemsKecil,
+        itemsPorsiBesar: parsedItemsBesar,
+        totalHargaKecil: totalHargaKecilLive,
+        totalHargaBesar: totalHargaBesarLive,
+        sasaran: sasaranForm,
+        totalDistribusi: totalDistribusiLive,
         energiKkal: giziPorsiBesar.energiKkal,
         proteinGram: giziPorsiBesar.proteinGram,
         lemakGram: giziPorsiBesar.lemakGram,
@@ -505,6 +743,9 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
         petugas: user?.nama || 'Ahli Gizi SPPG'
       };
 
+      // Remember SPPG & official names for next input
+      saveLastIdentity(identityPayload);
+
       // Cek apakah tanggal ini sudah ada recordnya untuk mode create (mencegah duplikasi data tanggal yang sama)
       const existingRecordForDate = !editingId ? records.find(r => r.tanggalOperasional === tanggalOperasional) : null;
       const targetId = editingId || existingRecordForDate?.id;
@@ -522,8 +763,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
       if (res.ok && json.success) {
         showToast(
           targetId
-            ? 'Data Menu Harian berhasil diperbarui (tersinkronisasi)!'
-            : 'Data Menu Harian berhasil disimpan!',
+            ? 'Data Menu Harian berhasil diperbarui (tersinkronisasi ke MySQL)!'
+            : 'Data Menu Harian berhasil disimpan ke MySQL!',
           'success'
         );
         handleResetForm();
@@ -575,7 +816,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   }, [records, filterTanggal, searchQuery]);
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-24 md:pb-6">
       {/* Toast Notification */}
       {toast && (
         <div
@@ -785,6 +1026,89 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
           </div>
 
           {/* ============================================================ */}
+          {/* IDENTITAS & PEJABAT SPPG                                     */}
+          {/* ============================================================ */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/90 dark:border-slate-700/80 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                  Identitas &amp; Pejabat SPPG
+                </h3>
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Otomatis mengingat nilai terakhir yang disimpan
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nama SPPG
+                </label>
+                <input
+                  type="text"
+                  value={namaSppg || ''}
+                  onChange={(e) => setNamaSppg(e.target.value)}
+                  placeholder={DEFAULT_MENU_HARIAN_IDENTITY.namaSppg}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Yayasan
+                </label>
+                <input
+                  type="text"
+                  value={yayasan || ''}
+                  onChange={(e) => setYayasan(e.target.value)}
+                  placeholder={DEFAULT_MENU_HARIAN_IDENTITY.yayasan}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Ka SPPG
+                </label>
+                <input
+                  type="text"
+                  value={kaSppg || ''}
+                  onChange={(e) => setKaSppg(e.target.value)}
+                  placeholder={DEFAULT_MENU_HARIAN_IDENTITY.kaSppg}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  PLOG
+                </label>
+                <input
+                  type="text"
+                  value={plog || ''}
+                  onChange={(e) => setPlog(e.target.value)}
+                  placeholder={DEFAULT_MENU_HARIAN_IDENTITY.plog}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  PLOK
+                </label>
+                <input
+                  type="text"
+                  value={plok || ''}
+                  onChange={(e) => setPlok(e.target.value)}
+                  placeholder={DEFAULT_MENU_HARIAN_IDENTITY.plok}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ============================================================ */}
           {/* BAGIAN ATAS: NAMA MENU & KANDUNGAN GIZI (BESAR & KECIL)      */}
           {/* ============================================================ */}
           <div className="space-y-5">
@@ -808,9 +1132,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                 type="text"
                 value={namaMenu || ''}
                 onChange={(e) => setNamaMenu(e.target.value)}
-                required
-                placeholder="Masukkan nama menu makanan (Contoh: Nasi Putih, Ayam Goreng Lengkuas, Tahu Goreng, Sayur Sop, Buah Pisang)"
-                className="w-full px-4 py-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+                placeholder="Masukkan nama menu makanan (Contoh: Nasi Putih, Chicken Ball, Tahu Goreng, Tumis Mix Vegetable, Jeruk Santang)"
+                className="w-full min-h-[44px] px-4 py-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
               />
 
               {/* Optional 5-component builder */}
@@ -1211,9 +1534,262 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                   value={catatanGizi || ''}
                   onChange={(e) => setCatatanGizi(e.target.value)}
                   placeholder="Catatan tambahan nilai gizi atau standar AKG harian..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* ============================================================ */}
+          {/* RINCIAN HARGA ITEM PORSI KECIL & PORSI BESAR                 */}
+          {/* ============================================================ */}
+          <div className="space-y-4 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Coins className="w-4 h-4 text-amber-500" />
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                  Rincian Harga Item Menu (Porsi Kecil &amp; Porsi Besar)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyKecilToBesar}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Salin Daftar Item Porsi Kecil ke Porsi Besar</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* SUB-BAGIAN 1: HARGA PORSI KECIL */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/60 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-emerald-200/70 dark:border-emerald-800/60 pb-2.5">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-extrabold text-emerald-950 dark:text-emerald-200">
+                      Porsi Kecil
+                    </h4>
+                    <p className="text-[11px] text-emerald-700/80 dark:text-emerald-400">
+                      Isikan item menu &amp; harga per porsi (Contoh: Nasi putih Rp 1.500)
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-xs font-extrabold tabular-nums">
+                    TOTAL: Rp.{formatRibuanId(totalHargaKecilLive)}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {itemsPorsiKecilRows.map((row, idx) => (
+                    <div key={row.rowId} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="flex items-center gap-2 flex-1">
+                        <span className="w-6 text-xs font-extrabold text-emerald-800 dark:text-emerald-300 tabular-nums shrink-0">
+                          {idx + 1}.
+                        </span>
+                        <input
+                          type="text"
+                          value={row.nama}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setItemsPorsiKecilRows((prev) =>
+                              prev.map((item) => (item.rowId === row.rowId ? { ...item, nama: val } : item))
+                            );
+                          }}
+                          placeholder="Nama Menu/Item (cth: Nasi putih)"
+                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 pl-8 sm:pl-0">
+                        <div className="relative flex-1 sm:w-36">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+                            Rp
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            inputMode="numeric"
+                            value={row.harga}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setItemsPorsiKecilRows((prev) =>
+                                prev.map((item) => (item.rowId === row.rowId ? { ...item, harga: val } : item))
+                              );
+                            }}
+                            placeholder="0"
+                            className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setItemsPorsiKecilRows((prev) =>
+                              prev.length > 1 ? prev.filter((item) => item.rowId !== row.rowId) : [createEmptyHargaRow()]
+                            );
+                          }}
+                          className="min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 flex items-center justify-center shrink-0 cursor-pointer"
+                          title="Hapus baris"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setItemsPorsiKecilRows((prev) => [...prev, createEmptyHargaRow()])}
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>+ Tambah Item Porsi Kecil</span>
+                  </button>
+                  <div className="text-right text-xs font-extrabold text-emerald-900 dark:text-emerald-200 tabular-nums">
+                    TOTAL: Rp.{formatRibuanId(totalHargaKecilLive)}
+                  </div>
+                </div>
+              </div>
+
+              {/* SUB-BAGIAN 2: HARGA PORSI BESAR */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-indigo-200/70 dark:border-indigo-800/60 pb-2.5">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-extrabold text-indigo-950 dark:text-indigo-200">
+                      Porsi Besar
+                    </h4>
+                    <p className="text-[11px] text-indigo-700/80 dark:text-indigo-400">
+                      Isikan item menu &amp; harga per porsi (Contoh: Nasi putih Rp 2.000)
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-xs font-extrabold tabular-nums">
+                    TOTAL: Rp.{formatRibuanId(totalHargaBesarLive)}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {itemsPorsiBesarRows.map((row, idx) => (
+                    <div key={row.rowId} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="flex items-center gap-2 flex-1">
+                        <span className="w-6 text-xs font-extrabold text-indigo-800 dark:text-indigo-300 tabular-nums shrink-0">
+                          {idx + 1}.
+                        </span>
+                        <input
+                          type="text"
+                          value={row.nama}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setItemsPorsiBesarRows((prev) =>
+                              prev.map((item) => (item.rowId === row.rowId ? { ...item, nama: val } : item))
+                            );
+                          }}
+                          placeholder="Nama Menu/Item (cth: Nasi putih)"
+                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 pl-8 sm:pl-0">
+                        <div className="relative flex-1 sm:w-36">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+                            Rp
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            inputMode="numeric"
+                            value={row.harga}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setItemsPorsiBesarRows((prev) =>
+                                prev.map((item) => (item.rowId === row.rowId ? { ...item, harga: val } : item))
+                              );
+                            }}
+                            placeholder="0"
+                            className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setItemsPorsiBesarRows((prev) =>
+                              prev.length > 1 ? prev.filter((item) => item.rowId !== row.rowId) : [createEmptyHargaRow()]
+                            );
+                          }}
+                          className="min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 flex items-center justify-center shrink-0 cursor-pointer"
+                          title="Hapus baris"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setItemsPorsiBesarRows((prev) => [...prev, createEmptyHargaRow()])}
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>+ Tambah Item Porsi Besar</span>
+                  </button>
+                  <div className="text-right text-xs font-extrabold text-indigo-900 dark:text-indigo-200 tabular-nums">
+                    TOTAL: Rp.{formatRibuanId(totalHargaBesarLive)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ============================================================ */}
+          {/* DATA SASARAN PENERIMA & TOTAL DISTRIBUSI                     */}
+          {/* ============================================================ */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/50 dark:bg-amber-950/15 border border-amber-200/80 dark:border-amber-900/60 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                  Data Sasaran Penerima Manfaat
+                </h3>
+              </div>
+              <div className="px-3.5 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-extrabold inline-flex items-center gap-2 self-start sm:self-center tabular-nums shadow-xs">
+                <span>Total Distribusi:</span>
+                <span>{formatRibuanId(totalDistribusiLive)} porsi</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {[
+                { key: 'tk', label: 'TK' },
+                { key: 'sd', label: 'SD' },
+                { key: 'smp', label: 'SMP' },
+                { key: 'sma', label: 'SMA' },
+                { key: 'balita', label: 'Balita' },
+                { key: 'bumil_busui', label: 'Bumil/Busui' },
+              ].map((field) => {
+                const k = field.key as keyof MenuHarianSasaran;
+                return (
+                  <div key={field.key} className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      {field.label}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      value={sasaranForm[k] === 0 ? '' : String(sasaranForm[k])}
+                      onChange={(e) => {
+                        const num = Math.max(0, Math.round(Number(e.target.value) || 0));
+                        setSasaranForm((prev) => ({ ...prev, [k]: num }));
+                      }}
+                      placeholder="0"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-base sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -1398,6 +1974,33 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  viewMode === 'cards'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Kartu</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <TableIcon className="w-3.5 h-3.5" />
+                <span>Tabel</span>
+              </button>
+            </div>
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -1405,7 +2008,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                 value={searchQuery || ''}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama menu..."
-                className="pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="min-h-[44px] sm:min-h-0 pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
 
@@ -1413,14 +2016,14 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
               type="date"
               value={filterTanggal || ''}
               onChange={(e) => setFilterTanggal(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-xs font-semibold text-slate-700 dark:text-slate-200"
             />
 
             {filterTanggal && (
               <button
                 type="button"
                 onClick={() => setFilterTanggal('')}
-                className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer"
               >
                 Reset Tanggal
               </button>
@@ -1437,15 +2040,237 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
               Belum ada data Menu Harian yang sesuai filter
             </div>
           </div>
+        ) : viewMode === 'cards' ? (
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            {filteredRecords.map((rec, idx) => {
+              const longDate = rec.hariTanggalFormatted || formatTanggalMenuHarianLengkap(rec.tanggalOperasional);
+              const recNamaSppg = rec.namaSppg || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg;
+              const recYayasan = rec.yayasan || DEFAULT_MENU_HARIAN_IDENTITY.yayasan;
+              const recKaSppg = rec.kaSppg || DEFAULT_MENU_HARIAN_IDENTITY.kaSppg;
+              const recPlog = rec.plog || DEFAULT_MENU_HARIAN_IDENTITY.plog;
+              const recPlok = rec.plok || DEFAULT_MENU_HARIAN_IDENTITY.plok;
+
+              const itemsKecil = normalizeHargaItems(rec.itemsPorsiKecil);
+              const itemsBesar = normalizeHargaItems(rec.itemsPorsiBesar);
+              const totalKecil =
+                itemsKecil.length > 0 ? sumHargaItems(itemsKecil) : Number(rec.totalHargaKecil) || 0;
+              const totalBesar =
+                itemsBesar.length > 0 ? sumHargaItems(itemsBesar) : Number(rec.totalHargaBesar) || 0;
+
+              const { giziBesar, giziKecil } = extractGiziNumbers(rec);
+              const recSasaran = normalizeSasaran(rec.sasaran);
+              const totalDist =
+                sumSasaranDistribusi(recSasaran) || Number(rec.totalDistribusi) || 0;
+              const isCopied = copiedId === rec.id;
+
+              return (
+                <div
+                  key={rec.id ? `menu-card-${rec.id}` : `menu-card-idx-${idx}`}
+                  className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40 overflow-hidden shadow-xs flex flex-col justify-between"
+                >
+                  <div className="p-4 sm:p-5 space-y-4">
+                    {/* Header Tanggal & Identitas SPPG */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800 pb-3.5">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-blue-600 text-white text-xs font-extrabold shadow-2xs">
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>{longDate}</span>
+                        </span>
+                        <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white pt-1">
+                          {recNamaSppg}
+                        </div>
+                        <div className="text-[11px] font-bold text-blue-700 dark:text-blue-400">
+                          {recYayasan}
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 py-2 space-y-0.5 shrink-0">
+                        <div><span className="font-bold text-slate-800 dark:text-slate-100">Ka SPPG:</span> {recKaSppg}</div>
+                        <div><span className="font-bold text-slate-800 dark:text-slate-100">PLOG:</span> {recPlog}</div>
+                        <div><span className="font-bold text-slate-800 dark:text-slate-100">PLOK:</span> {recPlok}</div>
+                      </div>
+                    </div>
+
+                    {/* Foto Menu Harian */}
+                    {rec.fotoMenuUrl && isSafeImageSrc(rec.fotoMenuUrl) ? (
+                      <div
+                        onClick={() => setPreviewRecord(rec)}
+                        className="w-full rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer flex items-center justify-center"
+                      >
+                        <img
+                          src={rec.fotoMenuUrl}
+                          alt={rec.namaMenu}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-auto max-h-72 object-contain block"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-full py-6 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 text-center text-xs text-slate-500">
+                        <div className="font-bold text-slate-700 dark:text-slate-200 px-4">{rec.namaMenu}</div>
+                      </div>
+                    )}
+
+                    {/* Nama Menu Title */}
+                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+                      {rec.namaMenu}
+                    </div>
+
+                    {/* Kartu Rincian Harga per Item (Porsi Kecil & Porsi Besar) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/60 space-y-2">
+                        <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300 border-b border-emerald-100 dark:border-emerald-900/50 pb-1.5">
+                          Porsi Kecil
+                        </div>
+                        {itemsKecil.length > 0 ? (
+                          <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                            {itemsKecil.map((item, i) => (
+                              <li key={`${rec.id}-k-${i}`} className="flex items-center justify-between gap-2">
+                                <span className="truncate">{i + 1}. {item.nama}</span>
+                                <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                                  Rp.{formatRibuanId(item.harga)}
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <div className="text-[11px] text-slate-400 italic">Belum ada rincian harga item</div>
+                        )}
+                        <div className="pt-1.5 border-t border-emerald-100 dark:border-emerald-900/50 flex items-center justify-between text-xs font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          <span>TOTAL</span>
+                          <span>Rp.{formatRibuanId(totalKecil)}</span>
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-900/60 space-y-2">
+                        <div className="text-xs font-extrabold text-indigo-800 dark:text-indigo-300 border-b border-indigo-100 dark:border-indigo-900/50 pb-1.5">
+                          Porsi Besar
+                        </div>
+                        {itemsBesar.length > 0 ? (
+                          <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                            {itemsBesar.map((item, i) => (
+                              <li key={`${rec.id}-b-${i}`} className="flex items-center justify-between gap-2">
+                                <span className="truncate">{i + 1}. {item.nama}</span>
+                                <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                                  Rp.{formatRibuanId(item.harga)}
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <div className="text-[11px] text-slate-400 italic">Belum ada rincian harga item</div>
+                        )}
+                        <div className="pt-1.5 border-t border-indigo-100 dark:border-indigo-900/50 flex items-center justify-between text-xs font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                          <span>TOTAL</span>
+                          <span>Rp.{formatRibuanId(totalBesar)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Kartu Analisis Gizi & Sasaran */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
+                        <div className="text-xs font-extrabold text-slate-800 dark:text-white">
+                          Analisis Gizi
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                          <div className="space-y-0.5">
+                            <div className="font-extrabold text-indigo-700 dark:text-indigo-400">Porsi Besar</div>
+                            <div className="flex justify-between"><span>Energi</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziBesar.energi)} Kkal</span></div>
+                            <div className="flex justify-between"><span>Protein</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziBesar.protein)} gr</span></div>
+                            <div className="flex justify-between"><span>Lemak</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziBesar.lemak)} gr</span></div>
+                            <div className="flex justify-between"><span>Karbo</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziBesar.karbo)} gr</span></div>
+                            <div className="flex justify-between"><span>Serat</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziBesar.serat)} gr</span></div>
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="font-extrabold text-emerald-700 dark:text-emerald-400">Porsi Kecil</div>
+                            <div className="flex justify-between"><span>Energi</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziKecil.energi)} Kkal</span></div>
+                            <div className="flex justify-between"><span>Protein</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziKecil.protein)} gr</span></div>
+                            <div className="flex justify-between"><span>Lemak</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziKecil.lemak)} gr</span></div>
+                            <div className="flex justify-between"><span>Karbo</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziKecil.karbo)} gr</span></div>
+                            <div className="flex justify-between"><span>Serat</span><span className="font-bold tabular-nums">{formatAngkaGiziId(giziKecil.serat)} gr</span></div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/50 space-y-2 flex flex-col justify-between">
+                        <div>
+                          <div className="text-xs font-extrabold text-amber-800 dark:text-amber-300 mb-1.5">
+                            SASARAN PENERIMA
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-700 dark:text-slate-300">
+                            <div className="flex justify-between"><span>TK</span><span className="font-bold tabular-nums">{formatRibuanId(recSasaran.tk)}</span></div>
+                            <div className="flex justify-between"><span>SD</span><span className="font-bold tabular-nums">{formatRibuanId(recSasaran.sd)}</span></div>
+                            <div className="flex justify-between"><span>SMP</span><span className="font-bold tabular-nums">{formatRibuanId(recSasaran.smp)}</span></div>
+                            <div className="flex justify-between"><span>SMA</span><span className="font-bold tabular-nums">{formatRibuanId(recSasaran.sma)}</span></div>
+                            <div className="flex justify-between"><span>Balita</span><span className="font-bold tabular-nums">{formatRibuanId(recSasaran.balita)}</span></div>
+                            <div className="flex justify-between"><span>Bumil/Busui</span><span className="font-bold tabular-nums">{formatRibuanId(recSasaran.bumil_busui)}</span></div>
+                          </div>
+                        </div>
+                        <div className="pt-2 border-t border-amber-100 dark:border-amber-900/40 flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-slate-800 dark:text-white">Total Distribusi</span>
+                          <span className="px-2.5 py-0.5 rounded-lg bg-amber-600 text-white text-xs font-extrabold tabular-nums">
+                            {formatRibuanId(totalDist)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card Footer Actions */}
+                  <div className="px-4 sm:px-5 py-3.5 bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyLaporan(rec)}
+                      className={`w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+                        isCopied
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      }`}
+                    >
+                      {isCopied ? <CheckCheck className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      <span>{isCopied ? 'Teks Laporan Tersalin!' : 'Salin Teks Laporan'}</span>
+                    </button>
+
+                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRecord(rec)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Detail</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditRecord(rec)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-100 text-blue-600 dark:text-blue-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmId(rec.id)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/70 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="w-full overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                   <th className="py-3 px-3">Tanggal Operasional</th>
                   <th className="py-3 px-3">Foto Menu</th>
-                  <th className="py-3 px-3">Nama Menu</th>
-                  <th className="py-3 px-3">Kandungan Gizi (Porsi Besar &amp; Kecil)</th>
+                  <th className="py-3 px-3">Nama Menu &amp; Harga</th>
+                  <th className="py-3 px-3">Kandungan Gizi &amp; Sasaran</th>
                   <th className="py-3 px-3 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -1454,6 +2279,15 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                   const dateInfo = formatTanggalIndo(rec.tanggalOperasional);
                   const gb = getGiziBesar(rec);
                   const gk = getGiziKecil(rec);
+                  const itemsKecil = normalizeHargaItems(rec.itemsPorsiKecil);
+                  const itemsBesar = normalizeHargaItems(rec.itemsPorsiBesar);
+                  const totalKecil =
+                    itemsKecil.length > 0 ? sumHargaItems(itemsKecil) : Number(rec.totalHargaKecil) || 0;
+                  const totalBesar =
+                    itemsBesar.length > 0 ? sumHargaItems(itemsBesar) : Number(rec.totalHargaBesar) || 0;
+                  const totalDist =
+                    sumSasaranDistribusi(normalizeSasaran(rec.sasaran)) || Number(rec.totalDistribusi) || 0;
+
                   return (
                     <tr
                       key={rec.id ? `menu-rec-${rec.id}` : `menu-rec-idx-${idx}`}
@@ -1464,7 +2298,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                           {rec.hariTanggalFormatted || dateInfo.formatted}
                         </div>
                         <div className="text-[11px] text-slate-400 mt-0.5">
-                          {rec.kategoriPorsi || 'Porsi Besar & Porsi Kecil'}
+                          {rec.namaSppg || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg}
                         </div>
                       </td>
 
@@ -1489,12 +2323,22 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                         )}
                       </td>
 
-                      <td className="py-3.5 px-3 align-top max-w-md">
+                      <td className="py-3.5 px-3 align-top max-w-md space-y-1.5">
                         <div className="font-bold text-slate-900 dark:text-slate-100 leading-relaxed">
                           {rec.namaMenu}
                         </div>
+                        {(totalKecil > 0 || totalBesar > 0) && (
+                          <div className="flex flex-wrap gap-1.5 text-[10px] font-bold tabular-nums">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                              Kecil: Rp.{formatRibuanId(totalKecil)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                              Besar: Rp.{formatRibuanId(totalBesar)}
+                            </span>
+                          </div>
+                        )}
                         {rec.catatanGizi && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {rec.catatanGizi}
                           </div>
                         )}
@@ -1507,7 +2351,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                             <Users className="w-3 h-3" />
                             <span>Porsi Besar</span>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1.5 tabular-nums">
                             <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800 font-bold text-[10px]">
                               Energi: {gb.energiKkal || 0} kkal
                             </span>
@@ -1534,7 +2378,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                             <Users className="w-3 h-3" />
                             <span>Porsi Kecil</span>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1.5 tabular-nums">
                             <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800 font-bold text-[10px]">
                               Energi: {gk.energiKkal || 0} kkal
                             </span>
@@ -1554,10 +2398,28 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                             )}
                           </div>
                         </div>
+
+                        {totalDist > 0 && (
+                          <div className="text-[10px] font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
+                            Total Distribusi: {formatRibuanId(totalDist)} porsi
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-3 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyLaporan(rec)}
+                            className={`p-1.5 rounded-lg transition cursor-pointer ${
+                              copiedId === rec.id
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300'
+                            }`}
+                            title="Salin Teks Laporan"
+                          >
+                            {copiedId === rec.id ? <CheckCheck className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
                           <button
                             type="button"
                             onClick={() => setPreviewRecord(rec)}
@@ -1597,6 +2459,16 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
       {previewRecord && (() => {
         const gb = getGiziBesar(previewRecord);
         const gk = getGiziKecil(previewRecord);
+        const itemsKecil = normalizeHargaItems(previewRecord.itemsPorsiKecil);
+        const itemsBesar = normalizeHargaItems(previewRecord.itemsPorsiBesar);
+        const totalKecil =
+          itemsKecil.length > 0 ? sumHargaItems(itemsKecil) : Number(previewRecord.totalHargaKecil) || 0;
+        const totalBesar =
+          itemsBesar.length > 0 ? sumHargaItems(itemsBesar) : Number(previewRecord.totalHargaBesar) || 0;
+        const recSasaran = normalizeSasaran(previewRecord.sasaran);
+        const totalDist =
+          sumSasaranDistribusi(recSasaran) || Number(previewRecord.totalDistribusi) || 0;
+
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl max-h-[85dvh] flex flex-col">
@@ -1606,7 +2478,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                     Detail Menu Harian
                   </span>
                   <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    {previewRecord.hariTanggalFormatted || previewRecord.tanggalOperasional}
+                    {previewRecord.hariTanggalFormatted || formatTanggalMenuHarianLengkap(previewRecord.tanggalOperasional)}
                   </h4>
                 </div>
                 <button
@@ -1618,6 +2490,21 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
               </div>
 
               <div className="p-5 space-y-4 overflow-y-auto">
+                {/* Identitas & Pejabat SPPG */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70 space-y-1 text-xs">
+                  <div className="font-extrabold text-slate-900 dark:text-white">
+                    {previewRecord.namaSppg || DEFAULT_MENU_HARIAN_IDENTITY.namaSppg}
+                  </div>
+                  <div className="font-bold text-blue-600 dark:text-blue-400">
+                    {previewRecord.yayasan || DEFAULT_MENU_HARIAN_IDENTITY.yayasan}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 pt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    <div><strong>Ka SPPG:</strong> {previewRecord.kaSppg || DEFAULT_MENU_HARIAN_IDENTITY.kaSppg}</div>
+                    <div><strong>PLOG:</strong> {previewRecord.plog || DEFAULT_MENU_HARIAN_IDENTITY.plog}</div>
+                    <div><strong>PLOK:</strong> {previewRecord.plok || DEFAULT_MENU_HARIAN_IDENTITY.plok}</div>
+                  </div>
+                </div>
+
                 {previewRecord.fotoMenuUrl && isSafeImageSrc(previewRecord.fotoMenuUrl) && (
                   <div className="w-full rounded-2xl overflow-hidden bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
                     <img
@@ -1636,13 +2523,54 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                   </div>
                 </div>
 
+                {/* Rincian Harga per Item */}
+                {(itemsKecil.length > 0 || itemsBesar.length > 0 || totalKecil > 0 || totalBesar > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-900/50 space-y-2">
+                      <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
+                        Rincian Harga — Porsi Kecil
+                      </div>
+                      <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                        {itemsKecil.map((item, i) => (
+                          <li key={`pv-k-${i}`} className="flex justify-between gap-2">
+                            <span>{i + 1}. {item.nama}</span>
+                            <span className="font-bold tabular-nums">Rp.{formatRibuanId(item.harga)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                      <div className="pt-1.5 border-t border-emerald-200/70 dark:border-emerald-800 flex justify-between text-xs font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        <span>TOTAL</span>
+                        <span>Rp.{formatRibuanId(totalKecil)}</span>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/50 space-y-2">
+                      <div className="text-xs font-extrabold text-indigo-900 dark:text-indigo-200">
+                        Rincian Harga — Porsi Besar
+                      </div>
+                      <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                        {itemsBesar.map((item, i) => (
+                          <li key={`pv-b-${i}`} className="flex justify-between gap-2">
+                            <span>{i + 1}. {item.nama}</span>
+                            <span className="font-bold tabular-nums">Rp.{formatRibuanId(item.harga)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                      <div className="pt-1.5 border-t border-indigo-200/70 dark:border-indigo-800 flex justify-between text-xs font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        <span>TOTAL</span>
+                        <span>Rp.{formatRibuanId(totalBesar)}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Detail Kandungan Gizi Porsi Besar */}
                 <div className="p-3.5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/50 space-y-2.5">
                   <div className="text-xs font-extrabold text-indigo-900 dark:text-indigo-200 flex items-center justify-between">
                     <span>Kandungan Gizi — Porsi Besar</span>
                     <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">SD 4-6, SMP, SMA, Bumil/Busui</span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
                     <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/70 dark:border-amber-800 text-center">
                       <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Energi</div>
                       <div className="text-xs font-extrabold text-slate-900 dark:text-white">{gb.energiKkal} kkal</div>
@@ -1677,7 +2605,7 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                     <span>Kandungan Gizi — Porsi Kecil</span>
                     <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">PAUD, TK, SD 1-3, Balita</span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
                     <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/70 dark:border-amber-800 text-center">
                       <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Energi</div>
                       <div className="text-xs font-extrabold text-slate-900 dark:text-white">{gk.energiKkal} kkal</div>
@@ -1706,6 +2634,44 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                   )}
                 </div>
 
+                {/* Sasaran Penerima */}
+                <div className="p-3.5 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/50 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                      Sasaran Penerima Manfaat
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-lg bg-amber-600 text-white text-xs font-extrabold tabular-nums">
+                      Total Distribusi: {formatRibuanId(totalDist)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center tabular-nums">
+                    <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-800">
+                      <div className="text-[10px] font-bold text-slate-500">TK</div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{formatRibuanId(recSasaran.tk)}</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-800">
+                      <div className="text-[10px] font-bold text-slate-500">SD</div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{formatRibuanId(recSasaran.sd)}</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-800">
+                      <div className="text-[10px] font-bold text-slate-500">SMP</div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{formatRibuanId(recSasaran.smp)}</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-800">
+                      <div className="text-[10px] font-bold text-slate-500">SMA</div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{formatRibuanId(recSasaran.sma)}</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-800">
+                      <div className="text-[10px] font-bold text-slate-500">Balita</div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{formatRibuanId(recSasaran.balita)}</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-800">
+                      <div className="text-[10px] font-bold text-slate-500">Bumil/Busui</div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">{formatRibuanId(recSasaran.bumil_busui)}</div>
+                    </div>
+                  </div>
+                </div>
+
                 {previewRecord.catatanGizi && (
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-600 dark:text-slate-300">
                     <span className="font-bold">Catatan Umum: </span>{previewRecord.catatanGizi}
@@ -1713,25 +2679,39 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                 )}
               </div>
 
-              <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 shrink-0">
+              <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    const rec = previewRecord;
-                    setPreviewRecord(null);
-                    handleEditRecord(rec);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
+                  onClick={() => void handleCopyLaporan(previewRecord)}
+                  className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
+                    copiedId === previewRecord.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
+                  }`}
                 >
-                  Edit Data Ini
+                  {copiedId === previewRecord.id ? <CheckCheck className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedId === previewRecord.id ? 'Tersalin!' : 'Salin Teks Laporan'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewRecord(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
-                >
-                  Tutup
-                </button>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rec = previewRecord;
+                      setPreviewRecord(null);
+                      handleEditRecord(rec);
+                    }}
+                    className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Edit Data Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRecord(null)}
+                    className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
               </div>
             </div>
           </div>
