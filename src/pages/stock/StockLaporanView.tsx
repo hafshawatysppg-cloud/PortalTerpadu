@@ -38,6 +38,18 @@ type QuickRange = 'Hari Ini' | 'Kemarin' | '7 Hari' | 'Bulan Ini' | 'Custom';
 const getLocalDateStr = (d: Date = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+const isMasterStokGeneratedMovement = (m: StockMovement): boolean => {
+  const ref = String(m?.referensiNota || '').toUpperCase();
+  const ket = String(m?.keterangan || '').toLowerCase();
+  const pet = String(m?.petugas || '').toLowerCase();
+  return (
+    ref.startsWith('HAPUS-') ||
+    ket.startsWith('penghapusan master barang') ||
+    pet === 'admin master stok' ||
+    (m?.jenis === 'Stock Awal' && ref.startsWith('INIT-'))
+  );
+};
+
 export const StockLaporanView: React.FC = () => {
   const { config: docTemplateConfig } = useDocumentTemplate();
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
@@ -75,7 +87,9 @@ export const StockLaporanView: React.FC = () => {
 
       const dM = await resM.json();
       if (dM.success) {
-        setMovements(dM.data);
+        setMovements(
+          (dM.data as StockMovement[]).filter((m) => !isMasterStokGeneratedMovement(m))
+        );
       }
     } catch (err) {
       console.error('Error fetching stock report data:', err);
@@ -145,8 +159,9 @@ export const StockLaporanView: React.FC = () => {
     });
 
     latestByKey.forEach(m => {
-      // Only skip if deliberately deleted via Master Barang delete action (HAPUS-*)
-      if ((m.referensiNota || '').startsWith('HAPUS-')) return;
+      // Abaikan record yang berasal dari Master Stok & hanya pulihkan item yang memang habis (stok 0) via transaksi keluar/opname
+      if (isMasterStokGeneratedMovement(m)) return;
+      if ((Number(m.sisaStock) || 0) > 0) return;
       if (existingIds.has(m.barangId) || existingCodes.has(m.kodeBarang)) return;
 
       existingIds.add(m.barangId);
@@ -495,18 +510,17 @@ export const StockLaporanView: React.FC = () => {
       }
     });
 
-    let finalY = (doc as any).lastAutoTable?.finalY || 120;
+    // Table 2: Laporan History Barang Masuk — SELALU mulai di halaman baru dengan Kop Resmi
+    const inboundTitleY = kopCtrl.addPageWithKop() + 3;
 
-    // Table 2: Laporan History Barang Masuk
-    let inboundTitleY = finalY + 10;
-    if (finalY > 210) {
-      inboundTitleY = kopCtrl.addPageWithKop() + 2;
-    }
-
-    doc.setFontSize(10);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
     doc.text('LAPORAN HISTORY BARANG MASUK', 105, inboundTitleY, { align: 'center' });
+    doc.setFontSize(9);
+    doc.text(sppgHeaderSub.toUpperCase(), 105, inboundTitleY + 5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Hari & Tanggal: ${periodHariLabel}`, 105, inboundTitleY + 10, { align: 'center' });
 
     const inboundColumns = ['No', 'Tgl Barang Masuk', 'Nama Barang', 'Satuan', 'Jumlah Masuk', 'Harga Satuan', 'Total Nilai', 'Petugas'];
     const inboundRows: any[] = inboundMovementsInPeriod.map((m, idx) => {
@@ -527,10 +541,21 @@ export const StockLaporanView: React.FC = () => {
       ];
     });
 
+    if (inboundRows.length > 0) {
+      inboundRows.push([
+        { content: 'TOTAL', styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'center' } },
+        { content: `Total (${inboundRows.length} Transaksi)`, colSpan: 3, styles: { fontStyle: 'bold', fillColor: [245, 245, 245] } },
+        { content: `+${totalInboundVolume}`, styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'center' } },
+        { content: '-', styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'right' } },
+        { content: `Rp ${(totalInboundNilai || 0).toLocaleString('id-ID')}`, styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'right' } },
+        { content: '', styles: { fillColor: [245, 245, 245] } }
+      ]);
+    }
+
     autoTable(doc, {
       head: [inboundColumns],
       body: inboundRows.length > 0 ? inboundRows : [['-', '-', 'Tidak ada data barang masuk', '-', '-', '-', '-', '-']],
-      startY: inboundTitleY + 4,
+      startY: inboundTitleY + 14,
       margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
       theme: 'grid',
       headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
@@ -549,18 +574,17 @@ export const StockLaporanView: React.FC = () => {
       }
     });
 
-    finalY = (doc as any).lastAutoTable?.finalY || inboundTitleY + 30;
+    // Table 3: Laporan History Barang Keluar — SELALU mulai di halaman baru dengan Kop Resmi
+    const outboundTitleY = kopCtrl.addPageWithKop() + 3;
 
-    // Table 3: Laporan History Barang Keluar
-    let outboundTitleY = finalY + 10;
-    if (finalY > 210) {
-      outboundTitleY = kopCtrl.addPageWithKop() + 2;
-    }
-
-    doc.setFontSize(10);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
     doc.text('LAPORAN HISTORY BARANG KELUAR', 105, outboundTitleY, { align: 'center' });
+    doc.setFontSize(9);
+    doc.text(sppgHeaderSub.toUpperCase(), 105, outboundTitleY + 5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Hari & Tanggal: ${periodHariLabel}`, 105, outboundTitleY + 10, { align: 'center' });
 
     const outboundColumns = ['No', 'Tgl Barang Keluar', 'Nama Barang', 'Satuan', 'Jumlah Keluar', 'Harga Satuan', 'Total Nilai', 'Sisa Stock', 'Petugas'];
     const outboundRows: any[] = outboundMovementsInPeriod.map((m, idx) => {
@@ -584,10 +608,21 @@ export const StockLaporanView: React.FC = () => {
       ];
     });
 
+    if (outboundRows.length > 0) {
+      outboundRows.push([
+        { content: 'TOTAL', styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'center' } },
+        { content: `Total (${outboundRows.length} Transaksi)`, colSpan: 3, styles: { fontStyle: 'bold', fillColor: [245, 245, 245] } },
+        { content: `-${totalOutboundVolume}`, styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'center' } },
+        { content: '-', styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'right' } },
+        { content: `Rp ${(totalOutboundNilai || 0).toLocaleString('id-ID')}`, styles: { fontStyle: 'bold', fillColor: [245, 245, 245], halign: 'right' } },
+        { content: '', colSpan: 2, styles: { fillColor: [245, 245, 245] } }
+      ]);
+    }
+
     autoTable(doc, {
       head: [outboundColumns],
       body: outboundRows.length > 0 ? outboundRows : [['-', '-', 'Tidak ada data barang keluar', '-', '-', '-', '-', '-', '-']],
-      startY: outboundTitleY + 4,
+      startY: outboundTitleY + 14,
       margin: { left: 12, right: 12, top: kopCtrl.kopMarginTop, bottom: 14 },
       theme: 'grid',
       headStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
@@ -1236,188 +1271,261 @@ export const StockLaporanView: React.FC = () => {
 
       {/* ========================================================================= */}
       {/* 6. OFFICIAL PRINT DOCUMENT CONTAINER (Rendered only when window.print())   */}
+      {/*    Setiap judul laporan berada di halaman baru beserta Kop Resmi         */}
       {/* ========================================================================= */}
       <div className="hidden print:block text-slate-900 bg-white p-2 font-sans">
+        {/* HALAMAN 1: LAPORAN STOCK OPNAME BAHAN BAKU */}
         <PrintableReportShell
           kop={
             <GlobalReportHeader
               documentTypeId="stock-laporan"
+              title="LAPORAN STOCK OPNAME BAHAN BAKU"
+              subTitle={
+                selectedKategori !== 'Semua Kategori'
+                  ? `Rekapitulasi Persediaan Kategori ${selectedKategori}`
+                  : 'Rekapitulasi Persediaan Stock Awal, Barang Keluar, & Stock Akhir'
+              }
               documentDate={periodHariLabel}
               metadata={[
                 { label: 'Hari & Tanggal', value: periodHariLabel },
-                { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` }
+                { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` },
+                { label: 'Kategori', value: selectedKategori },
+                { label: 'Total Bahan', value: `${reportRows.length} Jenis` }
               ]}
             />
           }
         >
-          <div className="space-y-5">
-            {/* Tabel 1: Stock Opname Bahan Baku */}
-            <table className="w-full border-collapse border border-slate-900 text-[11px]">
-          <thead>
-            <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
-              <th className="border border-slate-900 p-1.5 w-8">No</th>
-              <th className="border border-slate-900 p-1.5 text-left">Nama Bahan Baku</th>
-              <th className="border border-slate-900 p-1.5 w-14">Satuan</th>
-              <th className="border border-slate-900 p-1.5 w-16">Stock Awal</th>
-              <th className="border border-slate-900 p-1.5 w-16">Barang Keluar</th>
-              <th className="border border-slate-900 p-1.5 w-16">Stock Akhir</th>
-              <th className="border border-slate-900 p-1.5 w-28">Harga Satuan (Opsional)</th>
-              <th className="border border-slate-900 p-1.5 w-28">Total Nilai (Rp)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {reportRows.map((r) => (
-              <tr key={r.item.id} className="border-b border-slate-800">
-                <td className="border border-slate-900 p-1.5 text-center font-mono">{r.no}</td>
-                <td className="border border-slate-900 p-1.5 font-bold">{r.item.namaBarang}</td>
-                <td className="border border-slate-900 p-1.5 text-center">{r.item.satuan || 'Pcs'}</td>
-                <td className="border border-slate-900 p-1.5 text-center font-mono">{r.stockAwal}</td>
-                <td className="border border-slate-900 p-1.5 text-center font-mono">{r.barangKeluar}</td>
-                <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">{r.stockAkhir}</td>
-                <td className="border border-slate-900 p-1.5 text-center font-mono">
-                  Rp {((typeof r.hargaSatuan === 'number' ? r.hargaSatuan : 0) || 0).toLocaleString('id-ID')}
-                </td>
+          <table className="w-full border-collapse border border-slate-900 text-[11px]">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
+                <th className="border border-slate-900 p-1.5 w-8">No</th>
+                <th className="border border-slate-900 p-1.5 text-left">Nama Bahan Baku</th>
+                <th className="border border-slate-900 p-1.5 w-14">Satuan</th>
+                <th className="border border-slate-900 p-1.5 w-16">Stock Awal</th>
+                <th className="border border-slate-900 p-1.5 w-16">Barang Keluar</th>
+                <th className="border border-slate-900 p-1.5 w-16">Stock Akhir</th>
+                <th className="border border-slate-900 p-1.5 w-28">Harga Satuan (Opsional)</th>
+                <th className="border border-slate-900 p-1.5 w-28">Total Nilai (Rp)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reportRows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="border border-slate-900 p-3 text-center italic">
+                    Tidak ada data persediaan pada filter yang dipilih.
+                  </td>
+                </tr>
+              ) : (
+                reportRows.map((r) => (
+                  <tr key={r.item.id} className="border-b border-slate-800">
+                    <td className="border border-slate-900 p-1.5 text-center font-mono">{r.no}</td>
+                    <td className="border border-slate-900 p-1.5 font-bold">{r.item.namaBarang}</td>
+                    <td className="border border-slate-900 p-1.5 text-center">{r.item.satuan || 'Pcs'}</td>
+                    <td className="border border-slate-900 p-1.5 text-center font-mono">{r.stockAwal}</td>
+                    <td className="border border-slate-900 p-1.5 text-center font-mono">{r.barangKeluar}</td>
+                    <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">{r.stockAkhir}</td>
+                    <td className="border border-slate-900 p-1.5 text-center font-mono">
+                      Rp {((typeof r.hargaSatuan === 'number' ? r.hargaSatuan : 0) || 0).toLocaleString('id-ID')}
+                    </td>
+                    <td className="border border-slate-900 p-1.5 text-right font-mono">
+                      Rp {(r.totalNilai || 0).toLocaleString('id-ID')}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            <tfoot>
+              <tr className="font-extrabold bg-slate-100 border-t-2 border-slate-900">
+                <td className="border border-slate-900 p-1.5 text-center">TOTAL</td>
+                <td className="border border-slate-900 p-1.5">Total ({reportRows.length} Bahan)</td>
+                <td className="border border-slate-900 p-1.5 text-center">-</td>
+                <td className="border border-slate-900 p-1.5 text-center font-mono">{reportRows.reduce((a, b) => a + b.stockAwal, 0)}</td>
+                <td className="border border-slate-900 p-1.5 text-center font-mono">{totalBarangKeluarVolume}</td>
+                <td className="border border-slate-900 p-1.5 text-center font-mono">{totalStockAkhirVolume}</td>
+                <td className="border border-slate-900 p-1.5 text-center">-</td>
                 <td className="border border-slate-900 p-1.5 text-right font-mono">
-                  Rp {(r.totalNilai || 0).toLocaleString('id-ID')}
+                  Rp {(totalEstimasiNilaiStock || 0).toLocaleString('id-ID')}
                 </td>
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="font-extrabold bg-slate-100 border-t-2 border-slate-900">
-              <td className="border border-slate-900 p-1.5 text-center">TOTAL</td>
-              <td className="border border-slate-900 p-1.5">Total ({reportRows.length} Bahan)</td>
-              <td className="border border-slate-900 p-1.5 text-center">-</td>
-              <td className="border border-slate-900 p-1.5 text-center font-mono">{reportRows.reduce((a, b) => a + b.stockAwal, 0)}</td>
-              <td className="border border-slate-900 p-1.5 text-center font-mono">{totalBarangKeluarVolume}</td>
-              <td className="border border-slate-900 p-1.5 text-center font-mono">{totalStockAkhirVolume}</td>
-              <td className="border border-slate-900 p-1.5 text-center">-</td>
-              <td className="border border-slate-900 p-1.5 text-right font-mono">
-                Rp {(totalEstimasiNilaiStock || 0).toLocaleString('id-ID')}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-
-        {/* Tabel 2: History Barang Masuk */}
-        <div className="pt-4 space-y-2">
-          <h3 className="text-xs font-black uppercase text-center">
-            LAPORAN HISTORY BARANG MASUK
-          </h3>
-          <table className="w-full border-collapse border border-slate-900 text-[10px]">
-            <thead>
-              <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
-                <th className="border border-slate-900 p-1 w-6">No</th>
-                <th className="border border-slate-900 p-1 w-24">Tgl Barang Masuk</th>
-                <th className="border border-slate-900 p-1 text-left">Nama Barang</th>
-                <th className="border border-slate-900 p-1 w-12">Satuan</th>
-                <th className="border border-slate-900 p-1 w-16">Jumlah Masuk</th>
-                <th className="border border-slate-900 p-1 w-20">Harga Satuan</th>
-                <th className="border border-slate-900 p-1 w-22">Total Nilai</th>
-                <th className="border border-slate-900 p-1 w-24">Supplier / Catatan</th>
-                <th className="border border-slate-900 p-1 w-16">Petugas</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inboundMovementsInPeriod.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="border border-slate-900 p-2 text-center italic">
-                    Tidak ada data barang masuk
-                  </td>
-                </tr>
-              ) : (
-                inboundMovementsInPeriod.map((m, idx) => {
-                  const itemPrice = typeof customPrices[m.barangId] === 'number'
-                    ? (customPrices[m.barangId] as number)
-                    : (m.hargaSatuan || 0);
-                  const totalRp = m.totalHarga || (m.jumlah * itemPrice);
-
-                  return (
-                    <tr key={m.id} className="border-b border-slate-800">
-                      <td className="border border-slate-900 p-1 text-center font-mono">{idx + 1}</td>
-                      <td className="border border-slate-900 p-1 font-mono text-[9px] tabular-nums">{m.tanggal}</td>
-                      <td className="border border-slate-900 p-1 font-bold">{m.namaBarang}</td>
-                      <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
-                      <td className="border border-slate-900 p-1 text-center font-mono font-bold">+{m.jumlah}</td>
-                      <td className="border border-slate-900 p-1 text-right font-mono">
-                        Rp {(itemPrice || 0).toLocaleString('id-ID')}
-                      </td>
-                      <td className="border border-slate-900 p-1 text-right font-mono font-bold">
-                        Rp {(totalRp || 0).toLocaleString('id-ID')}
-                      </td>
-                      <td className="border border-slate-900 p-1">{m.sumberSupplier || m.keterangan || '-'}</td>
-                      <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
+            </tfoot>
           </table>
-        </div>
-
-        {/* Tabel 3: History Barang Keluar */}
-        <div className="pt-4 space-y-2">
-          <h3 className="text-xs font-black uppercase text-center">
-            LAPORAN HISTORY BARANG KELUAR
-          </h3>
-          <table className="w-full border-collapse border border-slate-900 text-[10px]">
-            <thead>
-              <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
-                <th className="border border-slate-900 p-1 w-6">No</th>
-                <th className="border border-slate-900 p-1 w-24">Tgl Barang Keluar</th>
-                <th className="border border-slate-900 p-1 text-left">Nama Barang</th>
-                <th className="border border-slate-900 p-1 w-12">Satuan</th>
-                <th className="border border-slate-900 p-1 w-16">Jumlah Keluar</th>
-                <th className="border border-slate-900 p-1 w-20">Harga Satuan</th>
-                <th className="border border-slate-900 p-1 w-22">Total Nilai</th>
-                <th className="border border-slate-900 p-1 w-14">Sisa Stock</th>
-                <th className="border border-slate-900 p-1 w-16">Petugas</th>
-              </tr>
-            </thead>
-            <tbody>
-              {outboundMovementsInPeriod.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="border border-slate-900 p-2 text-center italic">
-                    Tidak ada data barang keluar
-                  </td>
-                </tr>
-              ) : (
-                outboundMovementsInPeriod.map((m, idx) => {
-                  const itemPrice = typeof customPrices[m.barangId] === 'number' 
-                    ? (customPrices[m.barangId] as number) 
-                    : (m.hargaSatuan || 0);
-                  const totalRp = m.totalHarga || (m.jumlah * itemPrice);
-                  const matchedItem = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
-                  const sisaStock = m.sisaStock !== undefined ? m.sisaStock : (matchedItem ? matchedItem.stokSekarang : '-');
-
-                  return (
-                    <tr key={m.id} className="border-b border-slate-800">
-                      <td className="border border-slate-900 p-1 text-center font-mono">{idx + 1}</td>
-                      <td className="border border-slate-900 p-1 font-mono text-[9px] tabular-nums">{m.tanggal}</td>
-                      <td className="border border-slate-900 p-1 font-bold">{m.namaBarang}</td>
-                      <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
-                      <td className="border border-slate-900 p-1 text-center font-mono font-bold">-{m.jumlah}</td>
-                      <td className="border border-slate-900 p-1 text-right font-mono">
-                        Rp {(itemPrice || 0).toLocaleString('id-ID')}
-                      </td>
-                      <td className="border border-slate-900 p-1 text-right font-mono font-bold">
-                        Rp {(totalRp || 0).toLocaleString('id-ID')}
-                      </td>
-                      <td className="border border-slate-900 p-1 text-center font-mono font-bold">{sisaStock}</td>
-                      <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-            {/* Legalisasi / Mengetahui Section dari Master Template Dokumen */}
-            <DocumentSignatures documentTypeId="stock-laporan" />
-            <GlobalReportFooter documentTypeId="stock-laporan" />
-          </div>
         </PrintableReportShell>
+
+        {/* HALAMAN BARU 2: LAPORAN HISTORY BARANG MASUK */}
+        <div className="page-break-before-always">
+          <PrintableReportShell
+            kop={
+              <GlobalReportHeader
+                documentTypeId="stock-laporan"
+                title="LAPORAN HISTORY BARANG MASUK"
+                subTitle="Rincian Transaksi Penerimaan & Penambahan Stok Gudang"
+                documentDate={periodHariLabel}
+                metadata={[
+                  { label: 'Hari & Tanggal', value: periodHariLabel },
+                  { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` },
+                  { label: 'Total Transaksi', value: `${totalInboundTransCount} Tx` },
+                  { label: 'Total Nilai Masuk', value: `Rp ${(totalInboundNilai || 0).toLocaleString('id-ID')}` }
+                ]}
+              />
+            }
+          >
+            <table className="w-full border-collapse border border-slate-900 text-[10px]">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
+                  <th className="border border-slate-900 p-1 w-6">No</th>
+                  <th className="border border-slate-900 p-1 w-24">Tgl Barang Masuk</th>
+                  <th className="border border-slate-900 p-1 text-left">Nama Barang</th>
+                  <th className="border border-slate-900 p-1 w-12">Satuan</th>
+                  <th className="border border-slate-900 p-1 w-16">Jumlah Masuk</th>
+                  <th className="border border-slate-900 p-1 w-20">Harga Satuan</th>
+                  <th className="border border-slate-900 p-1 w-22">Total Nilai</th>
+                  <th className="border border-slate-900 p-1 w-24">Supplier / Catatan</th>
+                  <th className="border border-slate-900 p-1 w-16">Petugas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inboundMovementsInPeriod.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="border border-slate-900 p-2 text-center italic">
+                      Tidak ada data barang masuk
+                    </td>
+                  </tr>
+                ) : (
+                  inboundMovementsInPeriod.map((m, idx) => {
+                    const itemPrice = typeof customPrices[m.barangId] === 'number'
+                      ? (customPrices[m.barangId] as number)
+                      : (m.hargaSatuan || 0);
+                    const totalRp = m.totalHarga || (m.jumlah * itemPrice);
+
+                    return (
+                      <tr key={m.id} className="border-b border-slate-800">
+                        <td className="border border-slate-900 p-1 text-center font-mono">{idx + 1}</td>
+                        <td className="border border-slate-900 p-1 font-mono text-[9px] tabular-nums">{m.tanggal}</td>
+                        <td className="border border-slate-900 p-1 font-bold">{m.namaBarang}</td>
+                        <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
+                        <td className="border border-slate-900 p-1 text-center font-mono font-bold">+{m.jumlah}</td>
+                        <td className="border border-slate-900 p-1 text-right font-mono">
+                          Rp {(itemPrice || 0).toLocaleString('id-ID')}
+                        </td>
+                        <td className="border border-slate-900 p-1 text-right font-mono font-bold">
+                          Rp {(totalRp || 0).toLocaleString('id-ID')}
+                        </td>
+                        <td className="border border-slate-900 p-1">{m.sumberSupplier || m.keterangan || '-'}</td>
+                        <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              {inboundMovementsInPeriod.length > 0 && (
+                <tfoot>
+                  <tr className="font-extrabold bg-slate-100 border-t-2 border-slate-900">
+                    <td className="border border-slate-900 p-1 text-center">TOTAL</td>
+                    <td colSpan={3} className="border border-slate-900 p-1">Total ({totalInboundTransCount} Transaksi)</td>
+                    <td className="border border-slate-900 p-1 text-center font-mono">+{totalInboundVolume}</td>
+                    <td className="border border-slate-900 p-1 text-center">-</td>
+                    <td className="border border-slate-900 p-1 text-right font-mono">
+                      Rp {(totalInboundNilai || 0).toLocaleString('id-ID')}
+                    </td>
+                    <td colSpan={2} className="border border-slate-900 p-1"></td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </PrintableReportShell>
+        </div>
+
+        {/* HALAMAN BARU 3: LAPORAN HISTORY BARANG KELUAR */}
+        <div className="page-break-before-always">
+          <PrintableReportShell
+            kop={
+              <GlobalReportHeader
+                documentTypeId="stock-laporan"
+                title="LAPORAN HISTORY BARANG KELUAR"
+                subTitle="Rincian Transaksi Pengeluaran & Pemakaian Persediaan Gudang"
+                documentDate={periodHariLabel}
+                metadata={[
+                  { label: 'Hari & Tanggal', value: periodHariLabel },
+                  { label: 'Rentang Tanggal', value: startDate === endDate ? startDate : `${startDate} s/d ${endDate}` },
+                  { label: 'Total Transaksi', value: `${totalOutboundTransCount} Tx` },
+                  { label: 'Total Nilai Keluar', value: `Rp ${(totalOutboundNilai || 0).toLocaleString('id-ID')}` }
+                ]}
+              />
+            }
+          >
+            <div className="space-y-4">
+              <table className="w-full border-collapse border border-slate-900 text-[10px]">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-900 font-bold text-center">
+                    <th className="border border-slate-900 p-1 w-6">No</th>
+                    <th className="border border-slate-900 p-1 w-24">Tgl Barang Keluar</th>
+                    <th className="border border-slate-900 p-1 text-left">Nama Barang</th>
+                    <th className="border border-slate-900 p-1 w-12">Satuan</th>
+                    <th className="border border-slate-900 p-1 w-16">Jumlah Keluar</th>
+                    <th className="border border-slate-900 p-1 w-20">Harga Satuan</th>
+                    <th className="border border-slate-900 p-1 w-22">Total Nilai</th>
+                    <th className="border border-slate-900 p-1 w-14">Sisa Stock</th>
+                    <th className="border border-slate-900 p-1 w-16">Petugas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {outboundMovementsInPeriod.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="border border-slate-900 p-2 text-center italic">
+                        Tidak ada data barang keluar
+                      </td>
+                    </tr>
+                  ) : (
+                    outboundMovementsInPeriod.map((m, idx) => {
+                      const itemPrice = typeof customPrices[m.barangId] === 'number' 
+                        ? (customPrices[m.barangId] as number) 
+                        : (m.hargaSatuan || 0);
+                      const totalRp = m.totalHarga || (m.jumlah * itemPrice);
+                      const matchedItem = barangList.find(b => b.id === m.barangId || b.kodeBarang === m.kodeBarang);
+                      const sisaStock = m.sisaStock !== undefined ? m.sisaStock : (matchedItem ? matchedItem.stokSekarang : '-');
+
+                      return (
+                        <tr key={m.id} className="border-b border-slate-800">
+                          <td className="border border-slate-900 p-1 text-center font-mono">{idx + 1}</td>
+                          <td className="border border-slate-900 p-1 font-mono text-[9px] tabular-nums">{m.tanggal}</td>
+                          <td className="border border-slate-900 p-1 font-bold">{m.namaBarang}</td>
+                          <td className="border border-slate-900 p-1 text-center">{m.satuan || 'Pcs'}</td>
+                          <td className="border border-slate-900 p-1 text-center font-mono font-bold">-{m.jumlah}</td>
+                          <td className="border border-slate-900 p-1 text-right font-mono">
+                            Rp {(itemPrice || 0).toLocaleString('id-ID')}
+                          </td>
+                          <td className="border border-slate-900 p-1 text-right font-mono font-bold">
+                            Rp {(totalRp || 0).toLocaleString('id-ID')}
+                          </td>
+                          <td className="border border-slate-900 p-1 text-center font-mono font-bold">{sisaStock}</td>
+                          <td className="border border-slate-900 p-1 text-center">{m.petugas || 'Admin'}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {outboundMovementsInPeriod.length > 0 && (
+                  <tfoot>
+                    <tr className="font-extrabold bg-slate-100 border-t-2 border-slate-900">
+                      <td className="border border-slate-900 p-1 text-center">TOTAL</td>
+                      <td colSpan={3} className="border border-slate-900 p-1">Total ({totalOutboundTransCount} Transaksi)</td>
+                      <td className="border border-slate-900 p-1 text-center font-mono">-{totalOutboundVolume}</td>
+                      <td className="border border-slate-900 p-1 text-center">-</td>
+                      <td className="border border-slate-900 p-1 text-right font-mono">
+                        Rp {(totalOutboundNilai || 0).toLocaleString('id-ID')}
+                      </td>
+                      <td colSpan={2} className="border border-slate-900 p-1"></td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+
+              {/* Legalisasi / Mengetahui Section dari Master Template Dokumen */}
+              <DocumentSignatures documentTypeId="stock-laporan" />
+              <GlobalReportFooter documentTypeId="stock-laporan" />
+            </div>
+          </PrintableReportShell>
+        </div>
       </div>
     </div>
   );

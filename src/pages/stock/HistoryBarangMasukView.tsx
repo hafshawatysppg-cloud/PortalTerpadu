@@ -18,6 +18,18 @@ import {
   createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
 
+const isMasterStokGeneratedMovement = (m: StockMovement): boolean => {
+  const ref = String(m?.referensiNota || '').toUpperCase();
+  const ket = String(m?.keterangan || '').toLowerCase();
+  const pet = String(m?.petugas || '').toLowerCase();
+  return (
+    ref.startsWith('HAPUS-') ||
+    ket.startsWith('penghapusan master barang') ||
+    pet === 'admin master stok' ||
+    (m?.jenis === 'Stock Awal' && ref.startsWith('INIT-'))
+  );
+};
+
 export const HistoryBarangMasukView: React.FC = () => {
   const { config: docTemplateConfig } = useDocumentTemplate();
   const { data: realtimeMovements } = useFirestoreRealtime<StockMovement>('stockMovements');
@@ -29,7 +41,9 @@ export const HistoryBarangMasukView: React.FC = () => {
 
   useEffect(() => {
     if (realtimeMovements && realtimeMovements.length > 0) {
-      const inMovements = realtimeMovements.filter(m => m.jenis === 'Masuk');
+      const inMovements = realtimeMovements.filter(
+        m => m.jenis === 'Masuk' && !isMasterStokGeneratedMovement(m)
+      );
       setMovements(inMovements);
       setLoading(false);
     }
@@ -41,7 +55,9 @@ export const HistoryBarangMasukView: React.FC = () => {
       const res = await fetch('/api/v1/stock/movements');
       const data = await res.json();
       if (data.success) {
-        const inMovements = (data.data as StockMovement[]).filter(m => m.jenis === 'Masuk');
+        const inMovements = (data.data as StockMovement[]).filter(
+          m => m.jenis === 'Masuk' && !isMasterStokGeneratedMovement(m)
+        );
         setMovements(inMovements);
       }
     } catch (err) {

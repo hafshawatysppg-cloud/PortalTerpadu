@@ -226,7 +226,7 @@ export const MasterBarangView: React.FC = () => {
         setDeletingItem(null);
         setFeedback({ 
           type: 'success', 
-          message: data.message || `Barang "${deletingItem.namaBarang}" berhasil dihapus dan tercatat di History Keluar!` 
+          message: data.message || `Barang "${deletingItem.namaBarang}" berhasil dihapus dari Master Stok.` 
         });
         setTimeout(() => setFeedback(null), 5000);
         fetchData();
@@ -896,7 +896,7 @@ export const MasterBarangView: React.FC = () => {
               </p>
               <div className="p-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] text-slate-500 dark:text-slate-400 text-left space-y-1">
                 <div>&bull; Sisa stok saat ini: <strong className="text-rose-600">{deletingItem.stokSekarang || 0} {deletingItem.satuan}</strong></div>
-                <div>&bull; Seluruh riwayat transaksi & mutasi barang ini <strong>tetap tersimpan aman di History Barang Keluar</strong>.</div>
+                <div>&bull; Penghapusan data dari Master Stok <strong>tidak akan masuk ke History Barang Masuk maupun History Barang Keluar</strong>.</div>
               </div>
             </div>
 

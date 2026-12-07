@@ -1,14 +1,26 @@
 import { Router, Request, Response } from 'express';
 import { dbStore } from '../services/store';
 import { MasterBarang, StockMovement, StockOpnameSession } from '../../src/types';
-import { syncSaveDoc, syncDeleteDoc, runStockTransaction, generateUniqueId } from '../services/syncService';
+import { syncSaveDoc, syncDeleteDoc, syncDeleteDocNow, runStockTransaction, generateUniqueId } from '../services/syncService';
 
 const router = Router();
+
+function isMasterStokGeneratedMovement(m: StockMovement): boolean {
+  const ref = String(m?.referensiNota || '').toUpperCase();
+  const ket = String(m?.keterangan || '').toLowerCase();
+  const pet = String(m?.petugas || '').toLowerCase();
+  return (
+    ref.startsWith('HAPUS-') ||
+    ket.startsWith('penghapusan master barang') ||
+    pet === 'admin master stok' ||
+    (m?.jenis === 'Stock Awal' && ref.startsWith('INIT-'))
+  );
+}
 
 // --- SUMMARY METRICS ---
 router.get('/summary', (req: Request, res: Response): void => {
   const barang = dbStore.barang || [];
-  const movements = dbStore.stockMovements || [];
+  const movements = (dbStore.stockMovements || []).filter((m) => !isMasterStokGeneratedMovement(m));
   const sessions = dbStore.opnameSessions || [];
 
   const now = new Date();
@@ -86,7 +98,8 @@ router.post('/barang', async (req: Request, res: Response): Promise<void> => {
     petugas 
   } = req.body;
 
-  if (!namaBarang || !kategoriId || !gudangId) {
+  const trimmedNama = typeof namaBarang === 'string' ? namaBarang.trim() : '';
+  if (!trimmedNama || !kategoriId || !gudangId) {
     res.status(400).json({ success: false, message: 'Nama Barang, Kategori, dan Gudang wajib diisi.' });
     return;
   }
@@ -95,55 +108,36 @@ router.post('/barang', async (req: Request, res: Response): Promise<void> => {
   const gdg = dbStore.gudang.find(g => g.id === gudangId);
 
   const newId = generateUniqueId('BRG');
-  const initStok = typeof stokAwal === 'number' ? stokAwal : (Number(stokSekarang) || 0);
+  const rawInitStok = typeof stokAwal === 'number' ? stokAwal : Number(stokSekarang);
+  const initStok = Number.isFinite(rawInitStok) ? Math.max(0, rawInitStok) : 0;
+  const parsedHarga = Number(hargaSatuan);
+  const safeHarga = Number.isFinite(parsedHarga) ? Math.max(0, parsedHarga) : 0;
 
   const newBarang: MasterBarang = {
     id: newId,
     kodeBarang: `BRG-${kat?.kode || 'GEN'}-${Date.now().toString(36).toUpperCase().slice(-4)}`,
-    namaBarang,
+    namaBarang: trimmedNama,
     kategoriId,
     kategoriNama: kat?.nama || 'Bahan Baku',
     gudangId,
     gudangNama: gdg?.nama || 'Gudang Utama Central',
-    satuan: satuan || 'Pcs',
+    satuan: (typeof satuan === 'string' && satuan.trim()) ? satuan.trim() : 'Pcs',
     stokSekarang: initStok,
     stokAwal: initStok,
     status: 'Aktif',
-    hargaSatuan: Number(hargaSatuan) || 0,
+    hargaSatuan: safeHarga,
     barcode: `8991001${Date.now().toString().slice(-6)}`,
     qrCodeUrl: `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=BRG-${Date.now()}`,
-    sumberSupplier: sumberSupplier || '',
-    fotoUrl: fotoUrl || '',
-    keterangan: keterangan || '',
+    sumberSupplier: typeof sumberSupplier === 'string' ? sumberSupplier.trim() : '',
+    fotoUrl: typeof fotoUrl === 'string' ? fotoUrl : '',
+    keterangan: typeof keterangan === 'string' ? keterangan.trim() : '',
     updatedAt: new Date().toISOString()
   };
 
   dbStore.barang.unshift(newBarang);
   await syncSaveDoc('barang', newBarang.id, newBarang, { name: petugas });
 
-  // Record initial movement log if initial stock exists
-  if (initStok > 0) {
-    const initMovement: StockMovement = {
-      id: generateUniqueId('MOV'),
-      jenis: 'Stock Awal',
-      barangId: newBarang.id,
-      kodeBarang: newBarang.kodeBarang,
-      namaBarang: newBarang.namaBarang,
-      jumlah: initStok,
-      gudangId: newBarang.gudangId,
-      gudangNama: newBarang.gudangNama,
-      referensiNota: `INIT-${newBarang.kodeBarang}`,
-      keterangan: 'Pencatatan Saldo Stock Awal Baru',
-      tanggal: new Date().toISOString().replace('T', ' ').slice(0, 16),
-      petugas: petugas || 'Staf Opname',
-      hargaSatuan: newBarang.hargaSatuan,
-      totalHarga: initStok * newBarang.hargaSatuan
-    };
-    dbStore.stockMovements.unshift(initMovement);
-    await syncSaveDoc('stockMovements', initMovement.id, initMovement, { name: petugas });
-  }
-
-  dbStore.addLog('USER', petugas || 'Staf Opname', 'Stock Opname', 'Tambah Master Barang', `Menambahkan barang baru: ${namaBarang} (${newBarang.kodeBarang})`, req.ip);
+  dbStore.addLog('USER', petugas || 'Staf Opname', 'Stock Opname', 'Tambah Master Barang', `Menambahkan barang baru di Master Stok: ${trimmedNama} (${newBarang.kodeBarang})`, req.ip);
 
   res.status(201).json({ success: true, message: 'Master Barang berhasil disimpan', data: newBarang });
 });
@@ -187,21 +181,23 @@ router.put('/barang/:id', async (req: Request, res: Response): Promise<void> => 
     }
   }
 
-  if (namaBarang) item.namaBarang = namaBarang;
-  if (satuan) item.satuan = satuan;
-  if (typeof stokSekarang === 'number') {
+  if (typeof namaBarang === 'string' && namaBarang.trim()) item.namaBarang = namaBarang.trim();
+  if (typeof satuan === 'string' && satuan.trim()) item.satuan = satuan.trim();
+  if (typeof stokSekarang === 'number' && Number.isFinite(stokSekarang)) {
     item.stokSekarang = Math.max(0, Number(stokSekarang));
   }
   if (status) item.status = status;
-  if (typeof hargaSatuan === 'number') item.hargaSatuan = Number(hargaSatuan);
-  if (sumberSupplier !== undefined) item.sumberSupplier = sumberSupplier;
-  if (keterangan !== undefined) item.keterangan = keterangan;
+  if (typeof hargaSatuan === 'number' && Number.isFinite(hargaSatuan)) {
+    item.hargaSatuan = Math.max(0, Number(hargaSatuan));
+  }
+  if (sumberSupplier !== undefined) item.sumberSupplier = typeof sumberSupplier === 'string' ? sumberSupplier.trim() : '';
+  if (keterangan !== undefined) item.keterangan = typeof keterangan === 'string' ? keterangan.trim() : '';
   if (fotoUrl !== undefined) item.fotoUrl = fotoUrl;
   item.updatedAt = new Date().toISOString();
 
   if (item.stokSekarang <= 0) {
     dbStore.barang = dbStore.barang.filter(b => b.id !== item.id);
-    await syncDeleteDoc('barang', item.id);
+    await syncDeleteDocNow('barang', item.id);
     dbStore.addLog('USER', petugas || 'Staf Opname', 'Stock Opname', 'Hapus Otomatis Stok 0', `Menghapus otomatis barang "${item.namaBarang}" (${item.kodeBarang}) karena stok akhir 0`, req.ip);
     res.json({ success: true, message: `Barang "${item.namaBarang}" dihapus otomatis karena stok akhir bernilai 0.`, data: item, isPurged: true });
     return;
@@ -223,43 +219,13 @@ router.delete('/barang/:id', async (req: Request, res: Response): Promise<void> 
   }
 
   const removed = dbStore.barang.splice(idx, 1)[0];
-  await syncDeleteDoc('barang', id);
+  await syncDeleteDocNow('barang', id);
 
-  // If item had remaining stock or being removed, record outbound movement in history so it remains traceable
-  const opPetugas = (req.body && req.body.petugas) || 'Admin Logistik';
-  const nowIso = new Date().toISOString();
-  const movId = generateUniqueId('MOV');
-  const outQty = Number(removed.stokSekarang) || 0;
+  // Penghapusan di Master Stok TIDAK dicatat ke History Barang Masuk maupun History Barang Keluar
+  const opPetugas = (req.body && typeof req.body.petugas === 'string' && req.body.petugas.trim()) || 'Admin Master Stok';
+  dbStore.addLog('USER', opPetugas, 'Stock Opname', 'Hapus Master Barang', `Menghapus barang dari Master Stok: ${removed.namaBarang} (${removed.kodeBarang})`, req.ip);
 
-  const movementRecord: StockMovement = {
-    id: movId,
-    jenis: 'Keluar',
-    barangId: removed.id,
-    kodeBarang: removed.kodeBarang,
-    namaBarang: removed.namaBarang,
-    satuan: removed.satuan || 'Pcs',
-    jumlah: outQty,
-    gudangId: removed.gudangId,
-    gudangNama: removed.gudangNama,
-    referensiNota: `HAPUS-${Date.now().toString(36).toUpperCase()}`,
-    keterangan: `Penghapusan Master Barang - Stok dikeluarkan (${outQty} ${removed.satuan})`,
-    tanggal: `${nowIso.split('T')[0]} ${new Date().toTimeString().slice(0, 5)}`,
-    petugas: opPetugas,
-    hargaSatuan: removed.hargaSatuan || 0,
-    totalHarga: outQty * (removed.hargaSatuan || 0),
-    sisaStock: 0,
-    createdAt: nowIso,
-    createdBy: opPetugas,
-    updatedAt: nowIso,
-    updatedBy: opPetugas
-  };
-
-  dbStore.stockMovements.unshift(movementRecord);
-  await syncSaveDoc('stockMovements', movementRecord.id, movementRecord, { name: opPetugas });
-
-  dbStore.addLog('USER', opPetugas, 'Stock Opname', 'Hapus Master Barang', `Menghapus barang: ${removed.namaBarang} (${removed.kodeBarang}) & mencatat saldo akhir ke History Keluar`, req.ip);
-
-  res.json({ success: true, message: `Master Barang "${removed.namaBarang}" Berhasil Dihapus & Dicatat ke History Keluar` });
+  res.json({ success: true, message: `Master Barang "${removed.namaBarang}" berhasil dihapus dari Master Stok.` });
 });
 
 // --- STOCK AWAL ADJUSTMENT (TRANSACTIONAL) ---
@@ -286,7 +252,8 @@ router.post('/stock-awal', async (req: Request, res: Response): Promise<void> =>
 
 // --- STOCK MOVEMENT (IN / OUT) (TRANSACTIONAL) ---
 router.get('/movements', (req: Request, res: Response): void => {
-  res.json({ success: true, data: dbStore.stockMovements });
+  const cleanMovements = (dbStore.stockMovements || []).filter((m) => !isMasterStokGeneratedMovement(m));
+  res.json({ success: true, data: cleanMovements });
 });
 
 router.post('/movements', async (req: Request, res: Response): Promise<void> => {

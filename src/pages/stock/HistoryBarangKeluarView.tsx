@@ -18,6 +18,18 @@ import {
   createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
 
+const isMasterStokGeneratedMovement = (m: StockMovement): boolean => {
+  const ref = String(m?.referensiNota || '').toUpperCase();
+  const ket = String(m?.keterangan || '').toLowerCase();
+  const pet = String(m?.petugas || '').toLowerCase();
+  return (
+    ref.startsWith('HAPUS-') ||
+    ket.startsWith('penghapusan master barang') ||
+    pet === 'admin master stok' ||
+    (m?.jenis === 'Stock Awal' && ref.startsWith('INIT-'))
+  );
+};
+
 export const HistoryBarangKeluarView: React.FC = () => {
   const { config: docTemplateConfig } = useDocumentTemplate();
   const { data: realtimeMovements } = useFirestoreRealtime<StockMovement>('stockMovements');
@@ -30,9 +42,11 @@ export const HistoryBarangKeluarView: React.FC = () => {
 
   useEffect(() => {
     if (realtimeMovements && realtimeMovements.length > 0) {
-      const outMovements = realtimeMovements.filter(m => 
-        m.jenis === 'Keluar' || 
-        (m.keterangan && (m.keterangan.toLowerCase().includes('stok kosong') || m.keterangan.toLowerCase().includes('stok habis') || m.keterangan.toLowerCase().includes('auto hapus')))
+      const outMovements = realtimeMovements.filter(m =>
+        !isMasterStokGeneratedMovement(m) && (
+          m.jenis === 'Keluar' ||
+          (m.keterangan && (m.keterangan.toLowerCase().includes('stok kosong') || m.keterangan.toLowerCase().includes('stok habis') || m.keterangan.toLowerCase().includes('auto hapus')))
+        )
       );
       setMovements(outMovements);
       setLoading(false);
@@ -50,9 +64,11 @@ export const HistoryBarangKeluarView: React.FC = () => {
       const dataBrg = await resBrg.json();
 
       if (dataMov.success) {
-        const outMovements = (dataMov.data as StockMovement[]).filter(m => 
-          m.jenis === 'Keluar' || 
-          (m.keterangan && (m.keterangan.toLowerCase().includes('stok kosong') || m.keterangan.toLowerCase().includes('stok habis') || m.keterangan.toLowerCase().includes('auto hapus')))
+        const outMovements = (dataMov.data as StockMovement[]).filter(m =>
+          !isMasterStokGeneratedMovement(m) && (
+            m.jenis === 'Keluar' ||
+            (m.keterangan && (m.keterangan.toLowerCase().includes('stok kosong') || m.keterangan.toLowerCase().includes('stok habis') || m.keterangan.toLowerCase().includes('auto hapus')))
+          )
         );
         setMovements(outMovements);
       }
