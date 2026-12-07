@@ -139,10 +139,24 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
   // Toast Notification state (supports success & error notifications)
   const [toastMessage, setToastMessage] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
-  const triggerToast = (msg: string, type: 'success' | 'error' = 'success') => {
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const triggerToast = React.useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
     setToastMessage({ msg, type });
-    setTimeout(() => setToastMessage(null), 3800);
-  };
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToastMessage(null);
+    }, 3800);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     title: string;
@@ -539,6 +553,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     return saved?.records || [];
   });
   const [isSyncingPetugas, setIsSyncingPetugas] = useState<boolean>(false);
+  const [isSavingRincianPetugas, setIsSavingRincianPetugas] = useState<boolean>(false);
+  const gajiUnsavedEditsDateRef = React.useRef<string | null>(null);
+  const gajiTarifHarianCacheRef = React.useRef<Record<string, number>>({});
   const [slipGajiSyncNonce, setSlipGajiSyncNonce] = useState<number>(0);
   const [slipGajiPeriodeState, setSlipGajiPeriodeState] = useState<{ isLocked: boolean; isSyncing: boolean }>({
     isLocked: false,
@@ -647,16 +664,46 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   }, [masterDivisiOptions, syncedGajiKaryawan]);
 
   const handleSimpanRincianPetugas = async () => {
+    if (isSavingRincianPetugas) return;
     if (syncedGajiKaryawan.length === 0) {
       triggerToast('Data Rincian Petugas masih kosong. Klik "Sinkronkan Slip Petugas" terlebih dahulu.', 'error');
       return;
     }
-    const datedRecords = syncedGajiKaryawan.map((rec) => ({
-      ...rec,
-      tanggalBayar: selectedDate,
-      kehadiranHari: rec.kehadiranHari ?? rec.hariKerja ?? 1,
-      hariKerja: rec.hariKerja ?? rec.kehadiranHari ?? 1
-    }));
+    setIsSavingRincianPetugas(true);
+    const seenIds = new Set<string>();
+    const datedRecords = syncedGajiKaryawan.map((rec, idx) => {
+      const days =
+        rec.kehadiranHari !== undefined && rec.kehadiranHari !== null
+          ? Number(rec.kehadiranHari)
+          : rec.hariKerja !== undefined && rec.hariKerja !== null
+          ? Number(rec.hariKerja)
+          : 1;
+      const baseId =
+        rec.id && (!rec.tanggalBayar || rec.tanggalBayar === selectedDate) && !seenIds.has(rec.id)
+          ? rec.id
+          : generateUniqueDocId(`GK_${selectedDate}_${idx + 1}`);
+      seenIds.add(baseId);
+      const gajiPokok = Math.max(0, Number(rec.gajiPokok) || 0);
+      const tunjanganHadir = Number(rec.tunjanganHadir) || 0;
+      const uangLembur = Number(rec.uangLembur) || 0;
+      const bonusKinerja = Number(rec.bonusKinerja) || 0;
+      const totalPotongan = Number(rec.totalPotongan) || 0;
+      const totalPenerimaan = gajiPokok + tunjanganHadir + uangLembur + bonusKinerja;
+      const gajiBersih =
+        rec.gajiBersih !== undefined && rec.gajiBersih !== null
+          ? Math.max(0, Number(rec.gajiBersih) || 0)
+          : Math.max(0, totalPenerimaan - totalPotongan);
+      return {
+        ...rec,
+        id: baseId,
+        tanggalBayar: selectedDate,
+        kehadiranHari: days,
+        hariKerja: days,
+        gajiPokok,
+        totalPenerimaan,
+        gajiBersih
+      };
+    });
     const totalPokok = datedRecords.reduce((sum, item) => sum + (item.gajiPokok || 0), 0);
     const totalBersih = datedRecords.reduce((sum, item) => sum + (item.gajiBersih || 0), 0);
     const allPaid = datedRecords.every(
@@ -671,22 +718,25 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       savedAt: new Date().toISOString(),
       records: datedRecords
     };
-    const updatedLockedMap = { ...gajiKaryawanLockedMap, [selectedDate]: true };
-    const updatedRekapMap = { ...rekapGajiHarianMap, [selectedDate]: savedEntry };
+    const latestCfg = getAkuntanConfigsSnapshot();
+    const updatedLockedMap = { ...(latestCfg.gajiKaryawanLockedMap || {}), [selectedDate]: true };
+    const updatedRekapMap = { ...(latestCfg.rekapGajiHarianMap || {}), [selectedDate]: savedEntry };
     try {
       const existingForDate = getGajiKaryawanSnapshot().filter(
-        (g) => g.tanggalBayar === selectedDate || !g.tanggalBayar
+        (g) => g.tanggalBayar === selectedDate
       );
       await replaceAkuntanDocsForPredicate(
         'akuntan_gaji_karyawan',
         datedRecords,
-        existingForDate
+        existingForDate,
+        { skipSnapshot: true, silent: true }
       );
       await updateAkuntanConfigDoc({
         gajiKaryawanConfigured: true,
         gajiKaryawanLockedMap: updatedLockedMap,
         rekapGajiHarianMap: updatedRekapMap
       });
+      gajiUnsavedEditsDateRef.current = null;
       setGajiKaryawan(datedRecords);
       setGajiKaryawanLockedMap(updatedLockedMap);
       setRekapGajiHarianMap(updatedRekapMap);
@@ -695,29 +745,41 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       );
     } catch (err: any) {
       console.error('Gagal menyimpan Rincian Petugas ke Rekap Gaji Harian:', err);
-      triggerToast(err?.message || 'Gagal menyimpan Rincian Petugas ke Firebase', 'error');
+      triggerToast(err?.message || 'Gagal menyimpan Rincian Petugas ke server MySQL', 'error');
+    } finally {
+      setIsSavingRincianPetugas(false);
     }
   };
 
   const handleEditRincianPetugas = async (targetTanggal?: string) => {
+    if (isSavingRincianPetugas) return;
     const tgl = targetTanggal || selectedDate;
-    const updatedLockedMap = { ...gajiKaryawanLockedMap, [tgl]: false };
+    const latestCfg = getAkuntanConfigsSnapshot();
+    const updatedLockedMap = { ...(latestCfg.gajiKaryawanLockedMap || {}), [tgl]: false };
+    gajiUnsavedEditsDateRef.current = tgl;
     try {
       await updateAkuntanConfigDoc({ gajiKaryawanLockedMap: updatedLockedMap });
       setGajiKaryawanLockedMap(updatedLockedMap);
       if (targetTanggal && targetTanggal !== selectedDate) {
         setSelectedDate(targetTanggal);
       }
-      const savedForDate = rekapGajiHarianMap[tgl];
+      const savedForDate = latestCfg.rekapGajiHarianMap?.[tgl] || rekapGajiHarianMap[tgl];
       if (savedForDate?.records && savedForDate.records.length > 0) {
+        savedForDate.records.forEach((rec) => {
+          const days = Number(rec.kehadiranHari ?? rec.hariKerja ?? 1);
+          if (days > 0 && (rec.gajiPokok || 0) > 0) {
+            gajiTarifHarianCacheRef.current[rec.id] = Math.round((rec.gajiPokok || 0) / days);
+          }
+        });
         const existingForDate = getGajiKaryawanSnapshot().filter(
-          (g) => g.tanggalBayar === tgl || !g.tanggalBayar
+          (g) => g.tanggalBayar === tgl
         );
         if (existingForDate.length === 0) {
           await replaceAkuntanDocsForPredicate(
             'akuntan_gaji_karyawan',
             savedForDate.records,
-            existingForDate
+            existingForDate,
+            { silent: true }
           );
         }
         setGajiKaryawan(savedForDate.records);
@@ -726,8 +788,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         `Mode edit Rincian Petugas tanggal ${tgl} aktif. Anda dapat merevisi atau klik "Sinkronkan Slip Petugas" lalu klik "Simpan Data".`
       );
     } catch (err: any) {
+      gajiUnsavedEditsDateRef.current = null;
       console.error('Gagal membuka kunci Rincian Petugas:', err);
-      triggerToast(err?.message || 'Gagal membuka kunci Rincian Petugas di Firebase', 'error');
+      triggerToast(err?.message || 'Gagal membuka kunci Rincian Petugas', 'error');
     }
   };
 
@@ -761,6 +824,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       if (petRows.length > 0) setPetugasMasterFallback(petRows);
 
       if (gajiKaryawan.length > 0 && !isGajiKaryawanLocked) {
+        gajiUnsavedEditsDateRef.current = selectedDate;
         const syncedRows = gajiKaryawan.map((rec) =>
           resolveKaryawanMasterJabatan(rec, {
             divisiList: nextDiv,
@@ -770,12 +834,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
         );
         setGajiKaryawan(syncedRows);
         const existingForDate = getGajiKaryawanSnapshot().filter(
-          (g) => g.tanggalBayar === selectedDate || !g.tanggalBayar
+          (g) => g.tanggalBayar === selectedDate
         );
         await replaceAkuntanDocsForPredicate(
           'akuntan_gaji_karyawan',
           syncedRows,
-          existingForDate
+          existingForDate,
+          { silent: true }
         );
         triggerToast(`Jenis jabatan ${syncedRows.length} petugas di Rincian Petugas berhasil disinkronkan dengan Master Divisi!`);
       } else {
@@ -806,14 +871,16 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       danger: true,
       onConfirm: async () => {
         try {
+          gajiUnsavedEditsDateRef.current = selectedDate;
           const remaining = gajiKaryawan.filter((item) => item.id !== rec.id);
           const existingForDate = getGajiKaryawanSnapshot().filter(
-            (g) => g.tanggalBayar === selectedDate || !g.tanggalBayar || g.id === rec.id
+            (g) => g.tanggalBayar === selectedDate || g.id === rec.id
           );
           await replaceAkuntanDocsForPredicate(
             'akuntan_gaji_karyawan',
             remaining,
-            existingForDate
+            existingForDate,
+            { silent: true }
           );
           setGajiKaryawan(remaining);
           triggerToast(`Data gaji "${rec.nama}" berhasil dihapus dari Rincian Petugas.`);
@@ -882,21 +949,48 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       triggerToast('Data Rincian Petugas tanggal ini sudah dikunci. Klik "Edit Data" untuk merevisi.');
       return;
     }
+    gajiUnsavedEditsDateRef.current = selectedDate;
     setGajiKaryawan((prev) =>
       prev.map((rec) => {
         if (rec.id !== recId) return rec;
-        const oldDays = Number(rec.kehadiranHari ?? rec.hariKerja ?? 1) || 1;
+        const oldDays =
+          rec.kehadiranHari !== undefined && rec.kehadiranHari !== null
+            ? Number(rec.kehadiranHari)
+            : rec.hariKerja !== undefined && rec.hariKerja !== null
+            ? Number(rec.hariKerja)
+            : 1;
         const nextDays =
           patch.hariKerja !== undefined
             ? Math.max(0, Number(patch.hariKerja) || 0)
             : oldDays;
-        const unitRate = oldDays > 0 ? Math.round((rec.gajiPokok || 0) / oldDays) : rec.gajiPokok || 0;
+
+        const matchedPet = masterSyncRef.current.effectivePetugasMasterList.find(
+          (p) =>
+            (rec.nik && (p.nomor === rec.nik || p.id === rec.nik)) ||
+            (rec.nama && p.nama.trim().toLowerCase() === rec.nama.trim().toLowerCase())
+        );
+
+        let cachedRate = gajiTarifHarianCacheRef.current[rec.id];
+        if (oldDays > 0 && (rec.gajiPokok || 0) > 0) {
+          cachedRate = Math.round((rec.gajiPokok || 0) / oldDays);
+          gajiTarifHarianCacheRef.current[rec.id] = cachedRate;
+        } else if (!cachedRate) {
+          cachedRate = Number(matchedPet?.besaranGaji) || rec.gajiPokok || 0;
+          if (cachedRate > 0) {
+            gajiTarifHarianCacheRef.current[rec.id] = cachedRate;
+          }
+        }
+
+        const unitRate = cachedRate || 0;
         const nextPokok =
           patch.gajiPokok !== undefined
             ? Math.max(0, Math.round(Number(patch.gajiPokok) || 0))
             : patch.hariKerja !== undefined
             ? Math.round(nextDays * unitRate)
             : rec.gajiPokok;
+        if (patch.gajiPokok !== undefined && nextDays > 0 && nextPokok > 0) {
+          gajiTarifHarianCacheRef.current[rec.id] = Math.round(nextPokok / nextDays);
+        }
         const deltaPokok = nextPokok - (rec.gajiPokok || 0);
         const nextBersih =
           patch.gajiBersih !== undefined
@@ -1312,8 +1406,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
       const savedForDate = cfg.rekapGajiHarianMap?.[selectedDate];
       if (lockedForDate && savedForDate) {
+        gajiUnsavedEditsDateRef.current = null;
         setGajiKaryawan(savedForDate.records || []);
-      } else if (!lockedForDate) {
+      } else if (!lockedForDate && gajiUnsavedEditsDateRef.current !== selectedDate) {
         const liveForDate = cfg.gajiKaryawanConfigured
           ? getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === selectedDate)
           : [];
@@ -1359,10 +1454,16 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           if (saved) setGajiKaryawan(saved.records || []);
           return;
         }
+        if (gajiUnsavedEditsDateRef.current === selectedDate) {
+          return;
+        }
         if (cfg.gajiKaryawanConfigured) {
-          setGajiKaryawan(
-            getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === selectedDate)
-          );
+          const liveForDate = getGajiKaryawanSnapshot().filter((rec) => rec.tanggalBayar === selectedDate);
+          if (liveForDate.length > 0) {
+            setGajiKaryawan(liveForDate);
+          } else if (cfg.rekapGajiHarianMap?.[selectedDate]?.records?.length) {
+            setGajiKaryawan(cfg.rekapGajiHarianMap[selectedDate].records || []);
+          }
         }
       }),
       subscribeOperationalSlice('picLembaga', () => {
@@ -1422,7 +1523,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     const lockedForDate = Boolean(cfg.gajiKaryawanLockedMap?.[selectedDate]);
     const savedForDate = cfg.rekapGajiHarianMap?.[selectedDate];
     if (lockedForDate && savedForDate) {
+      gajiUnsavedEditsDateRef.current = null;
       setGajiKaryawan(savedForDate.records || []);
+      return;
+    }
+    if (gajiUnsavedEditsDateRef.current === selectedDate) {
       return;
     }
     const forDate = cfg.gajiKaryawanConfigured
@@ -2385,8 +2490,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       return;
     }
 
+    if (isAuto && (gajiUnsavedEditsDateRef.current === targetDate || Boolean(cfg.rekapGajiHarianMap?.[targetDate]?.records?.length))) {
+      return;
+    }
+
     if (!isAuto) {
       setIsSyncingPetugas(true);
+      gajiUnsavedEditsDateRef.current = null;
     }
     try {
       let currentDivList = masterSyncRef.current.effectiveDivisiList;
@@ -2438,10 +2548,13 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
       const existingGaji = getGajiKaryawanSnapshot();
       const existingForDate = existingGaji.filter(
-        (g) => g.tanggalBayar === targetDate || !g.tanggalBayar
+        (g) => g.tanggalBayar === targetDate
       );
 
       if (presentItems.length === 0) {
+        if (isAuto) {
+          return;
+        }
         if (existingForDate.length > 0) {
           await replaceAkuntanDocsForPredicate('akuntan_gaji_karyawan', [], existingForDate);
         }
@@ -2453,11 +2566,9 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
           setRekapGajiHarianMap(nextRekapMap);
         }
         setGajiKaryawan([]);
-        if (!isAuto) {
-          triggerToast(
-            `Rekap Absensi Harian tanggal ${targetDate} masih kosong atau belum ada petugas berstatus Hadir.`
-          );
-        }
+        triggerToast(
+          `Rekap Absensi Harian tanggal ${targetDate} masih kosong atau belum ada petugas berstatus Hadir.`
+        );
         return;
       }
 
@@ -2630,7 +2741,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       ) {
         void handleSyncPicDariPenerimaManfaat(selectedDate, false);
       }
-      if (!cfg.gajiKaryawanLockedMap?.[selectedDate]) {
+      if (
+        !cfg.gajiKaryawanLockedMap?.[selectedDate] &&
+        gajiUnsavedEditsDateRef.current !== selectedDate &&
+        !cfg.rekapGajiHarianMap?.[selectedDate]?.records?.length
+      ) {
         await syncGajiKaryawanFromPetugas(selectedDate, true);
       }
     };
@@ -2641,7 +2756,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       void handleTarikDataKedatanganBarang('Operasional', true, selectedDate);
     });
     const onAbsensiUpdated = () => {
-      if (!getAkuntanConfigsSnapshot().gajiKaryawanLockedMap?.[selectedDate]) {
+      const latestCfg = getAkuntanConfigsSnapshot();
+      if (
+        !latestCfg.gajiKaryawanLockedMap?.[selectedDate] &&
+        gajiUnsavedEditsDateRef.current !== selectedDate &&
+        !latestCfg.rekapGajiHarianMap?.[selectedDate]?.records?.length
+      ) {
         void syncGajiKaryawanFromPetugas(selectedDate, true);
       }
     };
@@ -3187,9 +3307,10 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                 value={selectedDate}
                 onChange={(e) => {
                   const val = e.target.value;
+                  gajiUnsavedEditsDateRef.current = null;
                   setSelectedDate(val);
                   void updateAkuntanConfigDoc({ selectedDate: val }).catch((err) => {
-                    console.error('Gagal menyimpan tanggal terpilih ke Firebase:', err);
+                    console.error('Gagal menyimpan tanggal terpilih ke server:', err);
                   });
                 }}
                 className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer tabular-nums"
@@ -4261,7 +4382,8 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={() => handleEditRincianPetugas(selectedDate)}
-                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    disabled={isSavingRincianPetugas}
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-60"
                     title="Buka kunci dan edit data rincian petugas tanggal ini"
                   >
                     <Edit className="w-3.5 h-3.5" />
@@ -4271,12 +4393,16 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={handleSimpanRincianPetugas}
-                    disabled={gajiKaryawan.length === 0}
-                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-50"
+                    disabled={isSavingRincianPetugas}
+                    className="min-h-[44px] md:min-h-0 px-3 py-2 md:py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-60"
                     title="Simpan rincian petugas tanggal ini ke Rekap Gaji Harian dan kunci"
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Simpan Data</span>
+                    {isSavingRincianPetugas ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSavingRincianPetugas ? 'Menyimpan...' : 'Simpan Data'}</span>
                   </button>
                 )
               )}
@@ -4519,7 +4645,8 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={() => handleEditRincianPetugas(selectedDate)}
-                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center"
+                    disabled={isSavingRincianPetugas}
+                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center disabled:opacity-60"
                   >
                     <Edit className="w-3.5 h-3.5" />
                     <span>Edit / Revisi Data</span>
@@ -4543,11 +4670,15 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                   <button
                     type="button"
                     onClick={handleSimpanRincianPetugas}
-                    disabled={gajiKaryawan.length === 0}
-                    className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center disabled:opacity-50"
+                    disabled={isSavingRincianPetugas}
+                    className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all shrink-0 self-start sm:self-center disabled:opacity-60"
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Simpan Data &amp; Kunci</span>
+                    {isSavingRincianPetugas ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSavingRincianPetugas ? 'Menyimpan...' : 'Simpan Data & Kunci'}</span>
                   </button>
                 </div>
               )}

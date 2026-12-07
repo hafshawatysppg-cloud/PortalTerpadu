@@ -304,11 +304,14 @@ function getSerializableSlices(): Record<string, any> {
 
 async function persistOperationalSnapshotNow(): Promise<void> {
   if (typeof window === 'undefined') return;
-  await fetch('/api/v1/cloud/operational-snapshot', {
+  const res = await fetch('/api/v1/cloud/operational-snapshot', {
     method: 'POST',
     headers: getAuthHeaders(),
     body: JSON.stringify({ slices: getSerializableSlices() })
   });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} saat menyimpan snapshot operasional`);
+  }
 }
 
 function schedulePersistOperationalSnapshot(delayMs = 250): void {
@@ -326,13 +329,16 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
 
   serverHydrationPromise = (async () => {
     try {
-      const [snapRes, masterRes, siklusRes, nutritionRes, barangRes] = await Promise.allSettled([
-        fetch('/api/v1/cloud/operational-snapshot'),
-        fetch('/api/master-menu'),
-        fetch('/api/siklus-menu'),
-        fetch('/api/v1/nutrition-plans'),
-        fetch('/api/mysql/logistik')
-      ]);
+      const [snapRes, masterRes, siklusRes, nutritionRes, barangRes, akuntanCfgRes, gajiKaryawanRes] =
+        await Promise.allSettled([
+          fetch('/api/v1/cloud/operational-snapshot'),
+          fetch('/api/master-menu'),
+          fetch('/api/siklus-menu'),
+          fetch('/api/v1/nutrition-plans'),
+          fetch('/api/mysql/logistik'),
+          fetch('/api/portal-settings/akuntan_configs'),
+          fetch('/api/v1/cloud/collection/akuntan_gaji_karyawan')
+        ]);
 
       const updatedSlices: StoreSliceKey[] = [];
 
@@ -375,6 +381,41 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
               updatedSlices.push(k);
             }
           }
+        }
+      }
+
+      if (akuntanCfgRes.status === 'fulfilled' && akuntanCfgRes.value.ok) {
+        const json = await safeParseJson<{ success?: boolean; data?: Partial<AkuntanConfigState> | null }>(akuntanCfgRes.value);
+        if (json?.success && json.data && typeof json.data === 'object') {
+          const remoteCfg = json.data;
+          state.akuntanConfigs = mergeAkuntanConfigState(state.akuntanConfigs, {
+            ...remoteCfg,
+            realisasiBbLockedMap: {
+              ...(state.akuntanConfigs.realisasiBbLockedMap || {}),
+              ...(remoteCfg.realisasiBbLockedMap || {})
+            },
+            realisasiOpLockedMap: {
+              ...(state.akuntanConfigs.realisasiOpLockedMap || {}),
+              ...(remoteCfg.realisasiOpLockedMap || {})
+            },
+            gajiKaryawanLockedMap: {
+              ...(state.akuntanConfigs.gajiKaryawanLockedMap || {}),
+              ...(remoteCfg.gajiKaryawanLockedMap || {})
+            },
+            rekapGajiHarianMap: {
+              ...(state.akuntanConfigs.rekapGajiHarianMap || {}),
+              ...(remoteCfg.rekapGajiHarianMap || {})
+            }
+          });
+          updatedSlices.push('akuntanConfigs');
+        }
+      }
+
+      if (gajiKaryawanRes.status === 'fulfilled' && gajiKaryawanRes.value.ok) {
+        const json = await safeParseJson<{ success?: boolean; data?: GajiKaryawanRecord[] }>(gajiKaryawanRes.value);
+        if (Array.isArray(json?.data) && json.data.length > 0 && state.gajiKaryawan.length === 0) {
+          state.gajiKaryawan = json.data;
+          updatedSlices.push('gajiKaryawan');
         }
       }
 
@@ -547,16 +588,24 @@ function removeLocalSliceItem(collectionName: string, id: string): void {
   schedulePersistOperationalSnapshot();
 }
 
-async function persistCollectionSliceToMysql(collectionName: string): Promise<void> {
+async function persistCollectionSliceToMysql(
+  collectionName: string,
+  options?: { skipSnapshot?: boolean }
+): Promise<void> {
   const sliceKey = COLLECTION_SLICE_MAP[collectionName];
   if (!sliceKey) return;
   const items = Array.isArray((state as any)[sliceKey]) ? (state as any)[sliceKey] : [];
-  await fetch(`/api/v1/cloud/collection/${encodeURIComponent(collectionName)}`, {
+  const res = await fetch(`/api/v1/cloud/collection/${encodeURIComponent(collectionName)}`, {
     method: 'POST',
     headers: getAuthHeaders(),
     body: JSON.stringify({ data: items })
   });
-  await persistOperationalSnapshotNow();
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} saat menyimpan koleksi ${collectionName}`);
+  }
+  if (!options?.skipSnapshot) {
+    await persistOperationalSnapshotNow();
+  }
 }
 
 // ---------------- Master Menu MySQL CRUD ----------------
@@ -654,9 +703,15 @@ export async function saveSiklusMenuCycleDoc(tanggal: string, payload: SiklusMen
 }
 
 // ---------------- Akuntan Configs & Collections MySQL CRUD ----------------
-export async function updateAkuntanConfigDoc(patch: Partial<AkuntanConfigState>): Promise<void> {
+export async function updateAkuntanConfigDoc(
+  patch: Partial<AkuntanConfigState>,
+  options?: { skipSnapshot?: boolean; silent?: boolean }
+): Promise<void> {
+  const previousConfig = state.akuntanConfigs;
   state.akuntanConfigs = mergeAkuntanConfigState(state.akuntanConfigs, patch);
-  notifySlice('akuntanConfigs');
+  if (!options?.silent) {
+    notifySlice('akuntanConfigs');
+  }
 
   try {
     const res = await fetch('/api/portal-settings/akuntan_configs', {
@@ -668,10 +723,17 @@ export async function updateAkuntanConfigDoc(patch: Partial<AkuntanConfigState>)
       })
     });
     if (!res.ok) {
+      if (res.status === 401) {
+        throw new Error('Sesi login berakhir (HTTP 401). Silakan login ulang untuk menyimpan perubahan.');
+      }
       throw new Error(`HTTP ${res.status}`);
     }
-    await persistOperationalSnapshotNow();
+    if (!options?.skipSnapshot) {
+      await persistOperationalSnapshotNow();
+    }
   } catch (err) {
+    state.akuntanConfigs = previousConfig;
+    notifySlice('akuntanConfigs');
     const msg = notifyFirestoreFailure(err, OperationType.UPDATE, 'portal-settings/akuntan_configs', 'Gagal menyimpan pengaturan Akuntan ke MySQL');
     throw new Error(msg);
   }
@@ -753,9 +815,11 @@ export async function deleteAkuntanItemDoc(collectionName: string, id: string): 
 export async function replaceAkuntanDocsForPredicate<T extends { id: string }>(
   collectionName: string,
   nextItems: T[],
-  existingItemsToPrune: T[] = []
+  existingItemsToPrune: T[] = [],
+  options?: { skipSnapshot?: boolean; silent?: boolean }
 ): Promise<void> {
   const sliceKey = COLLECTION_SLICE_MAP[collectionName];
+  const previousSlice = sliceKey && Array.isArray((state as any)[sliceKey]) ? [...((state as any)[sliceKey] as T[])] : null;
   const normalizedNext = nextItems.map((item) => {
     const docId = item.id || generateUniqueDocId(collectionName);
     return sanitizeForFirestore({ ...item, id: docId });
@@ -767,12 +831,18 @@ export async function replaceAkuntanDocsForPredicate<T extends { id: string }>(
     const kept = current.filter((x) => !pruneIds.has(x.id));
     const nextIdSet = new Set(normalizedNext.map((x) => x.id));
     (state as any)[sliceKey] = [...kept.filter((x) => !nextIdSet.has(x.id)), ...normalizedNext];
-    notifySlice(sliceKey);
+    if (!options?.silent) {
+      notifySlice(sliceKey);
+    }
   }
 
   try {
-    await persistCollectionSliceToMysql(collectionName);
+    await persistCollectionSliceToMysql(collectionName, { skipSnapshot: options?.skipSnapshot });
   } catch (err) {
+    if (sliceKey && previousSlice !== null) {
+      (state as any)[sliceKey] = previousSlice;
+      notifySlice(sliceKey);
+    }
     const msg = notifyFirestoreFailure(err, OperationType.WRITE, collectionName, `Gagal menyinkronkan data ${collectionName} ke MySQL`);
     throw new Error(msg);
   }
