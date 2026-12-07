@@ -14,8 +14,14 @@ import {
   AlertCircle,
   Lock
 } from 'lucide-react';
-import { DailyBeneficiaryRecord, DailyBeneficiarySummary } from '../../types';
+import {
+  BeneficiaryGroup,
+  BeneficiaryLocation,
+  DailyBeneficiaryRecord,
+  DailyBeneficiarySummary
+} from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
+import { getRecordDemografiCounts } from '../../utils/demografiHelper';
 
 interface PenerimaManfaatDashboardWidgetProps {
   onNavigate?: (path: string) => void;
@@ -95,6 +101,19 @@ export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWi
   const targetUpcomingStr = useMemo(() => getFormattedDate(selectedUpcomingOffset), [getFormattedDate, selectedUpcomingOffset]);
 
   const { data: realtimeRecords } = useFirestoreRealtime<DailyBeneficiaryRecord>('dailyBeneficiaryRecords');
+
+  const fetchGroupsFallback = useCallback(async (): Promise<BeneficiaryGroup[]> => {
+    const json = await safeFetchJson('/api/v1/penerima-manfaat/groups');
+    return json?.success && Array.isArray(json.data) ? json.data : [];
+  }, []);
+
+  const fetchLocationsFallback = useCallback(async (): Promise<BeneficiaryLocation[]> => {
+    const json = await safeFetchJson('/api/v1/penerima-manfaat/locations');
+    return json?.success && Array.isArray(json.data) ? json.data : [];
+  }, []);
+
+  const { data: beneficiaryGroups } = useFirestoreRealtime<BeneficiaryGroup>('beneficiaryGroups', fetchGroupsFallback);
+  const { data: beneficiaryLocations } = useFirestoreRealtime<BeneficiaryLocation>('beneficiaryLocations', fetchLocationsFallback);
 
   // Short-term cache and active abort controller references
   const cacheRef = useRef<Map<string, { data: any; timestamp: number }>>(new Map());
@@ -208,6 +227,25 @@ export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWi
   const activeRecords = activeState.records;
   const activeSummary = activeState.summary;
   const activeDateStr = selectedTab === 'today' ? todayStr : targetUpcomingStr;
+
+  const recordDemografiRows = useMemo(() => {
+    return activeRecords.map((rec) => ({
+      rec,
+      demografi: getRecordDemografiCounts(rec, activeRecords, beneficiaryGroups, beneficiaryLocations)
+    }));
+  }, [activeRecords, beneficiaryGroups, beneficiaryLocations]);
+
+  const demografiTotals = useMemo(() => {
+    return recordDemografiRows.reduce(
+      (acc, row) => ({
+        guru: acc.guru + row.demografi.guru,
+        siswaL: acc.siswaL + row.demografi.siswaL,
+        siswaP: acc.siswaP + row.demografi.siswaP,
+        totalPorsi: acc.totalPorsi + (Number(row.rec.totalPenerima) || 0)
+      }),
+      { guru: 0, siswaL: 0, siswaP: 0, totalPorsi: 0 }
+    );
+  }, [recordDemografiRows]);
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[24px] p-6 shadow-2xs space-y-6">
@@ -415,35 +453,37 @@ export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWi
                 <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
                   <th className="py-3 px-4">Nama Instansi / Sekolah</th>
                   <th className="py-3 px-3">Kelompok Target</th>
-                  <th className="py-3 px-3 text-right">Awal</th>
-                  <th className="py-3 px-3 text-right text-emerald-600">+Tambah</th>
-                  <th className="py-3 px-3 text-right text-rose-600">-Kurang</th>
+                  <th className="py-3 px-3 text-right">Guru</th>
+                  <th className="py-3 px-3 text-right text-blue-600 dark:text-blue-400">Siswa Laki-laki</th>
+                  <th className="py-3 px-3 text-right text-rose-600 dark:text-rose-400">Siswa Perempuan</th>
                   <th className="py-3 px-4 text-right">Total Porsi</th>
                   <th className="py-3 px-3 text-center">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {activeRecords.map((rec) => (
+                {recordDemografiRows.map(({ rec, demografi }) => (
                   <tr key={rec.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-                      <span>{rec.namaInstansi}</span>
+                    <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100">
+                      <div className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span>{rec.namaInstansi}</span>
+                      </div>
                     </td>
                     <td className="py-3 px-3">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                         {rec.groupNama || rec.kategori}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right font-medium text-slate-600 dark:text-slate-400">
-                      {rec.jumlahAwal}
+                    <td className="py-3 px-3 text-right font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                      {demografi.guru.toLocaleString('id-ID')}
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold text-emerald-600 dark:text-emerald-400">
-                      {rec.penambahan > 0 ? `+${rec.penambahan}` : '-'}
+                    <td className="py-3 px-3 text-right font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                      {demografi.siswaL.toLocaleString('id-ID')}
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold text-rose-600 dark:text-rose-400">
-                      {rec.pengurangan > 0 ? `-${rec.pengurangan}` : '-'}
+                    <td className="py-3 px-3 text-right font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                      {demografi.siswaP.toLocaleString('id-ID')}
                     </td>
-                    <td className="py-3 px-4 text-right font-black text-slate-900 dark:text-slate-100 text-sm">
+                    <td className="py-3 px-4 text-right font-black text-slate-900 dark:text-slate-100 text-sm tabular-nums">
                       {rec.totalPenerima.toLocaleString('id-ID')}{' '}
                       <span className="text-[10px] font-normal text-slate-400">porsi</span>
                     </td>
@@ -461,6 +501,27 @@ export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWi
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="bg-slate-50/90 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 font-bold text-xs text-slate-800 dark:text-slate-200">
+                  <td colSpan={2} className="py-3 px-4 uppercase tracking-wide text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                    Total Keseluruhan
+                  </td>
+                  <td className="py-3 px-3 text-right tabular-nums text-slate-800 dark:text-slate-100">
+                    {demografiTotals.guru.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-3 px-3 text-right tabular-nums text-blue-600 dark:text-blue-400">
+                    {demografiTotals.siswaL.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-3 px-3 text-right tabular-nums text-rose-600 dark:text-rose-400">
+                    {demografiTotals.siswaP.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-3 px-4 text-right tabular-nums font-black text-slate-900 dark:text-slate-100 text-sm">
+                    {demografiTotals.totalPorsi.toLocaleString('id-ID')}{' '}
+                    <span className="text-[10px] font-normal text-slate-400">porsi</span>
+                  </td>
+                  <td className="py-3 px-3" />
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}
