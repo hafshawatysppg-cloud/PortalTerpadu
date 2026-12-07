@@ -576,7 +576,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
         <div className="organoleptik-print-sheet bg-white text-black p-6 sm:p-[14mm_18mm] rounded-2xl border border-slate-200 shadow-sm w-full max-w-[210mm] min-h-[297mm] mx-auto font-['Times_New_Roman',Times,serif] print:border-none print:shadow-none print:p-0 print:max-w-none print:min-h-0">
           <PrintableReportShell
             kop={
-              <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} className="mb-4" />
+              <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} hideTitle className="mb-4" />
             }
           >
 

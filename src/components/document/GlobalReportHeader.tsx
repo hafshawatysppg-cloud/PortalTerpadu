@@ -16,6 +16,7 @@ export interface GlobalReportHeaderProps {
   className?: string;
   isPrintPreview?: boolean;
   showOfficialBadge?: boolean;
+  hideTitle?: boolean;
 }
 
 export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
@@ -32,7 +33,8 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
   hideBorder = false,
   className = '',
   isPrintPreview = false,
-  showOfficialBadge = true
+  showOfficialBadge = true,
+  hideTitle = false
 }) => {
   const { config, getDocTypeConfig } = useDocumentTemplate();
   const letterhead = config.letterhead;
@@ -163,7 +165,7 @@ export const GlobalReportHeader: React.FC<GlobalReportHeaderProps> = ({
       )}
 
       {/* JUDUL DOKUMEN & SUBJUDUL */}
-      {(effectiveTitle || effectiveSubTitle) && (
+      {!hideTitle && (effectiveTitle || effectiveSubTitle) && (
         <div className="text-center my-3 space-y-1">
           {effectiveTitle && (
             <h3 className="text-base sm:text-lg font-black tracking-wide text-slate-950 uppercase underline underline-offset-4">
