@@ -1125,12 +1125,12 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
               }}
               className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
                 activeSubMenu === 'pamflet'
-                  ? 'bg-emerald-600 text-white shadow-sm'
+                  ? 'bg-[#0B1E59] text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <ImageIcon className="w-4 h-4 shrink-0" />
-              <span>Edit Pamflet (Otomatis)</span>
+              <span>Edit Pamflet</span>
             </button>
           </div>
         </div>
