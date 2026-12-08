@@ -700,7 +700,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
           </div>
 
           {/* Tanda Tangan: Pengawas Gizi (Kiri), Pemeriksa (Kanan, nama kosong titik-titik), Kepala SPPG (Paling Bawah Tengah) */}
-          <div className="organoleptik-sig-preview w-full mt-2 pt-1 page-break-inside-avoid text-slate-900 text-[11px]">
+          <div className="organoleptik-sig-preview w-full mt-4 pt-1 page-break-inside-avoid text-slate-900 text-[11px]">
             <div className="grid grid-cols-2 gap-6 items-start w-full">
               {/* Sebelah Kiri: Pengawas Gizi */}
               <div className="flex flex-col items-start text-left">
@@ -709,19 +709,19 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
                   <span className="block font-normal">{officialSigners.col1.jabatan}</span>
                 </div>
 
-                <div className="h-10 my-1 w-full flex items-center justify-start relative">
+                <div className="h-[68px] my-1.5 w-full flex items-center justify-start relative">
                   {officialSigners.col1.stampImageUrl && (
                     <img
                       src={officialSigners.col1.stampImageUrl}
                       alt="Cap Resmi SPPG"
-                      className="max-h-9 max-w-10 object-contain opacity-80 pointer-events-none absolute left-10 z-0"
+                      className="max-h-14 max-w-14 object-contain opacity-80 pointer-events-none absolute left-14 z-0"
                     />
                   )}
                   {officialSigners.col1.signatureImageUrl && (
                     <img
                       src={officialSigners.col1.signatureImageUrl}
                       alt={`Tanda Tangan ${officialSigners.col1.nama}`}
-                      className="max-h-9 max-w-[115px] object-contain relative z-10"
+                      className="max-h-14 max-w-[165px] object-contain relative z-10"
                     />
                   )}
                 </div>
@@ -738,34 +738,34 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
                   <span className="block font-normal">Pemeriksa</span>
                 </div>
 
-                <div className="h-10 my-1 w-full" />
+                <div className="h-[68px] my-1.5 w-full" />
 
                 <div className="font-bold text-slate-950 text-center whitespace-nowrap">
-                  ( .................................... )
+                  ( ........................................ )
                 </div>
               </div>
             </div>
 
             {/* Paling Bawah Tengah: Kepala SPPG */}
-            <div className="mt-2.5 flex flex-col items-center text-center w-full">
+            <div className="mt-4 flex flex-col items-center text-center w-full">
               <div className="leading-tight text-slate-900 text-center">
                 <span className="block font-normal">Mengetahui</span>
                 <span className="block font-normal">{officialSigners.col2.jabatan}</span>
               </div>
 
-              <div className="h-10 my-1 w-48 flex items-center justify-center relative">
+              <div className="h-[68px] my-1.5 w-64 flex items-center justify-center relative">
                 {officialSigners.col2.stampImageUrl && (
                   <img
                     src={officialSigners.col2.stampImageUrl}
                     alt="Cap Resmi SPPG"
-                    className="max-h-9 max-w-10 object-contain opacity-80 pointer-events-none absolute left-1/2 translate-x-1 z-0"
+                    className="max-h-14 max-w-14 object-contain opacity-80 pointer-events-none absolute left-1/2 translate-x-1 z-0"
                   />
                 )}
                 {officialSigners.col2.signatureImageUrl && (
                   <img
                     src={officialSigners.col2.signatureImageUrl}
                     alt={`Tanda Tangan ${officialSigners.col2.nama}`}
-                    className="max-h-9 max-w-[115px] object-contain relative z-10"
+                    className="max-h-14 max-w-[165px] object-contain relative z-10"
                   />
                 )}
               </div>

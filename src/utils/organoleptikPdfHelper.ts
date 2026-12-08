@@ -80,25 +80,25 @@ const formatParenSignerName = (name: string): string => {
   return `(${clean})`;
 };
 
-const PEMERIKSA_EMPTY_NAME = '( .................................... )';
+const PEMERIKSA_EMPTY_NAME = '( ........................................ )';
 
 const buildOrganoleptikSignatureHtml = (
   signers: ReturnType<typeof resolveGiziReportSigners>,
-  gapHeightPx = 38
+  gapHeightPx = 68
 ): string => {
   const pengawas = signers.col1;
   const kepala = signers.col2;
-  const imgMaxH = Math.max(28, gapHeightPx - 4);
+  const imgMaxH = Math.max(40, gapHeightPx - 6);
 
   const pengawasImgHtml = `
     ${
       pengawas.stampImageUrl
-        ? `<img src="${escapeHtml(pengawas.stampImageUrl)}" alt="Stempel" style="max-height: ${imgMaxH}px; max-width: 46px; object-fit: contain; opacity: 0.78; position: absolute; left: 46px; z-index: 1;" />`
+        ? `<img src="${escapeHtml(pengawas.stampImageUrl)}" alt="Stempel" style="max-height: ${imgMaxH}px; max-width: 56px; object-fit: contain; opacity: 0.78; position: absolute; left: 54px; z-index: 1;" />`
         : ''
     }
     ${
       pengawas.signatureImageUrl
-        ? `<img src="${escapeHtml(pengawas.signatureImageUrl)}" alt="TTD ${escapeHtml(pengawas.nama)}" style="max-height: ${imgMaxH}px; max-width: 120px; object-fit: contain; position: relative; z-index: 2;" />`
+        ? `<img src="${escapeHtml(pengawas.signatureImageUrl)}" alt="TTD ${escapeHtml(pengawas.nama)}" style="max-height: ${imgMaxH}px; max-width: 165px; object-fit: contain; position: relative; z-index: 2;" />`
         : ''
     }
   `;
@@ -106,18 +106,18 @@ const buildOrganoleptikSignatureHtml = (
   const kepalaImgHtml = `
     ${
       kepala.stampImageUrl
-        ? `<img src="${escapeHtml(kepala.stampImageUrl)}" alt="Stempel" style="max-height: ${imgMaxH}px; max-width: 46px; object-fit: contain; opacity: 0.78; position: absolute; left: 54%; transform: translateX(-50%); z-index: 1;" />`
+        ? `<img src="${escapeHtml(kepala.stampImageUrl)}" alt="Stempel" style="max-height: ${imgMaxH}px; max-width: 56px; object-fit: contain; opacity: 0.78; position: absolute; left: 54%; transform: translateX(-50%); z-index: 1;" />`
         : ''
     }
     ${
       kepala.signatureImageUrl
-        ? `<img src="${escapeHtml(kepala.signatureImageUrl)}" alt="TTD ${escapeHtml(kepala.nama)}" style="max-height: ${imgMaxH}px; max-width: 120px; object-fit: contain; position: relative; z-index: 2;" />`
+        ? `<img src="${escapeHtml(kepala.signatureImageUrl)}" alt="TTD ${escapeHtml(kepala.nama)}" style="max-height: ${imgMaxH}px; max-width: 165px; object-fit: contain; position: relative; z-index: 2;" />`
         : ''
     }
   `;
 
   return `
-    <div class="organoleptik-sig-block" style="width: 100%; margin-top: 10px; page-break-inside: avoid; break-inside: avoid; font-size: 9.5pt; color: #0f172a; font-family: &quot;Times New Roman&quot;, Times, serif;">
+    <div class="organoleptik-sig-block" style="width: 100%; margin-top: 14px; page-break-inside: avoid; break-inside: avoid; font-size: 9.5pt; color: #0f172a; font-family: &quot;Times New Roman&quot;, Times, serif;">
       <table style="width: 100%; border-collapse: collapse; border: none;">
         <tbody>
           <tr>
@@ -126,7 +126,7 @@ const buildOrganoleptikSignatureHtml = (
                 <div style="font-weight: 400;">${escapeHtml(pengawas.roleLabel)}</div>
                 <div style="font-weight: 400;">${escapeHtml(pengawas.jabatan)}</div>
               </div>
-              <div style="position: relative; height: ${gapHeightPx}px; width: 100%; display: flex; align-items: center; justify-content: flex-start; margin: 2px 0;">
+              <div style="position: relative; height: ${gapHeightPx}px; width: 100%; display: flex; align-items: center; justify-content: flex-start; margin: 4px 0;">
                 ${pengawasImgHtml}
               </div>
               <div style="font-weight: 700; text-align: left;">${escapeHtml(formatParenSignerName(pengawas.nama))}</div>
@@ -136,19 +136,19 @@ const buildOrganoleptikSignatureHtml = (
                 <div style="font-weight: 400;">&nbsp;</div>
                 <div style="font-weight: 400;">Pemeriksa</div>
               </div>
-              <div style="position: relative; height: ${gapHeightPx}px; width: 100%; margin: 2px 0;"></div>
+              <div style="position: relative; height: ${gapHeightPx}px; width: 100%; margin: 4px 0;"></div>
               <div style="font-weight: 700; text-align: center; white-space: nowrap;">${PEMERIKSA_EMPTY_NAME}</div>
             </td>
           </tr>
         </tbody>
       </table>
 
-      <div style="margin-top: 10px; width: 100%; text-align: center;">
+      <div style="margin-top: 16px; width: 100%; text-align: center;">
         <div style="line-height: 1.28; text-align: center;">
           <div style="font-weight: 400;">Mengetahui</div>
           <div style="font-weight: 400;">${escapeHtml(kepala.jabatan)}</div>
         </div>
-        <div style="position: relative; height: ${gapHeightPx}px; width: 220px; margin: 2px auto; display: flex; align-items: center; justify-content: center;">
+        <div style="position: relative; height: ${gapHeightPx}px; width: 260px; margin: 4px auto; display: flex; align-items: center; justify-content: center;">
           ${kepalaImgHtml}
         </div>
         <div style="font-weight: 700; text-align: center;">${escapeHtml(formatParenSignerName(kepala.nama))}</div>
@@ -185,7 +185,7 @@ export const printOrganoleptikA4 = async (data: OrganoleptikPrintData): Promise<
         }));
 
   const isDense = displayRows.length > 8;
-  const sigGapPx = isDense ? 30 : 38;
+  const sigGapPx = isDense ? 52 : 68;
   const sigBlockHtml = buildOrganoleptikSignatureHtml(officialSigners, sigGapPx);
 
   const rowsHtml = displayRows
@@ -666,21 +666,21 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   // 6. Tanda Tangan: Pengawas Gizi (kiri), Pemeriksa (kanan, titik-titik), Kepala SPPG (paling bawah tengah)
   const pengawas = officialSigners.col1;
   const kepala = officialSigners.col2;
-  const sigSpaceMm = isDense ? 11 : 13;
-  const totalSigHeightMm = 3.8 + sigSpaceMm + 5 + 3.8 + sigSpaceMm + 4;
+  const sigSpaceMm = isDense ? 18 : 22;
+  const totalSigHeightMm = 4 + sigSpaceMm + 7 + 4 + sigSpaceMm + 4;
   const pageHeight = doc.internal.pageSize.getHeight();
   const bottomMargin = 8;
 
-  let sigY = ny + 4;
+  let sigY = ny + 6;
   if (sigY + totalSigHeightMm > pageHeight - bottomMargin) {
     doc.addPage();
     sigY = kopCtrl.ensureKopOnCurrentPage() + 4;
   }
 
   const labelY = sigY;
-  const jabatanY = labelY + 3.8;
+  const jabatanY = labelY + 4;
   const nameY = jabatanY + sigSpaceMm;
-  const rightCenterX = pageWidth - marginX - 28;
+  const rightCenterX = pageWidth - marginX - 30;
   const centerX = pageWidth / 2;
 
   doc.setTextColor(15, 23, 42);
@@ -695,7 +695,7 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
     try {
       const sigPng = await loadImageAsPngDataUrl(pengawas.signatureImageUrl);
       if (sigPng) {
-        doc.addImage(sigPng, 'PNG', marginX, jabatanY + 1, 22, Math.max(8, sigSpaceMm - 3));
+        doc.addImage(sigPng, 'PNG', marginX, jabatanY + 1.5, 28, Math.max(12, sigSpaceMm - 4));
       }
     } catch {
       // ignore invalid signature image
@@ -712,8 +712,8 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   doc.text(PEMERIKSA_EMPTY_NAME, rightCenterX, nameY, { align: 'center' });
 
   // Paling bawah di tengah: Kepala SPPG
-  const kLabelY = nameY + 5;
-  const kJabatanY = kLabelY + 3.8;
+  const kLabelY = nameY + 7;
+  const kJabatanY = kLabelY + 4;
   const kNameY = kJabatanY + sigSpaceMm;
 
   doc.setFont('times', 'normal');
@@ -724,7 +724,7 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
     try {
       const kSigPng = await loadImageAsPngDataUrl(kepala.signatureImageUrl);
       if (kSigPng) {
-        doc.addImage(kSigPng, 'PNG', centerX - 11, kJabatanY + 1, 22, Math.max(8, sigSpaceMm - 3));
+        doc.addImage(kSigPng, 'PNG', centerX - 14, kJabatanY + 1.5, 28, Math.max(12, sigSpaceMm - 4));
       }
     } catch {
       // ignore invalid signature image

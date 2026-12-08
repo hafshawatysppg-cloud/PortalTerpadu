@@ -361,7 +361,7 @@
   .organoleptik-print-sheet .organoleptik-sig-preview {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
-    margin-top: 6pt !important;
+    margin-top: 10pt !important;
   }
 
   /* Outer repeating Kop Resmi page shell (repeats thead on every printed page) */
