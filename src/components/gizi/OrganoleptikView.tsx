@@ -24,7 +24,6 @@ import {
 } from '../../utils/divisiDistribusiHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
-import { PrintableReportShell } from '../document/PrintableReportShell';
 
 export interface OrganoleptikRow {
   no: number;
@@ -571,26 +570,24 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
         </form>
       )}
 
-      {/* TAB 2: PRINT OUT FORMAT PERSIS PDF (LAMPIRAN A4) */}
+      {/* TAB 2: PRINT OUT FORMAT PERSIS PDF (LAMPIRAN A4 - PAS 1 HALAMAN) */}
       {activeTab === 'print' && (
-        <div className="organoleptik-print-sheet bg-white text-black p-6 sm:p-[14mm_18mm] rounded-2xl border border-slate-200 shadow-sm w-full max-w-[210mm] min-h-[297mm] mx-auto font-['Times_New_Roman',Times,serif] print:border-none print:shadow-none print:p-0 print:max-w-none print:min-h-0">
-          <PrintableReportShell
-            kop={
-              <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} hideTitle className="mb-4" />
-            }
-          >
+        <div className="organoleptik-print-sheet bg-white text-black p-5 sm:p-[10mm_14mm] rounded-2xl border border-slate-200 shadow-sm w-full max-w-[210mm] mx-auto font-['Times_New_Roman',Times,serif] print:border-none print:shadow-none print:p-0 print:max-w-none print:min-h-0">
+          <div className="organoleptik-kop-wrap mb-2">
+            <GlobalReportHeader documentTypeId="laporan-menu" showMetaGrid={false} hideTitle className="mb-1" />
+          </div>
 
           {/* Judul */}
-          <h2 className="text-center font-bold text-sm sm:text-base uppercase tracking-wider mb-4">
+          <h2 className="text-center font-bold text-sm uppercase tracking-wider mb-2">
             CHECKLIST UJI ORGANOLEPTIK
           </h2>
 
           {/* Identitas */}
-          <table className="w-full text-xs mb-4">
+          <table className="w-full text-[11px] mb-2 leading-tight">
             <tbody>
               <tr>
-                <td className="w-44 py-0.5">Nama Pemeriksa</td>
-                <td className="w-4">:</td>
+                <td className="w-40 py-0.5">Nama Pemeriksa</td>
+                <td className="w-3">:</td>
                 <td className="py-0.5 font-semibold">{namaPemeriksa}</td>
               </tr>
               <tr>
@@ -623,64 +620,64 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
           </table>
 
           {/* Tabel Checklist */}
-          <div className="w-full overflow-x-auto print:overflow-visible mb-4">
-          <table className="w-full min-w-[600px] print:min-w-0 border-collapse border border-black text-xs">
+          <div className="w-full overflow-x-auto print:overflow-visible mb-2">
+          <table className="w-full min-w-[600px] print:min-w-0 border-collapse border border-black text-[11px]">
             <thead>
               <tr>
-                <th rowSpan={2} className="border border-black px-2 py-1.5 w-10 text-center font-bold">
+                <th rowSpan={2} className="border border-black px-1.5 py-1 w-9 text-center font-bold">
                   No
                 </th>
-                <th rowSpan={2} className="border border-black px-2 py-1.5 text-center font-bold">
+                <th rowSpan={2} className="border border-black px-1.5 py-1 text-center font-bold">
                   Nama Makanan
                 </th>
-                <th colSpan={4} className="border border-black px-2 py-1 text-center font-bold">
+                <th colSpan={4} className="border border-black px-1.5 py-1 text-center font-bold">
                   Hasil Pemeriksaan (diberi skor 1-5)
                 </th>
-                <th rowSpan={2} className="border border-black px-2 py-1.5 w-36 text-center font-bold leading-tight">
+                <th rowSpan={2} className="border border-black px-1.5 py-1 w-36 text-center font-bold leading-tight">
                   Sebelum Pengantaran/saat tiba di lokasi/sebelum dikonsumsi
                 </th>
-                <th rowSpan={2} className="border border-black px-2 py-1.5 w-20 text-center font-bold">
+                <th rowSpan={2} className="border border-black px-1.5 py-1 w-16 text-center font-bold">
                   KET
                 </th>
               </tr>
               <tr>
-                <th className="border border-black px-2 py-1 w-12 text-center font-bold">Rasa</th>
-                <th className="border border-black px-2 py-1 w-12 text-center font-bold">Warna</th>
-                <th className="border border-black px-2 py-1 w-12 text-center font-bold">Aroma</th>
-                <th className="border border-black px-2 py-1 w-12 text-center font-bold">Tekstur</th>
+                <th className="border border-black px-1.5 py-0.5 w-11 text-center font-bold">Rasa</th>
+                <th className="border border-black px-1.5 py-0.5 w-11 text-center font-bold">Warna</th>
+                <th className="border border-black px-1.5 py-0.5 w-11 text-center font-bold">Aroma</th>
+                <th className="border border-black px-1.5 py-0.5 w-11 text-center font-bold">Tekstur</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.no}>
-                  <td className="border border-black px-2 py-1.5 text-center">{row.no}</td>
-                  <td className="border border-black px-2 py-1.5">{row.namaMakanan}</td>
-                  <td className="border border-black px-2 py-1.5 text-center">{row.rasa}</td>
-                  <td className="border border-black px-2 py-1.5 text-center">{row.warna}</td>
-                  <td className="border border-black px-2 py-1.5 text-center">{row.aroma}</td>
-                  <td className="border border-black px-2 py-1.5 text-center">{row.tekstur}</td>
-                  <td className="border border-black px-2 py-1.5 text-center text-[11px]">{row.statusWaktu}</td>
-                  <td className="border border-black px-2 py-1.5 text-center">{row.ket}</td>
+                  <td className="border border-black px-1.5 py-1 text-center">{row.no}</td>
+                  <td className="border border-black px-1.5 py-1">{row.namaMakanan}</td>
+                  <td className="border border-black px-1.5 py-1 text-center">{row.rasa}</td>
+                  <td className="border border-black px-1.5 py-1 text-center">{row.warna}</td>
+                  <td className="border border-black px-1.5 py-1 text-center">{row.aroma}</td>
+                  <td className="border border-black px-1.5 py-1 text-center">{row.tekstur}</td>
+                  <td className="border border-black px-1.5 py-1 text-center text-[10px]">{row.statusWaktu}</td>
+                  <td className="border border-black px-1.5 py-1 text-center">{row.ket}</td>
                 </tr>
               ))}
               <tr>
-                <td colSpan={6} className="border border-black px-2 py-2 text-center font-bold">
+                <td colSpan={6} className="border border-black px-1.5 py-1 text-center font-bold">
                   Kesimpulan Menu MBG
                 </td>
-                <td className="border border-black px-2 py-2 text-center font-semibold">
+                <td className="border border-black px-1.5 py-1 text-center font-semibold">
                   Tidak/Aman dikonsumsi
                 </td>
-                <td className="border border-black px-2 py-2"></td>
+                <td className="border border-black px-1.5 py-1"></td>
               </tr>
             </tbody>
           </table>
           </div>
 
           {/* Catatan & Skor */}
-          <div className="text-[11px] space-y-2 mb-6">
+          <div className="text-[10px] leading-snug space-y-1.5 mb-2.5">
             <div>
               <p className="font-semibold">Catatan :</p>
-              <ol className="list-decimal list-inside pl-2 space-y-0.5">
+              <ol className="list-decimal list-inside pl-2 space-y-0">
                 <li>
                   Silakan dipilih salah satu untuk pengisian hasil pelaksanaan uji organoleptic (Sebelum Pengantaran/Saat tiba di Lokasi/Sebelum dikonsumsi)
                 </li>
@@ -692,7 +689,7 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
 
             <div>
               <p className="font-semibold">Skor :</p>
-              <div className="grid grid-cols-[90px_10px_1fr] pl-2">
+              <div className="grid grid-cols-[84px_10px_1fr] pl-2 leading-tight">
                 <span>Sangat baik</span><span>:</span><span>5</span>
                 <span>Baik</span><span>:</span><span>4</span>
                 <span>Cukup</span><span>:</span><span>3</span>
@@ -703,28 +700,28 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
           </div>
 
           {/* Tanda Tangan: Pengawas Gizi (Kiri), Pemeriksa (Kanan, nama kosong titik-titik), Kepala SPPG (Paling Bawah Tengah) */}
-          <div className="w-full mt-6 pt-2 page-break-inside-avoid text-slate-900 text-xs">
-            <div className="flex flex-row justify-between items-start gap-6 w-full">
+          <div className="organoleptik-sig-preview w-full mt-2 pt-1 page-break-inside-avoid text-slate-900 text-[11px]">
+            <div className="grid grid-cols-2 gap-6 items-start w-full">
               {/* Sebelah Kiri: Pengawas Gizi */}
-              <div className="flex flex-col items-start text-left min-w-[160px]">
-                <div className="leading-snug text-slate-900">
+              <div className="flex flex-col items-start text-left">
+                <div className="leading-tight text-slate-900">
                   <span className="block font-normal">{officialSigners.col1.roleLabel}</span>
                   <span className="block font-normal">{officialSigners.col1.jabatan}</span>
                 </div>
 
-                <div className="h-14 my-1.5 w-full flex items-center justify-start relative">
+                <div className="h-10 my-1 w-full flex items-center justify-start relative">
                   {officialSigners.col1.stampImageUrl && (
                     <img
                       src={officialSigners.col1.stampImageUrl}
                       alt="Cap Resmi SPPG"
-                      className="max-h-12 max-w-12 object-contain opacity-80 pointer-events-none absolute left-10 z-0"
+                      className="max-h-9 max-w-10 object-contain opacity-80 pointer-events-none absolute left-10 z-0"
                     />
                   )}
                   {officialSigners.col1.signatureImageUrl && (
                     <img
                       src={officialSigners.col1.signatureImageUrl}
                       alt={`Tanda Tangan ${officialSigners.col1.nama}`}
-                      className="max-h-12 max-w-[130px] object-contain relative z-10"
+                      className="max-h-9 max-w-[115px] object-contain relative z-10"
                     />
                   )}
                 </div>
@@ -735,13 +732,13 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
               </div>
 
               {/* Sebelah Kanan: Pemeriksa (nama kosong dikasih titik-titik) */}
-              <div className="flex flex-col items-center text-center min-w-[175px]">
-                <div className="leading-snug text-slate-900">
+              <div className="flex flex-col items-center text-center">
+                <div className="leading-tight text-slate-900">
                   <span className="block font-normal">&nbsp;</span>
                   <span className="block font-normal">Pemeriksa</span>
                 </div>
 
-                <div className="h-14 my-1.5 w-full" />
+                <div className="h-10 my-1 w-full" />
 
                 <div className="font-bold text-slate-950 text-center whitespace-nowrap">
                   ( .................................... )
@@ -750,25 +747,25 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
             </div>
 
             {/* Paling Bawah Tengah: Kepala SPPG */}
-            <div className="mt-6 flex flex-col items-center text-center w-full">
-              <div className="leading-snug text-slate-900 text-center">
+            <div className="mt-2.5 flex flex-col items-center text-center w-full">
+              <div className="leading-tight text-slate-900 text-center">
                 <span className="block font-normal">Mengetahui</span>
                 <span className="block font-normal">{officialSigners.col2.jabatan}</span>
               </div>
 
-              <div className="h-14 my-1.5 w-52 flex items-center justify-center relative">
+              <div className="h-10 my-1 w-48 flex items-center justify-center relative">
                 {officialSigners.col2.stampImageUrl && (
                   <img
                     src={officialSigners.col2.stampImageUrl}
                     alt="Cap Resmi SPPG"
-                    className="max-h-12 max-w-12 object-contain opacity-80 pointer-events-none absolute left-1/2 translate-x-1 z-0"
+                    className="max-h-9 max-w-10 object-contain opacity-80 pointer-events-none absolute left-1/2 translate-x-1 z-0"
                   />
                 )}
                 {officialSigners.col2.signatureImageUrl && (
                   <img
                     src={officialSigners.col2.signatureImageUrl}
                     alt={`Tanda Tangan ${officialSigners.col2.nama}`}
-                    className="max-h-12 max-w-[130px] object-contain relative z-10"
+                    className="max-h-9 max-w-[115px] object-contain relative z-10"
                   />
                 )}
               </div>
@@ -778,7 +775,6 @@ export const OrganoleptikView: React.FC<OrganoleptikViewProps> = ({ masterMenus 
               </div>
             </div>
           </div>
-          </PrintableReportShell>
         </div>
       )}
 

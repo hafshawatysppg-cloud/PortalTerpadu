@@ -71,6 +71,7 @@ import {
   sumHargaItems,
   sumSasaranDistribusi
 } from '../../utils/menuHarianReportHelper';
+import { PamfletGenerator } from '../../components/PamfletGenerator';
 
 const LAST_IDENTITY_STORAGE_KEY = 'sppg_menu_harian_last_identity';
 
@@ -303,6 +304,18 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
+  const [activeSubMenu, setActiveSubMenu] = useState<'menu' | 'pamflet'>(() =>
+    currentPath?.includes('/menu-harian/pamflet') ? 'pamflet' : 'menu'
+  );
+  const [pamfletInitialDate, setPamfletInitialDate] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (currentPath?.includes('/menu-harian/pamflet')) {
+      setActiveSubMenu('pamflet');
+    } else if (currentPath?.startsWith('/menu-harian')) {
+      setActiveSubMenu('menu');
+    }
+  }, [currentPath]);
 
   // Filter & Preview Modal State
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -1087,20 +1100,51 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
             </div>
           </div>
 
-          {/* 1 Sub Menu Navigation Pill: Form Menu Harian */}
-          <div className="flex items-center gap-2 self-start sm:self-center">
+          {/* 2 Sub Menu Navigation Tabs: Daftar & Rincian Menu Harian | Edit Pamflet (Otomatis) */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-center">
             <button
               type="button"
-              onClick={() => onNavigate && onNavigate('/menu-harian/form')}
-              className="px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 bg-blue-600 text-white shadow-md shadow-blue-500/20 cursor-pointer"
+              onClick={() => {
+                setActiveSubMenu('menu');
+                if (onNavigate) onNavigate('/menu-harian/form');
+              }}
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+                activeSubMenu === 'menu'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
-              <ClipboardEdit className="w-4 h-4" />
-              <span>Form Menu Harian</span>
+              <ClipboardEdit className="w-4 h-4 shrink-0" />
+              <span>Daftar &amp; Rincian Menu Harian</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSubMenu('pamflet');
+                if (onNavigate) onNavigate('/menu-harian/pamflet');
+              }}
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+                activeSubMenu === 'pamflet'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span>Edit Pamflet (Otomatis)</span>
             </button>
           </div>
         </div>
       </div>
 
+      {activeSubMenu === 'pamflet' ? (
+        <PamfletGenerator
+          records={records}
+          initialDate={pamfletInitialDate}
+          onSavedToMenuHarian={fetchRecords}
+          onShowToast={showToast}
+        />
+      ) : (
+        <>
       {/* MAIN FORM CARD: FORM MENU HARIAN */}
       <form
         onSubmit={handleSubmit}
@@ -2536,7 +2580,20 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
                       <span>{isCopied ? 'Teks Laporan Tersalin!' : 'Salin Teks Laporan'}</span>
                     </button>
 
-                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPamfletInitialDate(rec.tanggalOperasional);
+                          setActiveSubMenu('pamflet');
+                          if (onNavigate) onNavigate('/menu-harian/pamflet');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Edit Pamflet</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPreviewRecord(rec)}
@@ -2759,6 +2816,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal Detail Menu Harian */}
       {previewRecord && (() => {

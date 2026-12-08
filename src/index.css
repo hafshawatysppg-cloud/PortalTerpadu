@@ -319,10 +319,23 @@
   }
 
   /* Isolated preservation for Checklist Uji Organoleptik official A4 sheet */
+  .organoleptik-print-sheet {
+    font-size: 9.2pt !important;
+    line-height: 1.2 !important;
+  }
+
   .organoleptik-print-sheet,
   .organoleptik-print-sheet * {
     font-family: "Times New Roman", Times, serif !important;
     color: #000000 !important;
+  }
+
+  .organoleptik-print-sheet .organoleptik-kop-wrap .global-report-header > div:first-child {
+    padding-bottom: 5pt !important;
+  }
+
+  .organoleptik-print-sheet .organoleptik-kop-wrap .global-report-header > div:last-child {
+    margin-bottom: 5pt !important;
   }
 
   .organoleptik-print-sheet .border-black {
@@ -331,7 +344,7 @@
 
   .organoleptik-print-sheet table:not(.border-black) td {
     border: none !important;
-    padding: 1.5pt 0 !important;
+    padding: 1pt 0 !important;
   }
 
   .organoleptik-print-sheet table.border-black,
@@ -340,7 +353,15 @@
     border: 1px solid #000000 !important;
     background: #FFFFFF !important;
     text-transform: none !important;
-    font-size: 9.5pt !important;
+    font-size: 8.8pt !important;
+    padding: 2.5pt 4pt !important;
+    line-height: 1.15 !important;
+  }
+
+  .organoleptik-print-sheet .organoleptik-sig-preview {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    margin-top: 6pt !important;
   }
 
   /* Outer repeating Kop Resmi page shell (repeats thead on every printed page) */

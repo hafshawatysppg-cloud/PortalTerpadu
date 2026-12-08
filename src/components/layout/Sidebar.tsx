@@ -156,7 +156,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
       }
     ],
     menuHarian: [
-      { title: 'Form Menu Harian', path: '/menu-harian/form', icon: Icons.ClipboardEdit },
+      { title: 'Daftar & Rincian Menu Harian', path: '/menu-harian/form', icon: Icons.ClipboardEdit },
+      { title: 'Edit Pamflet (Otomatis)', path: '/menu-harian/pamflet', icon: Icons.Image },
     ],
     foodWaste: [
       { title: 'Form Input Food Waste', path: '/food-waste', icon: Icons.ClipboardEdit },
