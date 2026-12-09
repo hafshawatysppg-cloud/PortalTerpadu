@@ -4,6 +4,7 @@ import { PurchaseOrderDocument, POItem } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { PrintableReportShell } from '../../components/document/PrintableReportShell';
+import { KonfirmasiPesananTab } from '../../components/supplier/KonfirmasiPesananTab';
 
 interface PortalSupplierViewProps {
   currentPath?: string;
@@ -35,7 +36,7 @@ export interface SupplierUnifiedDayGroup {
 }
 
 export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentPath = '/portal-supplier', onNavigate }) => {
-  const [activeTab, setActiveTab] = useState<'pesanan' | 'manifest' | 'sop'>('pesanan');
+  const [activeTab, setActiveTab] = useState<'pesanan' | 'konfirmasi' | 'manifest' | 'sop'>('pesanan');
   const [orders, setOrders] = useState<PurchaseOrderDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -57,7 +58,9 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
 
   // Sync subroute with activeTab
   useEffect(() => {
-    if (currentPath.includes('manifest')) {
+    if (currentPath.includes('konfirmasi')) {
+      setActiveTab('konfirmasi');
+    } else if (currentPath.includes('manifest')) {
       setActiveTab('manifest');
     } else if (currentPath.includes('sop')) {
       setActiveTab('sop');
@@ -507,16 +510,32 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
           <button
             type="button"
             onClick={() => {
+              setActiveTab('konfirmasi');
+              if (onNavigate) onNavigate('/portal-supplier/konfirmasi');
+            }}
+            className={`px-4 py-2 rounded-2xl font-bold text-xs flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+              activeTab === 'konfirmasi'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Icons.ClipboardCheck className="w-4 h-4 shrink-0" />
+            <span>Konfirmasi Pesanan</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setActiveTab('manifest');
               if (onNavigate) onNavigate('/portal-supplier/manifest');
             }}
-            className={`px-4 py-2 rounded-2xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-4 py-2 rounded-2xl font-bold text-xs flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
               activeTab === 'manifest'
                 ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
-            <Icons.ShoppingCart className="w-4 h-4" />
+            <Icons.ShoppingCart className="w-4 h-4 shrink-0" />
             <span>Manifest Komoditas Pasar</span>
           </button>
 
@@ -526,13 +545,13 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
               setActiveTab('sop');
               if (onNavigate) onNavigate('/portal-supplier/sop');
             }}
-            className={`px-4 py-2 rounded-2xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-4 py-2 rounded-2xl font-bold text-xs flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
               activeTab === 'sop'
                 ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
-            <Icons.Truck className="w-4 h-4" />
+            <Icons.Truck className="w-4 h-4 shrink-0" />
             <span>SOP & Standar Penerimaan Dapur</span>
           </button>
         </div>
@@ -1067,7 +1086,14 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 2: MANIFEST DAFTAR BELANJAAN KOMODITAS (SHOPPING CHECKLIST) */}
+      {/* TAB 2: KONFIRMASI PESANAN (GABUNGAN REALISASI BAHAN BAKU & OPERASIONAL) */}
+      {/* ========================================================================= */}
+      {activeTab === 'konfirmasi' && (
+        <KonfirmasiPesananTab onShowToast={showToast} />
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 3: MANIFEST DAFTAR BELANJAAN KOMODITAS (SHOPPING CHECKLIST) */}
       {/* ========================================================================= */}
       {activeTab === 'manifest' && (
         <PrintableReportShell

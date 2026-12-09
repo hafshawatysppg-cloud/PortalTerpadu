@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { dbStore } from '../services/store';
 import { MasterBarang, StockMovement, StockOpnameSession } from '../../src/types';
-import { syncSaveDoc, syncDeleteDoc, syncDeleteDocNow, runStockTransaction, generateUniqueId } from '../services/syncService';
+import { syncSaveDoc, syncSaveDocNow, syncDeleteDoc, syncDeleteDocNow, runStockTransaction, generateUniqueId } from '../services/syncService';
 
 const router = Router();
 
@@ -324,6 +324,180 @@ router.post('/movements', async (req: Request, res: Response): Promise<void> => 
   } catch (err: any) {
     res.status(400).json({ success: false, message: err?.message || 'Gagal memproses transaksi stok.' });
   }
+});
+
+// --- EDIT STOCK MOVEMENT HISTORY (IN / OUT) ---
+router.put('/movements/:id', async (req: Request, res: Response): Promise<void> => {
+  const { id } = req.params;
+  const idx = (dbStore.stockMovements || []).findIndex((m) => m.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ success: false, message: 'Data riwayat transaksi stok tidak ditemukan.' });
+    return;
+  }
+
+  const existing = dbStore.stockMovements[idx];
+  if (isMasterStokGeneratedMovement(existing)) {
+    res.status(400).json({ success: false, message: 'Data internal Master Stok tidak dapat diubah dari riwayat transaksi.' });
+    return;
+  }
+
+  const {
+    tanggal,
+    referensiNota,
+    sumberSupplier,
+    penerimaTujuan,
+    satuan,
+    jumlah,
+    hargaSatuan,
+    petugas,
+    keterangan
+  } = req.body;
+
+  // Validate jumlah
+  const oldQty = Number(existing.jumlah) || 0;
+  const parsedQty = jumlah !== undefined ? Number(jumlah) : oldQty;
+  if (!Number.isFinite(parsedQty) || (existing.jenis === 'Masuk' ? parsedQty <= 0 : parsedQty < 0)) {
+    res.status(400).json({
+      success: false,
+      message: existing.jenis === 'Masuk'
+        ? 'Jumlah barang masuk harus lebih besar dari 0.'
+        : 'Jumlah barang keluar tidak valid (minimal 0).'
+    });
+    return;
+  }
+
+  // Validate hargaSatuan
+  const oldPrice = Number(existing.hargaSatuan) || 0;
+  const parsedPrice = hargaSatuan !== undefined && hargaSatuan !== null && String(hargaSatuan).trim() !== ''
+    ? Number(hargaSatuan)
+    : oldPrice;
+  if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+    res.status(400).json({ success: false, message: 'Harga satuan tidak boleh bernilai negatif.' });
+    return;
+  }
+
+  // Validate and format tanggal
+  let nextTanggal = existing.tanggal;
+  if (typeof tanggal === 'string' && tanggal.trim()) {
+    const rawTgl = tanggal.trim();
+    const match = rawTgl.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?$/);
+    if (!match) {
+      res.status(400).json({ success: false, message: 'Format tanggal tidak valid. Gunakan format YYYY-MM-DD.' });
+      return;
+    }
+    const y = Number(match[1]);
+    const mo = Number(match[2]);
+    const da = Number(match[3]);
+    const dt = new Date(y, mo - 1, da);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== da) {
+      res.status(400).json({ success: false, message: 'Tanggal tidak valid pada kalender.' });
+      return;
+    }
+    const datePart = `${match[1]}-${match[2]}-${match[3]}`;
+    if (match[4] !== undefined && match[5] !== undefined) {
+      const hh = Number(match[4]);
+      const mm = Number(match[5]);
+      if (hh > 23 || mm > 59) {
+        res.status(400).json({ success: false, message: 'Format jam transaksi tidak valid.' });
+        return;
+      }
+      nextTanggal = `${datePart} ${match[4]}:${match[5]}`;
+    } else {
+      const existingTimeMatch = String(existing.tanggal || '').match(/\s(\d{2}:\d{2})$/);
+      const timePart = existingTimeMatch ? existingTimeMatch[1] : '08:00';
+      nextTanggal = `${datePart} ${timePart}`;
+    }
+  }
+
+  const deltaQty = parsedQty - oldQty;
+  const barangMatch = (dbStore.barang || []).find(
+    (b) => b.id === existing.barangId || (existing.kodeBarang && b.kodeBarang === existing.kodeBarang)
+  );
+
+  let nextSisaStock = existing.sisaStock;
+  const nowIso = new Date().toISOString();
+  const opPetugas = (typeof petugas === 'string' && petugas.trim()) ? petugas.trim() : (existing.petugas || 'Petugas Logistik');
+
+  if (barangMatch) {
+    const currentStock = Number(barangMatch.stokSekarang) || 0;
+    if (existing.jenis === 'Masuk') {
+      const updatedStock = currentStock + deltaQty;
+      if (updatedStock < 0) {
+        res.status(400).json({
+          success: false,
+          message: `Stok saat ini (${currentStock} ${barangMatch.satuan}) tidak mencukupi untuk mengurangi jumlah masuk sebesar ${Math.abs(deltaQty)}.`
+        });
+        return;
+      }
+      barangMatch.stokSekarang = updatedStock;
+      if (hargaSatuan !== undefined) {
+        barangMatch.hargaSatuan = parsedPrice;
+      }
+      barangMatch.updatedAt = nowIso;
+      nextSisaStock = updatedStock;
+      await syncSaveDocNow('barang', barangMatch.id, barangMatch, { name: opPetugas });
+    } else if (existing.jenis === 'Keluar') {
+      const updatedStock = currentStock - deltaQty;
+      if (updatedStock < 0) {
+        res.status(400).json({
+          success: false,
+          message: `Stok saat ini (${currentStock} ${barangMatch.satuan}) tidak mencukupi untuk menambah jumlah keluar sebesar ${deltaQty}.`
+        });
+        return;
+      }
+      barangMatch.stokSekarang = updatedStock;
+      barangMatch.updatedAt = nowIso;
+      nextSisaStock = updatedStock;
+      if (updatedStock <= 0) {
+        dbStore.barang = dbStore.barang.filter((b) => b.id !== barangMatch.id);
+        await syncDeleteDocNow('barang', barangMatch.id);
+      } else {
+        await syncSaveDocNow('barang', barangMatch.id, barangMatch, { name: opPetugas });
+      }
+    }
+  } else if (existing.sisaStock !== undefined && deltaQty !== 0) {
+    if (existing.jenis === 'Masuk') {
+      nextSisaStock = Math.max(0, Number(existing.sisaStock) + deltaQty);
+    } else if (existing.jenis === 'Keluar') {
+      nextSisaStock = Math.max(0, Number(existing.sisaStock) - deltaQty);
+    }
+  }
+
+  const updatedMovement: StockMovement = {
+    ...existing,
+    tanggal: nextTanggal,
+    referensiNota: typeof referensiNota === 'string' ? referensiNota.trim() : existing.referensiNota,
+    sumberSupplier: sumberSupplier !== undefined ? String(sumberSupplier).trim() : existing.sumberSupplier,
+    penerimaTujuan: penerimaTujuan !== undefined ? String(penerimaTujuan).trim() : existing.penerimaTujuan,
+    satuan: (typeof satuan === 'string' && satuan.trim()) ? satuan.trim() : existing.satuan,
+    jumlah: parsedQty,
+    hargaSatuan: parsedPrice,
+    totalHarga: Math.round(parsedQty * parsedPrice),
+    sisaStock: nextSisaStock,
+    petugas: opPetugas,
+    keterangan: keterangan !== undefined ? String(keterangan).trim() : existing.keterangan,
+    updatedAt: nowIso,
+    updatedBy: opPetugas
+  };
+
+  dbStore.stockMovements[idx] = updatedMovement;
+  await syncSaveDocNow('stockMovements', updatedMovement.id, updatedMovement, { name: opPetugas });
+
+  dbStore.addLog(
+    'USER',
+    opPetugas,
+    'Stock Opname',
+    `Edit History Barang ${existing.jenis}`,
+    `Mengubah riwayat ${existing.jenis} ${updatedMovement.namaBarang} (${updatedMovement.kodeBarang}) - Qty: ${oldQty} -> ${parsedQty}`,
+    req.ip
+  );
+
+  res.json({
+    success: true,
+    message: `Riwayat transaksi barang ${existing.jenis.toLowerCase()} berhasil diperbarui.`,
+    data: updatedMovement
+  });
 });
 
 // --- BULK / BATCH STOCK MOVEMENTS ---

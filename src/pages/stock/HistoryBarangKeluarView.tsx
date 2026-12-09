@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ArrowUpRight, Search, FileSpreadsheet, FileText, RefreshCw, Printer } from 'lucide-react';
+import { ArrowUpRight, Search, FileSpreadsheet, FileText, RefreshCw, Printer, Pencil, X, Save, CheckCircle2, AlertCircle } from 'lucide-react';
 import { StockMovement, MasterBarang } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import * as XLSX from 'xlsx';
@@ -39,6 +39,99 @@ export const HistoryBarangKeluarView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
+
+  // Edit Modal State
+  const [editingItem, setEditingItem] = useState<StockMovement | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('08:00');
+  const [editReferensiNota, setEditReferensiNota] = useState('');
+  const [editSatuan, setEditSatuan] = useState('');
+  const [editJumlah, setEditJumlah] = useState('');
+  const [editHargaSatuan, setEditHargaSatuan] = useState('');
+  const [editPenerimaTujuan, setEditPenerimaTujuan] = useState('');
+  const [editPetugas, setEditPetugas] = useState('');
+  const [editKeterangan, setEditKeterangan] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setToastMsg({ text, type });
+    setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  const openEditModal = (item: StockMovement) => {
+    const rawTgl = String(item.tanggal || '').trim();
+    const datePart = rawTgl.split(/[\sT]/)[0] || '';
+    const timeMatch = rawTgl.match(/[\sT](\d{2}:\d{2})/);
+    setEditingItem(item);
+    setEditDate(datePart);
+    setEditTime(timeMatch ? timeMatch[1] : '08:00');
+    setEditReferensiNota(item.referensiNota || '');
+    setEditSatuan(item.satuan || barangMap[item.barangId]?.satuan || 'Pcs');
+    setEditJumlah(String(item.jumlah ?? ''));
+    setEditHargaSatuan(String(item.hargaSatuan ?? 0));
+    setEditPenerimaTujuan(item.penerimaTujuan || '');
+    setEditPetugas(item.petugas || '');
+    setEditKeterangan(item.keterangan || '');
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+
+    const qtyNum = Number(editJumlah);
+    const priceNum = Number(editHargaSatuan || 0);
+    if (!editDate) {
+      setEditError('Tanggal transaksi wajib diisi.');
+      return;
+    }
+    if (!Number.isFinite(qtyNum) || qtyNum < 0) {
+      setEditError('Jumlah barang keluar tidak valid.');
+      return;
+    }
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      setEditError('Harga satuan tidak boleh bernilai negatif.');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    setEditError(null);
+    try {
+      const formattedTanggal = editTime ? `${editDate} ${editTime}` : editDate;
+      const res = await fetch(`/api/v1/stock/movements/${encodeURIComponent(editingItem.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tanggal: formattedTanggal,
+          referensiNota: editReferensiNota.trim(),
+          satuan: editSatuan.trim() || 'Pcs',
+          jumlah: qtyNum,
+          hargaSatuan: priceNum,
+          penerimaTujuan: editPenerimaTujuan.trim(),
+          petugas: editPetugas.trim() || 'Petugas Logistik',
+          keterangan: editKeterangan.trim()
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setEditError(json?.message || 'Gagal memperbarui data barang keluar.');
+        return;
+      }
+
+      if (json.data) {
+        setMovements((prev) => prev.map((m) => (m.id === editingItem.id ? json.data : m)));
+      }
+      setEditingItem(null);
+      showToast(`Riwayat barang keluar "${editingItem.namaBarang}" berhasil diperbarui.`, 'success');
+      void fetchHistory();
+    } catch (err: any) {
+      setEditError(err?.message || 'Terjadi kesalahan saat menghubungi server.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
 
   useEffect(() => {
     if (realtimeMovements && realtimeMovements.length > 0) {
@@ -199,6 +292,23 @@ export const HistoryBarangKeluarView: React.FC = () => {
 
   return (
     <div className="space-y-6 print:space-y-0">
+      {toastMsg && (
+        <div
+          className={`fixed bottom-24 md:bottom-5 right-4 md:right-5 left-4 sm:left-auto z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-bold print:hidden ${
+            toastMsg.type === 'success'
+              ? 'bg-emerald-900 text-emerald-100 border-emerald-700'
+              : 'bg-rose-900 text-rose-100 border-rose-700'
+          }`}
+        >
+          {toastMsg.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{toastMsg.text}</span>
+        </div>
+      )}
+
       {/* Top Banner Header */}
       <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 print:hidden">
         <div>
@@ -304,12 +414,13 @@ export const HistoryBarangKeluarView: React.FC = () => {
               <th className="p-3 text-right">Total Nilai</th>
               <th className="p-3 text-right">Sisa Stock</th>
               <th className="p-3">Petugas</th>
+              <th className="p-3 text-center w-24">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={9} className="p-8 text-center text-slate-400 italic">
+                <td colSpan={10} className="p-8 text-center text-slate-400 italic">
                   Tidak ada riwayat barang keluar ditemukan.
                 </td>
               </tr>
@@ -344,12 +455,188 @@ export const HistoryBarangKeluarView: React.FC = () => {
                     {getItemSisaStock(m)} {getItemSatuan(m)}
                   </td>
                   <td className="p-3 text-slate-600 dark:text-slate-400 font-medium">{m.petugas}</td>
+                  <td className="p-3 text-center">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(m)}
+                      className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
+                      title="Edit riwayat barang keluar"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
       </div>
+
+      {/* EDIT MODAL */}
+      {editingItem && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 print:hidden">
+          <form
+            onSubmit={handleSaveEdit}
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-lg max-h-[88dvh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-4 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <div className="min-w-0">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                  Edit History Barang Keluar
+                </span>
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">
+                  {editingItem.namaBarang} ({editingItem.kodeBarang})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="Tutup modal edit"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3.5 text-xs">
+              {editError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Tanggal Keluar</label>
+                  <input
+                    type="date"
+                    required
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jam</label>
+                  <input
+                    type="time"
+                    value={editTime}
+                    onChange={(e) => setEditTime(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Ref Nota / Kode</label>
+                  <input
+                    type="text"
+                    value={editReferensiNota}
+                    onChange={(e) => setEditReferensiNota(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Satuan</label>
+                  <input
+                    type="text"
+                    value={editSatuan}
+                    onChange={(e) => setEditSatuan(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Jumlah Keluar ({editSatuan || 'Pcs'})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    value={editJumlah}
+                    onChange={(e) => setEditJumlah(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Harga Satuan (Rp)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editHargaSatuan}
+                    onChange={(e) => setEditHargaSatuan(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60 flex items-center justify-between">
+                <span className="font-bold text-rose-800 dark:text-rose-300">Estimasi Total Nilai</span>
+                <span className="font-black text-rose-700 dark:text-rose-300 text-sm tabular-nums">
+                  Rp {Math.round((Number(editJumlah) || 0) * (Number(editHargaSatuan) || 0)).toLocaleString('id-ID')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Penerima / Tujuan</label>
+                  <input
+                    type="text"
+                    value={editPenerimaTujuan}
+                    onChange={(e) => setEditPenerimaTujuan(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Petugas</label>
+                  <input
+                    type="text"
+                    value={editPetugas}
+                    onChange={(e) => setEditPetugas(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Keterangan</label>
+                <textarea
+                  rows={2}
+                  value={editKeterangan}
+                  onChange={(e) => setEditKeterangan(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingEdit}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{isSavingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* PRINT DOCUMENT */}
       <div className="hidden print:block text-slate-900 bg-white p-2 font-sans">

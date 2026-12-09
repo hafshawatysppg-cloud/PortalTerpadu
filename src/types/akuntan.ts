@@ -212,3 +212,18 @@ export interface RealisasiOperasionalItem {
   keterangan: string;
   statusKesesuaian?: 'Sesuai' | 'Tidak Sesuai' | 'Tambahan';
 }
+
+export type StatusKonfirmasiSupplier = 'Menunggu Cek' | 'Dikonfirmasi Sesuai' | 'Perlu Revisi';
+
+export interface SupplierKonfirmasiRecord {
+  id: string;
+  itemKey: string;
+  jenisRealisasi: 'Bahan Baku' | 'Operasional';
+  tanggal: string;
+  namaBarang: string;
+  statusKonfirmasi: StatusKonfirmasiSupplier;
+  catatanSupplier?: string;
+  fotoAcuanUrl?: string;
+  dikonfirmasiOleh?: string;
+  waktuKonfirmasi?: string;
+}

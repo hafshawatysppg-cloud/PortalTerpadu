@@ -142,6 +142,13 @@ const ALL_MORE_MODULES: MoreModuleItem[] = [
     description: 'Konsolidasi PO 5-Hari & Supplier',
   },
   {
+    label: 'Portal Supplier',
+    path: '/portal-supplier/konfirmasi',
+    matchPrefixes: ['/portal-supplier'],
+    icon: Truck,
+    description: 'Konfirmasi Pesanan, PO & Acuan Kualitas',
+  },
+  {
     label: 'BBM & Armada',
     path: '/bbm/laporan',
     matchPrefixes: ['/bbm'],

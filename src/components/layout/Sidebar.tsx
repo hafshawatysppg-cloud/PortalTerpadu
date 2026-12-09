@@ -176,6 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
     ],
     supplier: [
       { title: 'Status Pemesanan PO', path: '/portal-supplier/pesanan', icon: Icons.PackageCheck },
+      { title: 'Konfirmasi Pesanan', path: '/portal-supplier/konfirmasi', icon: Icons.ClipboardCheck },
       { title: 'Manifest Belanjaan', path: '/portal-supplier/manifest', icon: Icons.ShoppingCart },
       { title: 'SOP & Pengiriman', path: '/portal-supplier/sop', icon: Icons.Truck },
     ],

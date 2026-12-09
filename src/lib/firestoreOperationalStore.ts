@@ -18,11 +18,13 @@ import type {
   RealisasiBahanBakuItem,
   RealisasiOperasionalItem,
   RekapGajiHarianSavedRecord,
-  SlipGajiNumberingConfig
+  SlipGajiNumberingConfig,
+  SupplierKonfirmasiRecord
 } from '../types/akuntan';
 import {
   initialInsentifFasilitas,
-  initialRealisasiBahanBaku
+  initialRealisasiBahanBaku,
+  initialRealisasiOperasional
 } from '../data/akuntanSeedData';
 
 export const DEFAULT_SLIP_GAJI_NUMBERING: SlipGajiNumberingConfig = {
@@ -200,6 +202,7 @@ interface OperationalState {
   insentifFasilitas: InsentifFasilitasRecord[];
   realisasiBb: RealisasiBahanBakuItem[];
   realisasiOp: RealisasiOperasionalItem[];
+  supplierKonfirmasi: SupplierKonfirmasiRecord[];
   nutritionPlans: any[];
   barangDatang: any[];
 }
@@ -220,7 +223,8 @@ const state: OperationalState = {
   opLainnya: [],
   insentifFasilitas: [...initialInsentifFasilitas],
   realisasiBb: [...initialRealisasiBahanBaku],
-  realisasiOp: [],
+  realisasiOp: [...initialRealisasiOperasional],
+  supplierKonfirmasi: [],
   nutritionPlans: [],
   barangDatang: []
 };
@@ -239,6 +243,7 @@ export type StoreSliceKey =
   | 'insentifFasilitas'
   | 'realisasiBb'
   | 'realisasiOp'
+  | 'supplierKonfirmasi'
   | 'nutritionPlans'
   | 'barangDatang';
 
@@ -258,6 +263,7 @@ const COLLECTION_SLICE_MAP: Record<string, StoreSliceKey> = {
   akuntan_insentif_fasilitas: 'insentifFasilitas',
   akuntan_realisasi_bb: 'realisasiBb',
   akuntan_realisasi_op: 'realisasiOp',
+  supplier_konfirmasi_pesanan: 'supplierKonfirmasi',
   nutritionPlans: 'nutritionPlans',
   barangDatang: 'barangDatang'
 };
@@ -297,6 +303,7 @@ function getSerializableSlices(): Record<string, any> {
     insentifFasilitas: state.insentifFasilitas,
     realisasiBb: state.realisasiBb,
     realisasiOp: state.realisasiOp,
+    supplierKonfirmasi: state.supplierKonfirmasi,
     nutritionPlans: state.nutritionPlans,
     barangDatang: state.barangDatang
   };
@@ -329,7 +336,7 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
 
   serverHydrationPromise = (async () => {
     try {
-      const [snapRes, masterRes, siklusRes, nutritionRes, barangRes, akuntanCfgRes, gajiKaryawanRes] =
+      const [snapRes, masterRes, siklusRes, nutritionRes, barangRes, akuntanCfgRes, gajiKaryawanRes, supplierKonfRes] =
         await Promise.allSettled([
           fetch('/api/v1/cloud/operational-snapshot'),
           fetch('/api/master-menu'),
@@ -337,7 +344,8 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
           fetch('/api/v1/nutrition-plans'),
           fetch('/api/mysql/logistik'),
           fetch('/api/portal-settings/akuntan_configs'),
-          fetch('/api/v1/cloud/collection/akuntan_gaji_karyawan')
+          fetch('/api/v1/cloud/collection/akuntan_gaji_karyawan'),
+          fetch('/api/v1/cloud/collection/supplier_konfirmasi_pesanan')
         ]);
 
       const updatedSlices: StoreSliceKey[] = [];
@@ -372,6 +380,7 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
             'insentifFasilitas',
             'realisasiBb',
             'realisasiOp',
+            'supplierKonfirmasi',
             'nutritionPlans',
             'barangDatang'
           ];
@@ -416,6 +425,14 @@ async function hydrateOperationalStoreFromServer(): Promise<void> {
         if (Array.isArray(json?.data) && json.data.length > 0 && state.gajiKaryawan.length === 0) {
           state.gajiKaryawan = json.data;
           updatedSlices.push('gajiKaryawan');
+        }
+      }
+
+      if (supplierKonfRes.status === 'fulfilled' && supplierKonfRes.value.ok) {
+        const json = await safeParseJson<{ success?: boolean; data?: SupplierKonfirmasiRecord[] }>(supplierKonfRes.value);
+        if (Array.isArray(json?.data) && json.data.length > 0) {
+          state.supplierKonfirmasi = json.data;
+          updatedSlices.push('supplierKonfirmasi');
         }
       }
 
@@ -555,6 +572,10 @@ export const getRealisasiOpSnapshot = (): RealisasiOperasionalItem[] => {
   if (!storeInitialized) initOperationalFirestoreStore();
   return state.realisasiOp;
 };
+export const getSupplierKonfirmasiSnapshot = (): SupplierKonfirmasiRecord[] => {
+  if (!storeInitialized) initOperationalFirestoreStore();
+  return state.supplierKonfirmasi;
+};
 export const getNutritionPlansSnapshot = (): any[] => {
   if (!storeInitialized) initOperationalFirestoreStore();
   return state.nutritionPlans;
@@ -563,6 +584,24 @@ export const getBarangDatangSnapshot = (): any[] => {
   if (!storeInitialized) initOperationalFirestoreStore();
   return state.barangDatang;
 };
+
+export async function saveSupplierKonfirmasiRecords(
+  items: SupplierKonfirmasiRecord[]
+): Promise<SupplierKonfirmasiRecord[]> {
+  const map = new Map<string, SupplierKonfirmasiRecord>();
+  for (const existing of state.supplierKonfirmasi) {
+    map.set(existing.id, existing);
+  }
+  for (const item of items) {
+    const clean = sanitizeForFirestore(item);
+    map.set(clean.id, clean);
+  }
+  const nextList = Array.from(map.values());
+  state.supplierKonfirmasi = nextList;
+  notifySlice('supplierKonfirmasi');
+  await persistCollectionSliceToMysql('supplier_konfirmasi_pesanan');
+  return nextList;
+}
 
 function upsertLocalSliceItem<T extends { id: string }>(collectionName: string, item: T): void {
   const sliceKey = COLLECTION_SLICE_MAP[collectionName];
