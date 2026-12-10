@@ -12,19 +12,36 @@ initOperationalFirestoreStore();
 void testFirestoreConnection();
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({
-    immediate: true,
-    onRegisteredSW(_swUrl, registration) {
-      if (registration) {
-        setInterval(() => {
-          void registration.update().catch(() => {});
-        }, 60 * 60 * 1000);
-      }
-    },
-    onRegisterError(error) {
-      console.warn('[PWA] Pendaftaran service worker dilewati:', error);
-    },
-  });
+  if (import.meta.env.PROD) {
+    registerSW({
+      immediate: true,
+      onRegisteredSW(_swUrl, registration) {
+        if (registration) {
+          setInterval(() => {
+            void registration.update().catch(() => {});
+          }, 60 * 60 * 1000);
+        }
+      },
+      onRegisterError(error) {
+        console.warn('[PWA] Pendaftaran service worker dilewati:', error);
+      },
+    });
+  } else {
+    void navigator.serviceWorker.getRegistrations().then((registrations) => {
+      registrations.forEach((registration) => {
+        void registration.unregister();
+      });
+    });
+    if ('caches' in window) {
+      void caches.keys().then((keys) => {
+        keys
+          .filter((key) => key.includes('workbox') || key.includes('sppg-'))
+          .forEach((key) => {
+            void caches.delete(key);
+          });
+      });
+    }
+  }
 }
 
 createRoot(document.getElementById('root')!).render(
