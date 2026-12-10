@@ -21,7 +21,7 @@
     "cors": "^2.8.6",
     "docx": "^9.14.0",
     "dotenv": "^17.2.3",
-    "esbuild": "^0.28.1",
+    "esbuild": "^0.28.2",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.3",
     "jspdf": "^4.2.1",
@@ -46,6 +46,11 @@
     "typescript": "~5.8.2"
   },
   "overrides": {
-    "esbuild": "^0.28.1"
+    "dompurify": "^3.5.1",
+    "esbuild": "$esbuild",
+    "glob": {
+      ".": "^15.0.3",
+      "minimatch": "^11.0.12"
+    }
   }
 }
