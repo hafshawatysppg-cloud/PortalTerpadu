@@ -35,7 +35,8 @@ import {
   Eye,
   ExternalLink,
   LogIn,
-  LogOut
+  LogOut,
+  FileText
 } from 'lucide-react';
 import {
   Petugas,
@@ -44,7 +45,8 @@ import {
   StatusAbsensi,
   MasterJabatan,
   MasterDivisi,
-  AbsensiWajahRekapItem
+  AbsensiWajahRekapItem,
+  KategoriIzinPetugas
 } from '../../types';
 import { ConfirmModal } from '../../components/common/ConfirmModal';
 import { AbsensiWajahGpsPanel } from '../../components/petugas/AbsensiWajahGpsPanel';
@@ -200,17 +202,21 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [rekapAbsensi, setRekapAbsensi] = useState<RekapAbsensiHarian | null>(null);
   const [loadingAbsensi, setLoadingAbsensi] = useState<boolean>(false);
   const [gpsRekapList, setGpsRekapList] = useState<AbsensiWajahRekapItem[]>([]);
+  const [gpsRekapFilter, setGpsRekapFilter] = useState<'Semua' | 'MASUK' | 'PULANG' | 'IZIN'>('Semua');
   const [loadingGpsRekap, setLoadingGpsRekap] = useState<boolean>(false);
   const [gpsPhotoPreview, setGpsPhotoPreview] = useState<{
     namaPetugas: string;
     idPetugas: string;
     tanggal: string;
     jamAbsen: string;
-    jenisAbsen: 'MASUK' | 'PULANG';
+    jenisAbsen: 'MASUK' | 'PULANG' | 'IZIN';
     fotoWajah: string;
     latitude: number;
     longitude: number;
     jarakMeter: number;
+    statusLokasi?: string;
+    kategoriIzin?: KategoriIzinPetugas | null;
+    keteranganIzin?: string | null;
   } | null>(null);
   const [filterAbsensiStatus, setFilterAbsensiStatus] = useState<string>('Semua');
   const [searchAbsensi, setSearchAbsensi] = useState<string>('');
@@ -2556,7 +2562,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
             </div>
           </div>
 
-          {/* HASIL REKAP ABSENSI GPS & SCAN WAJAH (MASUK & PULANG) */}
+          {/* HASIL REKAP ABSENSI GPS, SCAN WAJAH & PENGAJUAN IZIN */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 shadow-xs overflow-hidden">
             <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-emerald-50/40 dark:bg-emerald-950/20">
               <div className="flex items-start gap-3">
@@ -2565,19 +2571,31 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                    <span>Hasil Rekap Absensi GPS &amp; Scan Wajah (Masuk &amp; Pulang)</span>
+                    <span>Hasil Rekap Absensi GPS, Scan Wajah &amp; Pengajuan Izin</span>
                     <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold tabular-nums">
                       {gpsRekapList.filter(g => g.statusKelengkapan === 'Lengkap').length} Lengkap •{' '}
-                      {gpsRekapList.filter(g => g.statusKelengkapan === 'Belum Pulang').length} Baru Masuk
+                      {gpsRekapList.filter(g => g.statusKelengkapan === 'Belum Pulang').length} Baru Masuk •{' '}
+                      {gpsRekapList.filter(g => g.statusKelengkapan === 'Izin' || Boolean(g.izin)).length} Izin
                     </span>
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                    Menampilkan hasil scan wajah &amp; lokasi GPS presensi <strong>MASUK</strong> dan <strong>PULANG</strong> pada tanggal {formatHariTanggalIndo(selectedTanggal)}.
+                    Menampilkan hasil scan wajah &amp; GPS (<strong>MASUK</strong> / <strong>PULANG</strong>) serta pengajuan <strong>IZIN / SAKIT</strong> pada tanggal {formatHariTanggalIndo(selectedTanggal)}.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={gpsRekapFilter}
+                  onChange={e => setGpsRekapFilter(e.target.value as 'Semua' | 'MASUK' | 'PULANG' | 'IZIN')}
+                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
+                  aria-label="Filter status log portal absensi"
+                >
+                  <option value="Semua">Semua ({gpsRekapList.length})</option>
+                  <option value="MASUK">Masuk ({gpsRekapList.filter(g => Boolean(g.masuk)).length})</option>
+                  <option value="PULANG">Pulang ({gpsRekapList.filter(g => Boolean(g.pulang)).length})</option>
+                  <option value="IZIN">Izin / Sakit ({gpsRekapList.filter(g => g.statusKelengkapan === 'Izin' || Boolean(g.izin)).length})</option>
+                </select>
                 <button
                   type="button"
                   onClick={() => void fetchGpsRekap(selectedTanggal)}
@@ -2604,8 +2622,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     <th className="py-3 px-4 text-center w-12">No</th>
                     <th className="py-3 px-4 text-center">ID PIN</th>
                     <th className="py-3 px-4">Nama &amp; Jabatan</th>
-                    <th className="py-3 px-4">Scan Masuk (Wajah &amp; GPS)</th>
-                    <th className="py-3 px-4">Scan Pulang (Wajah &amp; GPS)</th>
+                    <th className="py-3 px-4">Scan Masuk / Pengajuan Izin</th>
+                    <th className="py-3 px-4">Scan Pulang / Keterangan</th>
                     <th className="py-3 px-4 text-center">Status Kelengkapan</th>
                   </tr>
                 </thead>
@@ -2614,160 +2632,279 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400">
                         <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
-                        Memuat hasil scan wajah &amp; GPS masuk/pulang...
+                        Memuat hasil scan wajah, GPS &amp; pengajuan izin...
                       </td>
                     </tr>
-                  ) : gpsRekapList.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
-                        <Camera className="w-7 h-7 mx-auto mb-2 opacity-40" />
-                        Belum ada hasil scan wajah &amp; GPS masuk atau pulang pada tanggal {formatHariTanggalIndo(selectedTanggal)}.
-                      </td>
-                    </tr>
-                  ) : (
-                    gpsRekapList.map((gpsItem, idx) => (
-                      <tr key={gpsItem.key} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
-                          {idx + 1}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
-                            {gpsItem.idPetugas}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 dark:text-white">{gpsItem.namaPetugas}</div>
-                          <div className="text-[11px] text-slate-500">{gpsItem.jabatan}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          {gpsItem.masuk ? (
-                            <div className="flex items-center gap-2.5">
-                              {isSafeImageSrc(gpsItem.masuk.fotoWajah) ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    gpsItem.masuk &&
-                                    setGpsPhotoPreview({
-                                      namaPetugas: gpsItem.namaPetugas,
-                                      idPetugas: gpsItem.idPetugas,
-                                      tanggal: gpsItem.masuk.tanggal,
-                                      jamAbsen: gpsItem.masuk.jamAbsen,
-                                      jenisAbsen: 'MASUK',
-                                      fotoWajah: gpsItem.masuk.fotoWajah,
-                                      latitude: gpsItem.masuk.latitude,
-                                      longitude: gpsItem.masuk.longitude,
-                                      jarakMeter: gpsItem.masuk.jarakMeter,
-                                    })
-                                  }
-                                  className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-9 h-9 border-2 border-emerald-400 shrink-0 cursor-pointer"
-                                  title="Perbesar foto masuk"
-                                >
-                                  <img src={gpsItem.masuk.fotoWajah} alt={`Masuk ${gpsItem.namaPetugas}`} className="w-full h-full object-cover" />
-                                  <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                    <Eye className="w-3.5 h-3.5 text-white" />
-                                  </span>
-                                </button>
-                              ) : null}
-                              <div>
-                                <div className="flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                                  <LogIn className="w-3 h-3" />
-                                  <span>{gpsItem.masuk.jamAbsen} WIB</span>
+                  ) : (() => {
+                    const filteredGps = gpsRekapList.filter(item => {
+                      if (gpsRekapFilter === 'MASUK') return Boolean(item.masuk);
+                      if (gpsRekapFilter === 'PULANG') return Boolean(item.pulang);
+                      if (gpsRekapFilter === 'IZIN') return item.statusKelengkapan === 'Izin' || Boolean(item.izin);
+                      return true;
+                    });
+                    if (filteredGps.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-slate-400">
+                            <Camera className="w-7 h-7 mx-auto mb-2 opacity-40" />
+                            Belum ada data presensi maupun pengajuan izin pada filter tanggal {formatHariTanggalIndo(selectedTanggal)}.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return filteredGps.map((gpsItem, idx) => {
+                      const izinPoint = gpsItem.izin || null;
+                      const katLabel =
+                        izinPoint?.kategoriIzin === 'SAKIT'
+                          ? 'Sakit'
+                          : izinPoint?.kategoriIzin === 'LAINNYA'
+                          ? 'Lainnya'
+                          : 'Izin';
+                      const hasIzinCoords = Boolean(
+                        izinPoint && (izinPoint.latitude !== 0 || izinPoint.longitude !== 0)
+                      );
+                      return (
+                        <tr key={gpsItem.key} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                          <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-500 font-bold">
+                            {idx + 1}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                              {gpsItem.idPetugas}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900 dark:text-white">{gpsItem.namaPetugas}</div>
+                            <div className="text-[11px] text-slate-500">{gpsItem.jabatan}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            {gpsItem.masuk ? (
+                              <div className="flex items-center gap-2.5">
+                                {isSafeImageSrc(gpsItem.masuk.fotoWajah) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      gpsItem.masuk &&
+                                      setGpsPhotoPreview({
+                                        namaPetugas: gpsItem.namaPetugas,
+                                        idPetugas: gpsItem.idPetugas,
+                                        tanggal: gpsItem.masuk.tanggal,
+                                        jamAbsen: gpsItem.masuk.jamAbsen,
+                                        jenisAbsen: 'MASUK',
+                                        fotoWajah: gpsItem.masuk.fotoWajah,
+                                        latitude: gpsItem.masuk.latitude,
+                                        longitude: gpsItem.masuk.longitude,
+                                        jarakMeter: gpsItem.masuk.jarakMeter,
+                                        statusLokasi: gpsItem.masuk.statusLokasi,
+                                      })
+                                    }
+                                    className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-9 h-9 border-2 border-emerald-400 shrink-0 cursor-pointer"
+                                    title="Perbesar foto masuk"
+                                  >
+                                    <img src={gpsItem.masuk.fotoWajah} alt={`Masuk ${gpsItem.namaPetugas}`} className="w-full h-full object-cover" />
+                                    <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                      <Eye className="w-3.5 h-3.5 text-white" />
+                                    </span>
+                                  </button>
+                                ) : null}
+                                <div>
+                                  <div className="flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                                    <LogIn className="w-3 h-3" />
+                                    <span>{gpsItem.masuk.jamAbsen} WIB</span>
+                                  </div>
+                                  {gpsItem.isCarryOver && (
+                                    <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                      Masuk tgl {gpsItem.masuk.tanggal}
+                                    </div>
+                                  )}
+                                  <a
+                                    href={`https://www.google.com/maps?q=${gpsItem.masuk.latitude},${gpsItem.masuk.longitude}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-slate-500 hover:text-emerald-600 hover:underline"
+                                  >
+                                    <span>Jarak {gpsItem.masuk.jarakMeter.toFixed(1)}m</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
                                 </div>
-                                {gpsItem.isCarryOver && (
-                                  <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                                    Masuk tgl {gpsItem.masuk.tanggal}
+                              </div>
+                            ) : izinPoint ? (
+                              <div className="flex items-start gap-2.5">
+                                {isSafeImageSrc(izinPoint.fotoBukti || '') ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGpsPhotoPreview({
+                                        namaPetugas: gpsItem.namaPetugas,
+                                        idPetugas: gpsItem.idPetugas,
+                                        tanggal: izinPoint.tanggal,
+                                        jamAbsen: izinPoint.jamAbsen,
+                                        jenisAbsen: 'IZIN',
+                                        fotoWajah: izinPoint.fotoBukti || '',
+                                        latitude: izinPoint.latitude,
+                                        longitude: izinPoint.longitude,
+                                        jarakMeter: izinPoint.jarakMeter,
+                                        statusLokasi: izinPoint.statusLokasi,
+                                        kategoriIzin: izinPoint.kategoriIzin,
+                                        keteranganIzin: izinPoint.keteranganIzin,
+                                      })
+                                    }
+                                    className="relative group inline-flex items-center justify-center rounded-lg overflow-hidden w-9 h-9 border-2 border-amber-400 shrink-0 cursor-pointer"
+                                    title="Lihat bukti pendukung izin"
+                                  >
+                                    <img
+                                      src={izinPoint.fotoBukti || ''}
+                                      alt={`Bukti Izin ${gpsItem.namaPetugas}`}
+                                      className="w-full h-full object-cover"
+                                    />
+                                    <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                      <Eye className="w-3.5 h-3.5 text-white" />
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0">
+                                    <FileText className="w-4 h-4" />
                                   </div>
                                 )}
-                                <a
-                                  href={`https://www.google.com/maps?q=${gpsItem.masuk.latitude},${gpsItem.masuk.longitude}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-slate-500 hover:text-emerald-600 hover:underline"
-                                >
-                                  <span>Jarak {gpsItem.masuk.jarakMeter.toFixed(1)}m</span>
-                                  <ExternalLink className="w-2.5 h-2.5" />
-                                </a>
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-[11px] italic text-slate-400">Belum scan masuk</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          {gpsItem.pulang ? (
-                            <div className="flex items-center gap-2.5">
-                              {isSafeImageSrc(gpsItem.pulang.fotoWajah) ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    gpsItem.pulang &&
-                                    setGpsPhotoPreview({
-                                      namaPetugas: gpsItem.namaPetugas,
-                                      idPetugas: gpsItem.idPetugas,
-                                      tanggal: gpsItem.pulang.tanggal,
-                                      jamAbsen: gpsItem.pulang.jamAbsen,
-                                      jenisAbsen: 'PULANG',
-                                      fotoWajah: gpsItem.pulang.fotoWajah,
-                                      latitude: gpsItem.pulang.latitude,
-                                      longitude: gpsItem.pulang.longitude,
-                                      jarakMeter: gpsItem.pulang.jarakMeter,
-                                    })
-                                  }
-                                  className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-9 h-9 border-2 border-indigo-400 shrink-0 cursor-pointer"
-                                  title="Perbesar foto pulang"
-                                >
-                                  <img src={gpsItem.pulang.fotoWajah} alt={`Pulang ${gpsItem.namaPetugas}`} className="w-full h-full object-cover" />
-                                  <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                    <Eye className="w-3.5 h-3.5 text-white" />
-                                  </span>
-                                </button>
-                              ) : null}
-                              <div>
-                                <div className="flex items-center gap-1 font-mono font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
-                                  <LogOut className="w-3 h-3" />
-                                  <span>{gpsItem.pulang.jamAbsen} WIB</span>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 font-mono font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                                    <span>IZIN ({katLabel}) • {izinPoint.jamAbsen} WIB</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                    {izinPoint.statusLokasi}
+                                  </div>
+                                  {hasIzinCoords && (
+                                    <a
+                                      href={`https://www.google.com/maps?q=${izinPoint.latitude},${izinPoint.longitude}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-amber-700 dark:text-amber-400 hover:underline"
+                                    >
+                                      <span>Lokasi Input ({izinPoint.jarakMeter.toFixed(0)}m)</span>
+                                      <ExternalLink className="w-2.5 h-2.5" />
+                                    </a>
+                                  )}
                                 </div>
-                                <a
-                                  href={`https://www.google.com/maps?q=${gpsItem.pulang.latitude},${gpsItem.pulang.longitude}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-slate-500 hover:text-indigo-600 hover:underline"
-                                >
-                                  <span>Jarak {gpsItem.pulang.jarakMeter.toFixed(1)}m</span>
-                                  <ExternalLink className="w-2.5 h-2.5" />
-                                </a>
                               </div>
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
-                              <Clock className="w-3 h-3" />
-                              <span>Menunggu Scan Pulang</span>
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="inline-flex flex-col items-center gap-0.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${
-                                gpsItem.statusKelengkapan === 'Lengkap'
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                                  : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
-                              }`}
-                            >
-                              {gpsItem.statusKelengkapan === 'Lengkap'
-                                ? '✓ Lengkap (Masuk Draf Rekap)'
-                                : '• Baru Masuk (Belum Pulang)'}
-                            </span>
-                            {gpsItem.durasiKerja !== '-' && (
-                              <span className="text-[10px] font-mono text-slate-500 tabular-nums">
-                                Durasi: {gpsItem.durasiKerja}
+                            ) : (
+                              <span className="text-[11px] italic text-slate-400">Belum scan masuk</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            {gpsItem.pulang ? (
+                              <div className="flex items-center gap-2.5">
+                                {isSafeImageSrc(gpsItem.pulang.fotoWajah) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      gpsItem.pulang &&
+                                      setGpsPhotoPreview({
+                                        namaPetugas: gpsItem.namaPetugas,
+                                        idPetugas: gpsItem.idPetugas,
+                                        tanggal: gpsItem.pulang.tanggal,
+                                        jamAbsen: gpsItem.pulang.jamAbsen,
+                                        jenisAbsen: 'PULANG',
+                                        fotoWajah: gpsItem.pulang.fotoWajah,
+                                        latitude: gpsItem.pulang.latitude,
+                                        longitude: gpsItem.pulang.longitude,
+                                        jarakMeter: gpsItem.pulang.jarakMeter,
+                                        statusLokasi: gpsItem.pulang.statusLokasi,
+                                      })
+                                    }
+                                    className="relative group inline-flex items-center justify-center rounded-full overflow-hidden w-9 h-9 border-2 border-indigo-400 shrink-0 cursor-pointer"
+                                    title="Perbesar foto pulang"
+                                  >
+                                    <img src={gpsItem.pulang.fotoWajah} alt={`Pulang ${gpsItem.namaPetugas}`} className="w-full h-full object-cover" />
+                                    <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                      <Eye className="w-3.5 h-3.5 text-white" />
+                                    </span>
+                                  </button>
+                                ) : null}
+                                <div>
+                                  <div className="flex items-center gap-1 font-mono font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                                    <LogOut className="w-3 h-3" />
+                                    <span>{gpsItem.pulang.jamAbsen} WIB</span>
+                                  </div>
+                                  <a
+                                    href={`https://www.google.com/maps?q=${gpsItem.pulang.latitude},${gpsItem.pulang.longitude}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-slate-500 hover:text-indigo-600 hover:underline"
+                                  >
+                                    <span>Jarak {gpsItem.pulang.jarakMeter.toFixed(1)}m</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                </div>
+                              </div>
+                            ) : izinPoint ? (
+                              <div className="space-y-0.5 max-w-xs">
+                                <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 line-clamp-2">
+                                  {izinPoint.keteranganIzin || `Pengajuan ${katLabel}`}
+                                </div>
+                                {izinPoint.fotoBukti && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGpsPhotoPreview({
+                                        namaPetugas: gpsItem.namaPetugas,
+                                        idPetugas: gpsItem.idPetugas,
+                                        tanggal: izinPoint.tanggal,
+                                        jamAbsen: izinPoint.jamAbsen,
+                                        jenisAbsen: 'IZIN',
+                                        fotoWajah: izinPoint.fotoBukti || '',
+                                        latitude: izinPoint.latitude,
+                                        longitude: izinPoint.longitude,
+                                        jarakMeter: izinPoint.jarakMeter,
+                                        statusLokasi: izinPoint.statusLokasi,
+                                        kategoriIzin: izinPoint.kategoriIzin,
+                                        keteranganIzin: izinPoint.keteranganIzin,
+                                      })
+                                    }
+                                    className="text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+                                  >
+                                    Lihat Lampiran Bukti →
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                                <Clock className="w-3 h-3" />
+                                <span>Menunggu Scan Pulang</span>
                               </span>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  gpsItem.statusKelengkapan === 'Lengkap'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                                    : gpsItem.statusKelengkapan === 'Izin'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800'
+                                    : gpsItem.statusKelengkapan === 'Pulang Saja'
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                {gpsItem.statusKelengkapan === 'Lengkap'
+                                  ? '✓ Lengkap (Masuk Draf Rekap)'
+                                  : gpsItem.statusKelengkapan === 'Izin'
+                                  ? `IZIN • ${katLabel} (Masuk Draf Rekap)`
+                                  : gpsItem.statusKelengkapan === 'Pulang Saja'
+                                  ? '• Pulang Saja'
+                                  : '• Baru Masuk (Belum Pulang)'}
+                              </span>
+                              {gpsItem.durasiKerja !== '-' && (
+                                <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                                  Durasi: {gpsItem.durasiKerja}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>
@@ -4109,11 +4246,11 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                 </table>
               </div>
 
-              {/* Lampiran Rekap GPS & Scan Wajah (Masuk & Pulang) bila ada */}
+              {/* Lampiran Rekap GPS, Scan Wajah & Pengajuan Izin bila ada */}
               {gpsRekapList.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <div className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                    Hasil Verifikasi Scan Wajah &amp; GPS (Masuk &amp; Pulang)
+                    Hasil Verifikasi Scan Wajah, GPS &amp; Pengajuan Izin
                   </div>
                   <div className="w-full overflow-x-auto print:overflow-visible">
                     <table className="w-full text-[11px] border border-slate-300 border-collapse min-w-[600px] print:min-w-0">
@@ -4122,9 +4259,9 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                         <th className="py-1.5 px-2 text-center border-r border-slate-300 w-9">No</th>
                         <th className="py-1.5 px-2 text-center border-r border-slate-300 w-16">ID PIN</th>
                         <th className="py-1.5 px-2 text-left border-r border-slate-300">Nama Petugas</th>
-                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Scan Masuk</th>
-                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Jarak Masuk</th>
-                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Scan Pulang</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Scan Masuk / Izin</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Jarak / Lokasi</th>
+                        <th className="py-1.5 px-2 text-center border-r border-slate-300">Scan Pulang / Alasan</th>
                         <th className="py-1.5 px-2 text-center border-r border-slate-300">Jarak Pulang</th>
                         <th className="py-1.5 px-2 text-center">Status</th>
                       </tr>
@@ -4136,20 +4273,36 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                           <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono font-bold">{g.idPetugas}</td>
                           <td className="py-1.5 px-2 border-r border-slate-200 font-bold">{g.namaPetugas}</td>
                           <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
-                            {g.masuk ? `${g.masuk.jamAbsen} WIB` : '-'}
+                            {g.masuk
+                              ? `${g.masuk.jamAbsen} WIB`
+                              : g.izin
+                              ? `IZIN (${g.izin.kategoriIzin || 'IZIN'}) ${g.izin.jamAbsen} WIB`
+                              : '-'}
                             {g.isCarryOver && g.masuk ? ` (${g.masuk.tanggal})` : ''}
                           </td>
                           <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
-                            {g.masuk ? `${g.masuk.jarakMeter.toFixed(1)}m` : '-'}
+                            {g.masuk
+                              ? `${g.masuk.jarakMeter.toFixed(1)}m`
+                              : g.izin
+                              ? g.izin.statusLokasi
+                              : '-'}
                           </td>
                           <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
-                            {g.pulang ? `${g.pulang.jamAbsen} WIB` : '-'}
+                            {g.pulang
+                              ? `${g.pulang.jamAbsen} WIB`
+                              : g.izin
+                              ? g.izin.keteranganIzin || '-'
+                              : '-'}
                           </td>
                           <td className="py-1.5 px-2 text-center border-r border-slate-200 font-mono">
                             {g.pulang ? `${g.pulang.jarakMeter.toFixed(1)}m` : '-'}
                           </td>
                           <td className="py-1.5 px-2 text-center font-bold">
-                            {g.statusKelengkapan === 'Lengkap' ? `Lengkap (${g.durasiKerja})` : g.statusKelengkapan}
+                            {g.statusKelengkapan === 'Lengkap'
+                              ? `Lengkap (${g.durasiKerja})`
+                              : g.statusKelengkapan === 'Izin'
+                              ? `Izin (${g.izin?.kategoriIzin || 'IZIN'})`
+                              : g.statusKelengkapan}
                           </td>
                         </tr>
                       ))}
@@ -4171,7 +4324,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
         </div>
       )}
 
-      {/* Modal Pratinjau Foto Wajah Scan GPS */}
+      {/* Modal Pratinjau Foto Wajah Scan GPS / Bukti Izin */}
       {gpsPhotoPreview && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4"
@@ -4187,7 +4340,10 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
                   {gpsPhotoPreview.namaPetugas} ({gpsPhotoPreview.idPetugas})
                 </div>
                 <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                  {gpsPhotoPreview.tanggal} • {gpsPhotoPreview.jamAbsen} WIB • {gpsPhotoPreview.jenisAbsen}
+                  {gpsPhotoPreview.tanggal} • {gpsPhotoPreview.jamAbsen} WIB •{' '}
+                  {gpsPhotoPreview.jenisAbsen === 'IZIN'
+                    ? `BUKTI ${gpsPhotoPreview.kategoriIzin || 'IZIN'}`
+                    : gpsPhotoPreview.jenisAbsen}
                 </div>
               </div>
               <button
@@ -4200,29 +4356,49 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
             </div>
             <div className="p-5 flex flex-col items-center gap-4">
               {isSafeImageSrc(gpsPhotoPreview.fotoWajah) ? (
-                <img
-                  src={gpsPhotoPreview.fotoWajah}
-                  alt={`Foto ${gpsPhotoPreview.namaPetugas}`}
-                  className="w-64 h-64 rounded-full object-cover border-4 border-emerald-500"
-                />
+                gpsPhotoPreview.jenisAbsen === 'IZIN' ? (
+                  <img
+                    src={gpsPhotoPreview.fotoWajah}
+                    alt={`Bukti Izin ${gpsPhotoPreview.namaPetugas}`}
+                    className="w-full max-h-80 rounded-xl object-contain border border-amber-300 bg-slate-50"
+                  />
+                ) : (
+                  <img
+                    src={gpsPhotoPreview.fotoWajah}
+                    alt={`Foto ${gpsPhotoPreview.namaPetugas}`}
+                    className="w-64 h-64 rounded-full object-cover border-4 border-emerald-500"
+                  />
+                )
               ) : (
                 <div className="w-64 h-64 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
                   <AlertCircle className="w-8 h-8" />
                 </div>
               )}
-              <div className="w-full text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center justify-between">
+
+              {gpsPhotoPreview.jenisAbsen === 'IZIN' && gpsPhotoPreview.keteranganIzin && (
+                <div className="w-full text-xs bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-amber-950 dark:text-amber-200">
+                  <div className="text-[10px] font-bold uppercase opacity-75 mb-0.5">Alasan Izin</div>
+                  <div className="font-medium">{gpsPhotoPreview.keteranganIzin}</div>
+                </div>
+              )}
+
+              <div className="w-full text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center justify-between gap-2">
                 <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                  Jarak: {gpsPhotoPreview.jarakMeter.toFixed(1)} meter
+                  {gpsPhotoPreview.jenisAbsen === 'IZIN'
+                    ? gpsPhotoPreview.statusLokasi || 'Input Izin'
+                    : `Jarak: ${gpsPhotoPreview.jarakMeter.toFixed(1)} meter`}
                 </span>
-                <a
-                  href={`https://www.google.com/maps?q=${gpsPhotoPreview.latitude},${gpsPhotoPreview.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
-                >
-                  <span>Buka Maps</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                {(gpsPhotoPreview.latitude !== 0 || gpsPhotoPreview.longitude !== 0) && (
+                  <a
+                    href={`https://www.google.com/maps?q=${gpsPhotoPreview.latitude},${gpsPhotoPreview.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
+                  >
+                    <span>Buka Maps</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
               </div>
             </div>
           </div>

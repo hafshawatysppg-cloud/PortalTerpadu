@@ -1458,10 +1458,11 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
                   Bersama ini kami lampirkan slip gaji Periode{' '}
                   {formatTanggalIndoLong(selectedSlipData.startDate)} s/d{' '}
                   {formatTanggalIndoLong(selectedSlipData.endDate)} atas nama relawan yang
-                  bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Upah telah
-                  ditransfer/dikirimkan secara harian selama periode diatas, dan tanda terima ini
-                  ditandatangani sebagai bukti konfirmasi penerimaan total upah untuk periode
-                  tersebut. Slip ini memuat informasi mengenai pendapatan total gaji yang diterima.
+                  bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Seluruh
+                  upah selama periode tersebut telah ditransfer/dikirimkan secara akumulatif sesuai
+                  dengan periode yang tertera, dan tanda terima ini ditandatangani sebagai bukti
+                  konfirmasi penerimaan total upah yang tercantum dalam slip ini. Slip ini memuat
+                  informasi mengenai pendapatan total gaji yang diterima.
                 </p>
 
                 {/* Tabel Informasi Karyawan & Nominal Gaji */}

@@ -349,7 +349,7 @@ export function renderSlipGajiSheet(
       <div class="doc-nomor">NOMOR : ${escapeHtml(nomorLengkap)}</div>
 
       <p class="doc-intro">
-        Bersama ini kami lampirkan slip gaji Periode ${escapeHtml(startIndo)} s/d ${escapeHtml(endIndo)} atas nama relawan yang bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Upah telah ditransfer/dikirimkan secara harian selama periode diatas, dan tanda terima ini ditandatangani sebagai bukti konfirmasi penerimaan total upah untuk periode tersebut. Slip ini memuat informasi mengenai pendapatan total gaji yang diterima.
+        Bersama ini kami lampirkan slip gaji Periode ${escapeHtml(startIndo)} s/d ${escapeHtml(endIndo)} atas nama relawan yang bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Seluruh upah selama periode tersebut telah ditransfer/dikirimkan secara akumulatif sesuai dengan periode yang tertera, dan tanda terima ini ditandatangani sebagai bukti konfirmasi penerimaan total upah yang tercantum dalam slip ini. Slip ini memuat informasi mengenai pendapatan total gaji yang diterima.
       </p>
 
       <table class="detail-table">
@@ -579,7 +579,7 @@ function drawSlipGajiPdfPage(
   // Intro Paragraph
   const startIndo = formatTanggalIndoLong(data.startDate);
   const endIndo = formatTanggalIndoLong(data.endDate);
-  const introText = `Bersama ini kami lampirkan slip gaji Periode ${startIndo} s/d ${endIndo} atas nama relawan yang bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Upah telah ditransfer/dikirimkan secara harian selama periode diatas, dan tanda terima ini ditandatangani sebagai bukti konfirmasi penerimaan total upah untuk periode tersebut. Slip ini memuat informasi mengenai pendapatan total gaji yang diterima.`;
+  const introText = `Bersama ini kami lampirkan slip gaji Periode ${startIndo} s/d ${endIndo} atas nama relawan yang bersangkutan sebagai bukti pembayaran gaji sesuai dengan periode diatas. Seluruh upah selama periode tersebut telah ditransfer/dikirimkan secara akumulatif sesuai dengan periode yang tertera, dan tanda terima ini ditandatangani sebagai bukti konfirmasi penerimaan total upah yang tercantum dalam slip ini. Slip ini memuat informasi mengenai pendapatan total gaji yang diterima.`;
 
   const introY = titleY + 19;
   doc.setFont('times', 'normal');

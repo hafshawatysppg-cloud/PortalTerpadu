@@ -297,12 +297,15 @@ export async function initMysqlTables(): Promise<{
         jabatan VARCHAR(150) DEFAULT '',
         tanggal VARCHAR(20) NOT NULL,
         jam_absen VARCHAR(20) NOT NULL,
-        jenis_absen ENUM('MASUK', 'PULANG') NOT NULL DEFAULT 'MASUK',
+        jenis_absen ENUM('MASUK', 'PULANG', 'IZIN') NOT NULL DEFAULT 'MASUK',
+        kategori_izin VARCHAR(50) NULL,
+        keterangan_izin TEXT NULL,
         foto_wajah MEDIUMTEXT NULL,
-        latitude DECIMAL(11,8) NOT NULL,
-        longitude DECIMAL(11,8) NOT NULL,
+        foto_bukti MEDIUMTEXT NULL,
+        latitude DECIMAL(11,8) NOT NULL DEFAULT 0,
+        longitude DECIMAL(11,8) NOT NULL DEFAULT 0,
         jarak_meter DECIMAL(10,2) NOT NULL DEFAULT 0,
-        status_lokasi VARCHAR(60) NOT NULL DEFAULT 'DALAM_RADIUS',
+        status_lokasi VARCHAR(120) NOT NULL DEFAULT 'DALAM_RADIUS',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_absensi_petugas_tanggal (tanggal),
         INDEX idx_absensi_petugas_kode (id_petugas)
@@ -361,6 +364,10 @@ export async function initMysqlTables(): Promise<{
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN tanggal VARCHAR(30) NOT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_pengiriman MEDIUMTEXT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_penjemputan MEDIUMTEXT NULL',
+      "ALTER TABLE absensi_petugas MODIFY COLUMN jenis_absen ENUM('MASUK', 'PULANG', 'IZIN') NOT NULL DEFAULT 'MASUK'",
+      "ALTER TABLE absensi_petugas MODIFY COLUMN status_lokasi VARCHAR(120) NOT NULL DEFAULT 'DALAM_RADIUS'",
+      'ALTER TABLE absensi_petugas MODIFY COLUMN latitude DECIMAL(11,8) NOT NULL DEFAULT 0',
+      'ALTER TABLE absensi_petugas MODIFY COLUMN longitude DECIMAL(11,8) NOT NULL DEFAULT 0',
     ];
     for (const stmt of alterStatements) {
       try {
@@ -398,6 +405,9 @@ export async function initMysqlTables(): Promise<{
       { table: 'daftar_petugas', column: 'id_petugas', ddl: 'VARCHAR(4) NULL' },
       { table: 'daftar_petugas', column: 'divisi', ddl: "VARCHAR(150) DEFAULT ''" },
       { table: 'daftar_petugas', column: 'kode_divisi', ddl: "VARCHAR(50) DEFAULT ''" },
+      { table: 'absensi_petugas', column: 'kategori_izin', ddl: 'VARCHAR(50) NULL' },
+      { table: 'absensi_petugas', column: 'keterangan_izin', ddl: 'TEXT NULL' },
+      { table: 'absensi_petugas', column: 'foto_bukti', ddl: 'MEDIUMTEXT NULL' },
     ];
     for (const mig of columnMigrations) {
       try {
@@ -1906,8 +1916,8 @@ export const mysqlAbsensiPetugas = {
     }
     if (filters?.search?.trim()) {
       const like = `%${filters.search.trim()}%`;
-      conditions.push('(nama_petugas LIKE ? OR id_petugas LIKE ? OR jabatan LIKE ?)');
-      params.push(like, like, like);
+      conditions.push('(nama_petugas LIKE ? OR id_petugas LIKE ? OR jabatan LIKE ? OR keterangan_izin LIKE ? OR kategori_izin LIKE ?)');
+      params.push(like, like, like, like, like);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -1915,21 +1925,36 @@ export const mysqlAbsensiPetugas = {
       `SELECT * FROM absensi_petugas ${whereClause} ORDER BY tanggal DESC, jam_absen DESC, created_at DESC LIMIT 1000`,
       params
     );
-    return rows.map((r) => ({
-      id: String(r.id),
-      idPetugas: String(r.id_petugas || ''),
-      namaPetugas: String(r.nama_petugas || ''),
-      jabatan: String(r.jabatan || ''),
-      tanggal: String(r.tanggal || ''),
-      jamAbsen: String(r.jam_absen || ''),
-      jenisAbsen: (String(r.jenis_absen || 'MASUK').toUpperCase() === 'PULANG' ? 'PULANG' : 'MASUK') as 'MASUK' | 'PULANG',
-      fotoWajah: String(r.foto_wajah || ''),
-      latitude: Number(r.latitude) || 0,
-      longitude: Number(r.longitude) || 0,
-      jarakMeter: Number(r.jarak_meter) || 0,
-      statusLokasi: String(r.status_lokasi || 'DALAM_RADIUS'),
-      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
-    }));
+    return rows.map((r) => {
+      const rawJenis = String(r.jenis_absen || 'MASUK').trim().toUpperCase();
+      const jenisAbsen = (rawJenis === 'PULANG' ? 'PULANG' : rawJenis === 'IZIN' ? 'IZIN' : 'MASUK') as
+        | 'MASUK'
+        | 'PULANG'
+        | 'IZIN';
+      const rawKat = String(r.kategori_izin || '').trim().toUpperCase();
+      const kategoriIzin =
+        rawKat === 'SAKIT' || rawKat === 'IZIN' || rawKat === 'LAINNYA'
+          ? (rawKat as 'SAKIT' | 'IZIN' | 'LAINNYA')
+          : null;
+      return {
+        id: String(r.id),
+        idPetugas: String(r.id_petugas || ''),
+        namaPetugas: String(r.nama_petugas || ''),
+        jabatan: String(r.jabatan || ''),
+        tanggal: String(r.tanggal || ''),
+        jamAbsen: String(r.jam_absen || ''),
+        jenisAbsen,
+        kategoriIzin,
+        keteranganIzin: r.keterangan_izin ? String(r.keterangan_izin) : null,
+        fotoWajah: String(r.foto_wajah || ''),
+        fotoBukti: r.foto_bukti ? String(r.foto_bukti) : null,
+        latitude: Number(r.latitude) || 0,
+        longitude: Number(r.longitude) || 0,
+        jarakMeter: Number(r.jarak_meter) || 0,
+        statusLokasi: String(r.status_lokasi || 'DALAM_RADIUS'),
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+      };
+    });
   },
 
   async insert(record: {
@@ -1939,8 +1964,11 @@ export const mysqlAbsensiPetugas = {
     jabatan: string;
     tanggal: string;
     jamAbsen: string;
-    jenisAbsen: 'MASUK' | 'PULANG';
+    jenisAbsen: 'MASUK' | 'PULANG' | 'IZIN';
+    kategoriIzin?: 'SAKIT' | 'IZIN' | 'LAINNYA' | null;
+    keteranganIzin?: string | null;
     fotoWajah: string;
+    fotoBukti?: string | null;
     latitude: number;
     longitude: number;
     jarakMeter: number;
@@ -1948,12 +1976,13 @@ export const mysqlAbsensiPetugas = {
   }): Promise<boolean> {
     const activePool = getMysqlPool();
     if (!activePool) return false;
-    const safePhoto = sanitizeMysqlImageUrl(record.fotoWajah);
+    const safePhoto = record.fotoWajah ? sanitizeMysqlImageUrl(record.fotoWajah) : '';
+    const safeBukti = record.fotoBukti ? sanitizeMysqlImageUrl(record.fotoBukti) : null;
     await activePool.execute<ResultSetHeader>(
       `INSERT INTO absensi_petugas (
         id, id_petugas, nama_petugas, jabatan, tanggal, jam_absen, jenis_absen,
-        foto_wajah, latitude, longitude, jarak_meter, status_lokasi
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        kategori_izin, keterangan_izin, foto_wajah, foto_bukti, latitude, longitude, jarak_meter, status_lokasi
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         record.id,
         record.idPetugas,
@@ -1962,7 +1991,10 @@ export const mysqlAbsensiPetugas = {
         record.tanggal,
         record.jamAbsen,
         record.jenisAbsen,
-        safePhoto,
+        record.kategoriIzin || null,
+        record.keteranganIzin || null,
+        safePhoto || '',
+        safeBukti,
         record.latitude,
         record.longitude,
         record.jarakMeter,

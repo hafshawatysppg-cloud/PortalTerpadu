@@ -187,6 +187,7 @@ export async function handleVerifyPetugasCode(req: Request, res: Response) {
 
     const todayMasukRec = todayScans.find((s) => s.jenisAbsen === 'MASUK') || null;
     const todayPulangRec = todayScans.find((s) => s.jenisAbsen === 'PULANG') || null;
+    const todayIzinRec = todayScans.find((s) => s.jenisAbsen === 'IZIN') || null;
 
     let openPriorMasuk: AbsensiWajahRecord | null = null;
     for (const s of priorScans) {
@@ -211,6 +212,10 @@ export async function handleVerifyPetugasCode(req: Request, res: Response) {
           todayMasukTime: todayMasukRec?.jamAbsen || null,
           todayPulang: Boolean(todayPulangRec),
           todayPulangTime: todayPulangRec?.jamAbsen || null,
+          todayIzin: Boolean(todayIzinRec),
+          todayIzinTime: todayIzinRec?.jamAbsen || null,
+          todayIzinKategori: todayIzinRec?.kategoriIzin || null,
+          todayIzinKeterangan: todayIzinRec?.keteranganIzin || null,
           carryOverMasukDate: hasCarryOverMasuk ? openPriorMasuk?.tanggal || null : null,
           carryOverMasukTime: hasCarryOverMasuk ? openPriorMasuk?.jamAbsen || null : null,
           isCompletedToday: Boolean(todayPulangRec),
@@ -314,6 +319,9 @@ function toScanPoint(rec: AbsensiWajahRecord): AbsensiWajahRekapScanPoint {
     tanggal: rec.tanggal,
     jamAbsen: rec.jamAbsen,
     fotoWajah: rec.fotoWajah,
+    fotoBukti: rec.fotoBukti || null,
+    kategoriIzin: rec.kategoriIzin || null,
+    keteranganIzin: rec.keteranganIzin || null,
     latitude: rec.latitude,
     longitude: rec.longitude,
     jarakMeter: rec.jarakMeter,
@@ -434,10 +442,11 @@ function buildPairedRekapItems(
 
     const openCarryOverByGroup = new Map<string, AbsensiWajahRecord | null>();
     for (const rec of priorScans) {
+      if (rec.jenisAbsen === 'IZIN') continue;
       const info = resolveOfficer(rec);
       if (rec.jenisAbsen === 'PULANG') {
         openCarryOverByGroup.set(info.groupKey, null);
-      } else {
+      } else if (rec.jenisAbsen === 'MASUK') {
         openCarryOverByGroup.set(info.groupKey, rec);
       }
     }
@@ -455,6 +464,7 @@ function buildPairedRekapItems(
         jabatan: string;
         masuk: AbsensiWajahRecord | null;
         pulang: AbsensiWajahRecord | null;
+        izin: AbsensiWajahRecord | null;
       }
     >();
 
@@ -469,10 +479,13 @@ function buildPairedRekapItems(
           jabatan: info.jabatan,
           masuk: null,
           pulang: null,
+          izin: null,
         };
         groupedToday.set(info.groupKey, entry);
       }
-      if (rec.jenisAbsen === 'PULANG') {
+      if (rec.jenisAbsen === 'IZIN') {
+        entry.izin = rec;
+      } else if (rec.jenisAbsen === 'PULANG') {
         entry.pulang = rec;
       } else if (!entry.masuk) {
         entry.masuk = rec;
@@ -484,8 +497,15 @@ function buildPairedRekapItems(
       const effectiveMasuk = entry.masuk || carryOverMasuk;
       const masukPoint = effectiveMasuk ? toScanPoint(effectiveMasuk) : null;
       const pulangPoint = entry.pulang ? toScanPoint(entry.pulang) : null;
+      const izinPoint = entry.izin ? toScanPoint(entry.izin) : null;
       const statusKelengkapan: AbsensiWajahRekapItem['statusKelengkapan'] =
-        masukPoint && pulangPoint ? 'Lengkap' : masukPoint ? 'Belum Pulang' : 'Pulang Saja';
+        masukPoint && pulangPoint
+          ? 'Lengkap'
+          : masukPoint
+          ? 'Belum Pulang'
+          : pulangPoint
+          ? 'Pulang Saja'
+          : 'Izin';
 
       rekapRows.push({
         key: `${groupKey}:${tanggal}`,
@@ -496,13 +516,14 @@ function buildPairedRekapItems(
         tanggal,
         masuk: masukPoint,
         pulang: pulangPoint,
+        izin: izinPoint,
         isCarryOver: Boolean(carryOverMasuk),
         durasiKerja: computeDurasiKerja(masukPoint, pulangPoint),
         statusKelengkapan,
       });
     }
   } else {
-    // All dates mode: pair chronological MASUK -> PULANG sessions per officer
+    // All dates mode: pair chronological MASUK -> PULANG sessions per officer, plus standalone IZIN entries
     const chronological = [...allScans].sort((a, b) =>
       `${a.tanggal}T${a.jamAbsen}`.localeCompare(`${b.tanggal}T${b.jamAbsen}`)
     );
@@ -510,7 +531,23 @@ function buildPairedRekapItems(
 
     for (const rec of chronological) {
       const info = resolveOfficer(rec);
-      if (rec.jenisAbsen === 'MASUK') {
+      if (rec.jenisAbsen === 'IZIN') {
+        const izinPoint = toScanPoint(rec);
+        rekapRows.push({
+          key: `${info.groupKey}:${rec.tanggal}:${rec.id}`,
+          idPetugas: info.idPetugas,
+          nomorPetugas: info.nomorPetugas,
+          namaPetugas: info.namaPetugas,
+          jabatan: info.jabatan,
+          tanggal: rec.tanggal,
+          masuk: null,
+          pulang: null,
+          izin: izinPoint,
+          isCarryOver: false,
+          durasiKerja: '-',
+          statusKelengkapan: 'Izin',
+        });
+      } else if (rec.jenisAbsen === 'MASUK') {
         const prevOpen = openSessionByGroup.get(info.groupKey);
         if (prevOpen && prevOpen.masuk && prevOpen.masuk.tanggal === rec.tanggal) {
           continue;
@@ -525,6 +562,7 @@ function buildPairedRekapItems(
           tanggal: rec.tanggal,
           masuk: masukPoint,
           pulang: null,
+          izin: null,
           isCarryOver: false,
           durasiKerja: '-',
           statusKelengkapan: 'Belum Pulang',
@@ -551,6 +589,7 @@ function buildPairedRekapItems(
             tanggal: rec.tanggal,
             masuk: null,
             pulang: pulangPoint,
+            izin: null,
             isCarryOver: false,
             durasiKerja: '-',
             statusKelengkapan: 'Pulang Saja',
@@ -567,15 +606,17 @@ function buildPairedRekapItems(
           r.namaPetugas.toLowerCase().includes(searchLower) ||
           r.idPetugas.toLowerCase().includes(searchLower) ||
           r.jabatan.toLowerCase().includes(searchLower) ||
-          r.nomorPetugas.toLowerCase().includes(searchLower)
+          r.nomorPetugas.toLowerCase().includes(searchLower) ||
+          String(r.izin?.keteranganIzin || '').toLowerCase().includes(searchLower) ||
+          String(r.izin?.kategoriIzin || '').toLowerCase().includes(searchLower)
       )
     : rekapRows;
 
   return filtered.sort((a, b) => {
     const tCmp = String(b.tanggal).localeCompare(String(a.tanggal));
     if (tCmp !== 0) return tCmp;
-    const aTime = a.pulang?.jamAbsen || a.masuk?.jamAbsen || '';
-    const bTime = b.pulang?.jamAbsen || b.masuk?.jamAbsen || '';
+    const aTime = a.pulang?.jamAbsen || a.masuk?.jamAbsen || a.izin?.jamAbsen || '';
+    const bTime = b.pulang?.jamAbsen || b.masuk?.jamAbsen || b.izin?.jamAbsen || '';
     return String(bTime).localeCompare(String(aTime));
   });
 }
@@ -664,10 +705,20 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
     const jenisRaw = String(req.body?.jenis_absen ?? req.body?.jenisAbsen ?? 'MASUK')
       .trim()
       .toUpperCase();
-    const jenisAbsen: 'MASUK' | 'PULANG' = jenisRaw === 'PULANG' ? 'PULANG' : 'MASUK';
+    const jenisAbsen: 'MASUK' | 'PULANG' | 'IZIN' =
+      jenisRaw === 'PULANG' ? 'PULANG' : jenisRaw === 'IZIN' ? 'IZIN' : 'MASUK';
     const rawFoto = String(req.body?.foto_wajah ?? req.body?.fotoWajah ?? '').trim();
-    const latitude = Number(req.body?.latitude);
-    const longitude = Number(req.body?.longitude);
+    const rawLat = req.body?.latitude;
+    const rawLng = req.body?.longitude;
+    const hasCoordsInput =
+      rawLat !== undefined &&
+      rawLat !== null &&
+      rawLat !== '' &&
+      rawLng !== undefined &&
+      rawLng !== null &&
+      rawLng !== '';
+    const latitude = hasCoordsInput ? Number(rawLat) : NaN;
+    const longitude = hasCoordsInput ? Number(rawLng) : NaN;
 
     if (!isValidPetugasCode(idPetugas)) {
       return res.status(400).json({
@@ -676,36 +727,7 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
       });
     }
 
-    if (!rawFoto || !rawFoto.startsWith('data:image/')) {
-      return res.status(400).json({
-        success: false,
-        message: 'Foto wajah wajib diambil menggunakan kamera depan.',
-      });
-    }
-
-    const safePhoto = sanitizeMysqlImageUrl(rawFoto);
-    if (!safePhoto) {
-      return res.status(400).json({
-        success: false,
-        message: 'Format foto wajah tidak didukung atau melebihi batas ukuran.',
-      });
-    }
-
-    if (
-      !Number.isFinite(latitude) ||
-      latitude < -90 ||
-      latitude > 90 ||
-      !Number.isFinite(longitude) ||
-      longitude < -180 ||
-      longitude > 180
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Koordinat GPS perangkat tidak valid. Aktifkan GPS akurasi tinggi dan coba lagi.',
-      });
-    }
-
-    // Lookup officer
+    // Lookup officer upfront for all attendance modes
     let matched = await mysqlDaftarPetugas.findByCode(idPetugas).catch(() => null);
     if (!matched) {
       const fromStore = dbStore.findPetugasByCode(idPetugas);
@@ -732,13 +754,178 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
     if (matched.status !== 'Aktif') {
       return res.status(403).json({
         success: false,
-        message: `Petugas berstatus ${matched.status} dan tidak diizinkan melakukan absensi.`,
+        message: `Petugas berstatus ${matched.status} dan tidak diizinkan melakukan pencatatan absensi/izin.`,
+      });
+    }
+
+    const now = new Date();
+    const wibDateStr = getWibDateStr(now);
+    const wibTimeStr = getWibTimeStr(now);
+    const targetLokasi = await resolveLokasiSppgServer();
+    const maxRadius = Math.max(5, Number(targetLokasi.radiusMeter) || 15);
+    const hasValidCoords =
+      Number.isFinite(latitude) &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      Number.isFinite(longitude) &&
+      longitude >= -180 &&
+      longitude <= 180;
+
+    // MODE IZIN: Dapat diinput dari lokasi mana pun tanpa blokir radius 15m maupun scan wajah wajib
+    if (jenisAbsen === 'IZIN') {
+      const rawKat = String(req.body?.kategori_izin ?? req.body?.kategoriIzin ?? 'IZIN')
+        .trim()
+        .toUpperCase();
+      const kategoriIzin: 'SAKIT' | 'IZIN' | 'LAINNYA' =
+        rawKat === 'SAKIT' ? 'SAKIT' : rawKat === 'LAINNYA' ? 'LAINNYA' : 'IZIN';
+      const keteranganIzin = String(req.body?.keterangan_izin ?? req.body?.keteranganIzin ?? '')
+        .trim()
+        .slice(0, 500);
+      const rawTanggalIzin = String(
+        req.body?.tanggal_izin ?? req.body?.tanggalIzin ?? req.body?.tanggal ?? wibDateStr
+      ).trim();
+      const targetTanggal = rawTanggalIzin || wibDateStr;
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(targetTanggal)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Format tanggal izin tidak valid (gunakan YYYY-MM-DD).',
+        });
+      }
+
+      if (!keteranganIzin || keteranganIzin.length < 3) {
+        return res.status(400).json({
+          success: false,
+          message: 'Alasan atau keterangan izin wajib diisi minimal 3 karakter.',
+        });
+      }
+
+      const rawFotoBukti = String(req.body?.foto_bukti ?? req.body?.fotoBukti ?? '').trim();
+      let safeFotoBukti: string | null = null;
+      if (rawFotoBukti) {
+        if (!rawFotoBukti.startsWith('data:image/')) {
+          return res.status(400).json({
+            success: false,
+            message: 'Format file bukti pendukung harus berupa gambar (JPG/PNG/WebP).',
+          });
+        }
+        const cleanedBukti = sanitizeMysqlImageUrl(rawFotoBukti);
+        if (!cleanedBukti) {
+          return res.status(400).json({
+            success: false,
+            message: 'Ukuran gambar bukti pendukung terlalu besar atau format tidak didukung.',
+          });
+        }
+        safeFotoBukti = cleanedBukti;
+      }
+
+      const existingTargetScans = await getOfficerScansAcrossDates(matched.idPetugas, [targetTanggal]);
+      const alreadyIzinOnDate = existingTargetScans.some(
+        (s) => s.tanggal === targetTanggal && s.jenisAbsen === 'IZIN'
+      );
+      if (alreadyIzinOnDate) {
+        return res.status(409).json({
+          success: false,
+          message: `Pengajuan izin atas nama ${matched.nama} untuk tanggal ${targetTanggal} sudah tercatat sebelumnya.`,
+        });
+      }
+
+      let jarakMeter = 0;
+      let finalLat = 0;
+      let finalLng = 0;
+      let statusLokasi = 'Tanpa Koordinat GPS (Input Izin)';
+
+      if (hasValidCoords) {
+        finalLat = Number(latitude.toFixed(7));
+        finalLng = Number(longitude.toFixed(7));
+        jarakMeter = calculateHaversineDistanceMeters(
+          finalLat,
+          finalLng,
+          targetLokasi.latitude,
+          targetLokasi.longitude
+        );
+        statusLokasi =
+          jarakMeter <= maxRadius
+            ? `Dalam Area SPPG (Input Izin ${jarakMeter.toFixed(1)}m)`
+            : `Luar Area SPPG (Input Izin ${jarakMeter.toFixed(1)}m)`;
+      }
+
+      const safeOptionalWajah = rawFoto && rawFoto.startsWith('data:image/')
+        ? sanitizeMysqlImageUrl(rawFoto) || ''
+        : '';
+
+      const record: AbsensiWajahRecord = {
+        id: `ABI-${targetTanggal.replace(/-/g, '')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+        idPetugas: matched.idPetugas,
+        namaPetugas: matched.nama,
+        jabatan: matched.jabatan,
+        tanggal: targetTanggal,
+        jamAbsen: wibTimeStr,
+        jenisAbsen: 'IZIN',
+        kategoriIzin,
+        keteranganIzin,
+        fotoWajah: safeOptionalWajah,
+        fotoBukti: safeFotoBukti,
+        latitude: finalLat,
+        longitude: finalLng,
+        jarakMeter,
+        statusLokasi,
+        createdAt: now.toISOString(),
+      };
+
+      await mysqlAbsensiPetugas.insert(record).catch(() => false);
+      dbStore.saveAbsensiWajahRecord(record);
+      await syncSaveDocNow('absensiPetugasRecords', record.id, record, { name: matched.nama });
+      saveSnapshotToDiskNow();
+
+      const katLabel =
+        kategoriIzin === 'SAKIT' ? 'Sakit' : kategoriIzin === 'LAINNYA' ? 'Keperluan Lainnya' : 'Izin';
+
+      return res.status(201).json({
+        success: true,
+        message: `Pengajuan ${katLabel} atas nama ${matched.nama} untuk tanggal ${targetTanggal} berhasil dikirim dan tercatat di Rekap Absensi Admin.`,
+        data: {
+          id: record.id,
+          idPetugas: record.idPetugas,
+          namaPetugas: record.namaPetugas,
+          jabatan: record.jabatan,
+          tanggal: record.tanggal,
+          jamAbsen: record.jamAbsen,
+          jenisAbsen: record.jenisAbsen,
+          kategoriIzin: record.kategoriIzin,
+          keteranganIzin: record.keteranganIzin,
+          jarakMeter: record.jarakMeter,
+          statusLokasi: record.statusLokasi,
+          hasFotoBukti: Boolean(safeFotoBukti),
+          completedAttendanceSaved: false,
+        },
+      });
+    }
+
+    // MODE MASUK / PULANG: Wajib scan wajah kamera depan + validasi GPS ketat <= radius SPPG
+    if (!rawFoto || !rawFoto.startsWith('data:image/')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Foto wajah wajib diambil menggunakan kamera depan.',
+      });
+    }
+
+    const safePhoto = sanitizeMysqlImageUrl(rawFoto);
+    if (!safePhoto) {
+      return res.status(400).json({
+        success: false,
+        message: 'Format foto wajah tidak didukung atau melebihi batas ukuran.',
+      });
+    }
+
+    if (!hasValidCoords) {
+      return res.status(400).json({
+        success: false,
+        message: 'Koordinat GPS perangkat tidak valid. Aktifkan GPS akurasi tinggi dan coba lagi.',
       });
     }
 
     // Server-side authoritative Haversine radius validation (<= 15m)
-    const targetLokasi = await resolveLokasiSppgServer();
-    const maxRadius = Math.max(5, Number(targetLokasi.radiusMeter) || 15);
     const jarakMeter = calculateHaversineDistanceMeters(
       latitude,
       longitude,
@@ -755,13 +942,9 @@ absensiPetugasRouter.post('/', async (req: Request, res: Response) => {
       });
     }
 
-    // Current Indonesia/WIB local date & time
-    const now = new Date();
-    const wibDateStr = getWibDateStr(now);
     const prev1 = shiftDateString(wibDateStr, -1);
     const prev2 = shiftDateString(wibDateStr, -2);
     const prev3 = shiftDateString(wibDateStr, -3);
-    const wibTimeStr = getWibTimeStr(now);
 
     // Single-entry & completion enforcement per officer (supporting cross-midnight PULANG)
     const existingScans = await getOfficerScansAcrossDates(matched.idPetugas, [wibDateStr, prev1, prev2, prev3]);

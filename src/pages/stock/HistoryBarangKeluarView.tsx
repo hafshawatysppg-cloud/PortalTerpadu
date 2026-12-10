@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ArrowUpRight, Search, FileSpreadsheet, FileText, RefreshCw, Printer, Pencil, X, Save, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ArrowUpRight, Search, FileSpreadsheet, FileText, RefreshCw, Printer, Pencil, X, Save, CheckCircle2, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { StockMovement, MasterBarang } from '../../types';
+import { groupOutboundMovements, GroupedOutboundMovement } from '../../utils/stockOutboundGrouping';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -40,8 +41,10 @@ export const HistoryBarangKeluarView: React.FC = () => {
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
 
-  // Edit Modal State
+  // Grouping Expand & Edit Modal State
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [editingItem, setEditingItem] = useState<StockMovement | null>(null);
+  const [editingGroupItems, setEditingGroupItems] = useState<StockMovement[]>([]);
   const [editDate, setEditDate] = useState('');
   const [editTime, setEditTime] = useState('08:00');
   const [editReferensiNota, setEditReferensiNota] = useState('');
@@ -60,7 +63,11 @@ export const HistoryBarangKeluarView: React.FC = () => {
     setTimeout(() => setToastMsg(null), 4000);
   };
 
-  const openEditModal = (item: StockMovement) => {
+  const toggleGroupExpand = (groupKey: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+  };
+
+  const populateEditFields = (item: StockMovement) => {
     const rawTgl = String(item.tanggal || '').trim();
     const datePart = rawTgl.split(/[\sT]/)[0] || '';
     const timeMatch = rawTgl.match(/[\sT](\d{2}:\d{2})/);
@@ -75,6 +82,11 @@ export const HistoryBarangKeluarView: React.FC = () => {
     setEditPetugas(item.petugas || '');
     setEditKeterangan(item.keterangan || '');
     setEditError(null);
+  };
+
+  const openEditModal = (item: StockMovement, groupItems?: StockMovement[]) => {
+    setEditingGroupItems(groupItems && groupItems.length > 1 ? groupItems : []);
+    populateEditFields(item);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -218,17 +230,25 @@ export const HistoryBarangKeluarView: React.FC = () => {
   const getItemSatuan = (m: StockMovement) => m.satuan || barangMap[m.barangId]?.satuan || 'Pcs';
   const getItemSisaStock = (m: StockMovement) => m.sisaStock !== undefined ? m.sisaStock : (barangMap[m.barangId]?.stokSekarang ?? 0);
 
+  const groupedRows: GroupedOutboundMovement[] = useMemo(() => {
+    return groupOutboundMovements(filtered, {
+      getSatuan: (m) => m.satuan || barangMap[m.barangId]?.satuan || 'Pcs',
+      getSisaStock: (m) => m.sisaStock !== undefined ? m.sisaStock : (barangMap[m.barangId]?.stokSekarang ?? 0),
+      getUnitPrice: (m) => Number(m.hargaSatuan) || 0
+    });
+  }, [filtered, barangMap]);
+
   const exportExcel = () => {
-    const dataToExport = filtered.map((m, idx) => ({
+    const dataToExport = groupedRows.map((g, idx) => ({
       No: idx + 1,
-      'Tanggal & Jam': m.tanggal,
-      'Nama Barang': m.namaBarang,
-      Satuan: getItemSatuan(m),
-      'Jumlah Keluar': m.jumlah,
-      'Harga Satuan (Rp)': m.hargaSatuan || 0,
-      'Total Nilai (Rp)': m.totalHarga || (m.jumlah * (m.hargaSatuan || 0)),
-      'Sisa Stock': getItemSisaStock(m),
-      Petugas: m.petugas
+      'Tanggal & Jam': g.tanggal,
+      'Nama Barang': g.namaBarang,
+      Satuan: g.satuan,
+      'Jumlah Keluar': g.totalJumlah,
+      'Harga Satuan (Rp)': g.hargaSatuan,
+      'Total Nilai (Rp)': g.totalNilai,
+      'Sisa Stock': g.sisaStock,
+      Petugas: g.petugas
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
@@ -258,19 +278,19 @@ export const HistoryBarangKeluarView: React.FC = () => {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(51, 65, 85);
-    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Item: ${filtered.length}`, 14, titleY + 5.5);
+    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Barang: ${groupedRows.length} Jenis (${filtered.length} Transaksi)`, 14, titleY + 5.5);
 
     const tableColumn = ['No', 'Tgl Barang Keluar', 'Nama Barang', 'Satuan', 'Jumlah Keluar', 'Harga Satuan (Rp)', 'Total Nilai (Rp)', 'Sisa Stock', 'Petugas'];
-    const tableRows = filtered.map((m, idx) => [
+    const tableRows = groupedRows.map((g, idx) => [
       idx + 1,
-      m.tanggal,
-      m.namaBarang,
-      getItemSatuan(m),
-      m.jumlah,
-      (m.hargaSatuan || 0).toLocaleString('id-ID'),
-      (m.totalHarga || (m.jumlah * (m.hargaSatuan || 0))).toLocaleString('id-ID'),
-      getItemSisaStock(m),
-      m.petugas
+      g.tanggal,
+      g.items.length > 1 ? `${g.namaBarang} (${g.items.length}x)` : g.namaBarang,
+      g.satuan,
+      g.totalJumlah,
+      g.hargaSatuan.toLocaleString('id-ID'),
+      g.totalNilai.toLocaleString('id-ID'),
+      g.sisaStock,
+      g.petugas
     ]);
 
     autoTable(doc, {
@@ -355,8 +375,13 @@ export const HistoryBarangKeluarView: React.FC = () => {
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 print:hidden">
         <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
-          <span className="text-xs font-medium text-slate-500 block">Total Transaksi Keluar</span>
-          <span className="text-2xl font-black text-slate-900 dark:text-slate-100 tabular-nums">{filtered.length} Transaksi</span>
+          <span className="text-xs font-medium text-slate-500 block">Total Barang Keluar (Digabung)</span>
+          <span className="text-2xl font-black text-slate-900 dark:text-slate-100 tabular-nums">{groupedRows.length} Jenis</span>
+          {filtered.length !== groupedRows.length && (
+            <span className="text-[11px] text-slate-500 block mt-0.5">
+              Akumulasi dari {filtered.length} transaksi tercatat
+            </span>
+          )}
         </div>
         <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
           <span className="text-xs font-medium text-slate-500 block">Total Volume Barang Keluar</span>
@@ -418,56 +443,123 @@ export const HistoryBarangKeluarView: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-            {filtered.length === 0 ? (
+            {groupedRows.length === 0 ? (
               <tr>
                 <td colSpan={10} className="p-8 text-center text-slate-400 italic">
                   Tidak ada riwayat barang keluar ditemukan.
                 </td>
               </tr>
             ) : (
-              filtered.map((m, idx) => (
-                <tr key={m.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-                  <td className="p-3 text-center font-medium text-slate-400">{idx + 1}</td>
-                  <td className="p-3 font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">{m.tanggal}</td>
-                  <td className="p-3">
-                    <div className="font-bold text-slate-900 dark:text-slate-100">{m.namaBarang}</div>
-                    <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1.5">
-                      <span>{m.kodeBarang}</span>
-                      {m.referensiNota && (
-                        <span className="text-slate-500 font-mono">({m.referensiNota})</span>
-                      )}
-                    </div>
-                    {m.keterangan && (
-                      <div className="text-[10px] text-amber-700 dark:text-amber-400 font-medium mt-0.5 max-w-sm leading-tight">
-                        {m.keterangan}
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-3 font-medium text-slate-600 dark:text-slate-400">{getItemSatuan(m)}</td>
-                  <td className="p-3 text-right font-black text-rose-600 dark:text-rose-400 tabular-nums">
-                    -{m.jumlah}
-                  </td>
-                  <td className="p-3 text-right font-medium tabular-nums">Rp {(m.hargaSatuan || 0).toLocaleString('id-ID')}</td>
-                  <td className="p-3 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                    Rp {(m.totalHarga || (m.jumlah * (m.hargaSatuan || 0))).toLocaleString('id-ID')}
-                  </td>
-                  <td className="p-3 text-right font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                    {getItemSisaStock(m)} {getItemSatuan(m)}
-                  </td>
-                  <td className="p-3 text-slate-600 dark:text-slate-400 font-medium">{m.petugas}</td>
-                  <td className="p-3 text-center">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(m)}
-                      className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
-                      title="Edit riwayat barang keluar"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Edit</span>
-                    </button>
-                  </td>
-                </tr>
-              ))
+              groupedRows.map((g, idx) => {
+                const isMerged = g.items.length > 1;
+                const isExpanded = !!expandedGroups[g.groupKey];
+                return (
+                  <React.Fragment key={g.groupKey}>
+                    <tr className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+                      <td className="p-3 text-center font-medium text-slate-400">{idx + 1}</td>
+                      <td className="p-3 font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                        <div>{g.tanggal}</div>
+                        {isMerged && g.oldestTanggal && g.oldestTanggal.split(' ')[0] !== g.tanggal.split(' ')[0] && (
+                          <div className="text-[10px] text-slate-400">
+                            s/d {g.oldestTanggal.split(' ')[0]}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="font-bold text-slate-900 dark:text-slate-100">{g.namaBarang}</span>
+                          {isMerged && (
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupExpand(g.groupKey)}
+                              className="px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800 text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer transition"
+                              title="Lihat rincian transaksi yang digabung"
+                            >
+                              {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                              <span>{g.items.length} data digabung</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono flex items-center flex-wrap gap-1.5">
+                          <span>{g.kodeBarang}</span>
+                          {g.referensiNota && (
+                            <span className="text-slate-500 font-mono">({g.referensiNota})</span>
+                          )}
+                        </div>
+                        {g.keterangan && (
+                          <div className="text-[10px] text-amber-700 dark:text-amber-400 font-medium mt-0.5 max-w-sm leading-tight">
+                            {g.keterangan}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3 font-medium text-slate-600 dark:text-slate-400">{g.satuan}</td>
+                      <td className="p-3 text-right font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                        -{g.totalJumlah}
+                      </td>
+                      <td className="p-3 text-right font-medium tabular-nums">
+                        <div>Rp {g.hargaSatuan.toLocaleString('id-ID')}</div>
+                        {g.isAveragePrice && (
+                          <span className="text-[9px] text-slate-400 font-normal block">rata-rata</span>
+                        )}
+                      </td>
+                      <td className="p-3 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                        Rp {g.totalNilai.toLocaleString('id-ID')}
+                      </td>
+                      <td className="p-3 text-right font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                        {g.sisaStock} {g.satuan}
+                      </td>
+                      <td className="p-3 text-slate-600 dark:text-slate-400 font-medium">{g.petugas}</td>
+                      <td className="p-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(g.items[0], g.items)}
+                          className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
+                          title={isMerged ? 'Pilih & edit transaksi dalam grup ini' : 'Edit riwayat barang keluar'}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      </td>
+                    </tr>
+                    {isMerged && isExpanded && g.items.map((sub, subIdx) => (
+                      <tr key={sub.id} className="bg-slate-50/90 dark:bg-slate-800/35 text-[11px]">
+                        <td className="p-2.5 text-center text-slate-400 font-mono">↳ {subIdx + 1}</td>
+                        <td className="p-2.5 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap tabular-nums">{sub.tanggal}</td>
+                        <td className="p-2.5 pl-5">
+                          <div className="font-semibold text-slate-700 dark:text-slate-200">{sub.namaBarang}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {sub.kodeBarang}
+                            {sub.referensiNota ? ` (${sub.referensiNota})` : ''}
+                          </div>
+                          {sub.keterangan && (
+                            <div className="text-[10px] text-amber-700 dark:text-amber-400 mt-0.5">{sub.keterangan}</div>
+                          )}
+                        </td>
+                        <td className="p-2.5 text-slate-500">{getItemSatuan(sub)}</td>
+                        <td className="p-2.5 text-right font-bold text-rose-500 tabular-nums">-{sub.jumlah}</td>
+                        <td className="p-2.5 text-right tabular-nums">Rp {(sub.hargaSatuan || 0).toLocaleString('id-ID')}</td>
+                        <td className="p-2.5 text-right font-semibold tabular-nums">
+                          Rp {(sub.totalHarga || (sub.jumlah * (sub.hargaSatuan || 0))).toLocaleString('id-ID')}
+                        </td>
+                        <td className="p-2.5 text-right text-blue-600/80 dark:text-blue-400/80 tabular-nums">
+                          {getItemSisaStock(sub)} {getItemSatuan(sub)}
+                        </td>
+                        <td className="p-2.5 text-slate-500">{sub.petugas}</td>
+                        <td className="p-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(sub, g.items)}
+                            className="px-2 py-1 bg-white dark:bg-slate-900 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200 dark:border-amber-800 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </React.Fragment>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -500,6 +592,28 @@ export const HistoryBarangKeluarView: React.FC = () => {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-3.5 text-xs">
+              {editingGroupItems.length > 1 && (
+                <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-1.5">
+                  <label className="block text-[11px] font-extrabold text-amber-800 dark:text-amber-300 uppercase">
+                    Pilih Transaksi yang Diedit ({editingGroupItems.length} Data Digabung)
+                  </label>
+                  <select
+                    value={editingItem.id}
+                    onChange={(e) => {
+                      const next = editingGroupItems.find((item) => item.id === e.target.value);
+                      if (next) populateEditFields(next);
+                    }}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    {editingGroupItems.map((item, idx) => (
+                      <option key={item.id} value={item.id}>
+                        #{idx + 1} • {item.tanggal} • -{item.jumlah} {getItemSatuan(item)} ({item.petugas || 'Petugas'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {editError && (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -649,7 +763,7 @@ export const HistoryBarangKeluarView: React.FC = () => {
               documentDate={periodLabel}
               metadata={[
                 { label: 'Periode Tanggal', value: periodLabel },
-                { label: 'Total Transaksi', value: `${filtered.length} Transaksi` },
+                { label: 'Total Barang Keluar', value: `${groupedRows.length} Jenis (${filtered.length} Tx)` },
                 { label: 'Total Volume Keluar', value: `-${totalVolume.toLocaleString('id-ID')} Pcs/Kg` },
                 { label: 'Total Nilai Outbound', value: `Rp ${totalNilai.toLocaleString('id-ID')}` }
               ]}
@@ -672,28 +786,31 @@ export const HistoryBarangKeluarView: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {groupedRows.length === 0 ? (
               <tr>
                 <td colSpan={9} className="border border-slate-900 p-3 text-center italic">
                   Tidak ada riwayat barang keluar pada periode ini.
                 </td>
               </tr>
             ) : (
-              filtered.map((m, idx) => (
-                <tr key={m.id} className="border-b border-slate-800">
+              groupedRows.map((g, idx) => (
+                <tr key={g.groupKey} className="border-b border-slate-800">
                   <td className="border border-slate-900 p-1.5 text-center font-mono">{idx + 1}</td>
-                  <td className="border border-slate-900 p-1.5 font-mono tabular-nums">{m.tanggal}</td>
-                  <td className="border border-slate-900 p-1.5 font-bold">{m.namaBarang}</td>
-                  <td className="border border-slate-900 p-1.5 text-center">{getItemSatuan(m)}</td>
-                  <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">-{m.jumlah}</td>
+                  <td className="border border-slate-900 p-1.5 font-mono tabular-nums">{g.tanggal}</td>
+                  <td className="border border-slate-900 p-1.5 font-bold">
+                    {g.namaBarang}
+                    {g.items.length > 1 ? ` (${g.items.length}x)` : ''}
+                  </td>
+                  <td className="border border-slate-900 p-1.5 text-center">{g.satuan}</td>
+                  <td className="border border-slate-900 p-1.5 text-center font-mono font-bold">-{g.totalJumlah}</td>
                   <td className="border border-slate-900 p-1.5 text-right font-mono">
-                    Rp {(m.hargaSatuan || 0).toLocaleString('id-ID')}
+                    Rp {g.hargaSatuan.toLocaleString('id-ID')}
                   </td>
                   <td className="border border-slate-900 p-1.5 text-right font-mono font-bold">
-                    Rp {(m.totalHarga || (m.jumlah * (m.hargaSatuan || 0))).toLocaleString('id-ID')}
+                    Rp {g.totalNilai.toLocaleString('id-ID')}
                   </td>
-                  <td className="border border-slate-900 p-1.5 text-center font-mono">{getItemSisaStock(m)}</td>
-                  <td className="border border-slate-900 p-1.5 text-center">{m.petugas}</td>
+                  <td className="border border-slate-900 p-1.5 text-center font-mono">{g.sisaStock}</td>
+                  <td className="border border-slate-900 p-1.5 text-center">{g.petugas}</td>
                 </tr>
               ))
             )}

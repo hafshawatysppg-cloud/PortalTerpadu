@@ -4515,7 +4515,9 @@ class EnterpriseDataStore {
         r =>
           r.namaPetugas.toLowerCase().includes(q) ||
           r.idPetugas.toLowerCase().includes(q) ||
-          r.jabatan.toLowerCase().includes(q)
+          r.jabatan.toLowerCase().includes(q) ||
+          String(r.keteranganIzin || '').toLowerCase().includes(q) ||
+          String(r.kategoriIzin || '').toLowerCase().includes(q)
       );
     }
     return list.sort((a, b) => {
@@ -5451,6 +5453,7 @@ class EnterpriseDataStore {
     }
 
     for (const rec of priorScans) {
+      if (rec.jenisAbsen === 'IZIN') continue;
       const codeKey = String(rec.idPetugas || '').trim().toUpperCase();
       const nameKey = String(rec.namaPetugas || '').trim().toLowerCase();
       const matched =
@@ -5461,7 +5464,7 @@ class EnterpriseDataStore {
       const hhmm = String(rec.jamAbsen || '').slice(0, 5);
       if (rec.jenisAbsen === 'PULANG') {
         openMap.set(groupKey, null);
-      } else if (hhmm) {
+      } else if (rec.jenisAbsen === 'MASUK' && hhmm) {
         openMap.set(groupKey, { jamShort: hhmm, prevDate: rec.tanggal });
       }
     }
@@ -5497,6 +5500,7 @@ class EnterpriseDataStore {
         jabatan: string;
         masukTimes: string[];
         pulangTimes: string[];
+        izinRecs: AbsensiWajahRecord[];
       }
     >();
 
@@ -5521,13 +5525,16 @@ class EnterpriseDataStore {
           namaPetugas: matchedPetugas?.nama || rec.namaPetugas,
           jabatan: matchedPetugas?.jabatan || rec.jabatan || 'Staf Operasional',
           masukTimes: [],
-          pulangTimes: []
+          pulangTimes: [],
+          izinRecs: []
         };
         grouped.set(groupKey, entry);
       }
 
       const hhmm = String(rec.jamAbsen || '').slice(0, 5);
-      if (rec.jenisAbsen === 'PULANG') {
+      if (rec.jenisAbsen === 'IZIN') {
+        entry.izinRecs.push(rec);
+      } else if (rec.jenisAbsen === 'PULANG') {
         if (hhmm) entry.pulangTimes.push(hhmm);
       } else {
         if (hhmm) entry.masukTimes.push(hhmm);
@@ -5539,37 +5546,58 @@ class EnterpriseDataStore {
       entry.masukTimes.sort();
       entry.pulangTimes.sort();
 
-      // Simpan presensi hanya bagi petugas yang SUDAH menyelesaikan presensi PULANG
-      if (entry.pulangTimes.length === 0) {
+      const p = entry.petugas;
+
+      // 1. Petugas yang SUDAH menyelesaikan presensi PULANG -> masuk Hadir
+      if (entry.pulangTimes.length > 0) {
+        const carryOver = entry.masukTimes.length === 0 ? carryOverMasukMap.get(groupKey) : undefined;
+        const autoHours = getDefaultJamKerjaByJabatan(entry.jabatan, 'Hadir');
+        const jamMasuk = entry.masukTimes[0] || carryOver?.jamShort || autoHours.jamMasuk;
+        const jamKeluar = entry.pulangTimes[entry.pulangTimes.length - 1];
+
+        const ketParts: string[] = [];
+        if (entry.masukTimes[0]) {
+          ketParts.push(`Masuk ${entry.masukTimes[0]} WIB`);
+        } else if (carryOver) {
+          ketParts.push(`Masuk lanjutan ${carryOver.prevDate} ${carryOver.jamShort} WIB`);
+        }
+        ketParts.push(`Pulang ${jamKeluar} WIB`);
+
+        items.push({
+          petugasId: p?.id || `SCAN_${entry.idPetugas || Date.now()}`,
+          nomorPetugas: p?.nomor || '-',
+          namaPetugas: entry.namaPetugas,
+          jabatan: entry.jabatan,
+          besaranGaji: p?.besaranGaji ?? 0,
+          statusAbsensi: 'Hadir',
+          kehadiranHari: 1,
+          jamMasuk,
+          jamKeluar,
+          keterangan: `Scan Wajah & GPS (${ketParts.join(', ')})`
+        });
         continue;
       }
 
-      const p = entry.petugas;
-      const carryOver = entry.masukTimes.length === 0 ? carryOverMasukMap.get(groupKey) : undefined;
-      const autoHours = getDefaultJamKerjaByJabatan(entry.jabatan, 'Hadir');
-      const jamMasuk = entry.masukTimes[0] || carryOver?.jamShort || autoHours.jamMasuk;
-      const jamKeluar = entry.pulangTimes[entry.pulangTimes.length - 1];
-
-      const ketParts: string[] = [];
-      if (entry.masukTimes[0]) {
-        ketParts.push(`Masuk ${entry.masukTimes[0]} WIB`);
-      } else if (carryOver) {
-        ketParts.push(`Masuk lanjutan ${carryOver.prevDate} ${carryOver.jamShort} WIB`);
+      // 2. Petugas yang mengajukan IZIN / SAKIT via Portal Absensi Terpadu
+      if (entry.izinRecs.length > 0) {
+        const latestIzin = entry.izinRecs[0];
+        const kat = String(latestIzin.kategoriIzin || 'IZIN').toUpperCase();
+        const mappedStatus: StatusAbsensi = kat === 'SAKIT' ? 'Sakit' : 'Izin';
+        const katLabel = kat === 'SAKIT' ? 'Sakit' : kat === 'LAINNYA' ? 'Keperluan Lainnya' : 'Izin';
+        const reason = String(latestIzin.keteranganIzin || '').trim();
+        items.push({
+          petugasId: p?.id || `SCAN_${entry.idPetugas || Date.now()}`,
+          nomorPetugas: p?.nomor || '-',
+          namaPetugas: entry.namaPetugas,
+          jabatan: entry.jabatan,
+          besaranGaji: p?.besaranGaji ?? 0,
+          statusAbsensi: mappedStatus,
+          kehadiranHari: 0,
+          jamMasuk: '-',
+          jamKeluar: '-',
+          keterangan: reason ? `Pengajuan ${katLabel}: ${reason}` : `Pengajuan ${katLabel} (${latestIzin.jamAbsen} WIB)`
+        });
       }
-      ketParts.push(`Pulang ${jamKeluar} WIB`);
-
-      items.push({
-        petugasId: p?.id || `SCAN_${entry.idPetugas || Date.now()}`,
-        nomorPetugas: p?.nomor || '-',
-        namaPetugas: entry.namaPetugas,
-        jabatan: entry.jabatan,
-        besaranGaji: p?.besaranGaji ?? 0,
-        statusAbsensi: 'Hadir',
-        kehadiranHari: 1,
-        jamMasuk,
-        jamKeluar,
-        keterangan: `Scan Wajah & GPS (${ketParts.join(', ')})`
-      });
     }
 
     return items.sort((a, b) => this.comparePetugasNomor(a.nomorPetugas, b.nomorPetugas));
@@ -5722,31 +5750,37 @@ class EnterpriseDataStore {
         totalTidakMasuk: totalSakit + totalIzin + totalAlpha,
         statusRekap: 'Draft',
         items: sortedMerged,
-        catatan: 'Ada presensi scan wajah PULANG baru — klik Simpan untuk memperbarui Riwayat Absensi'
+        catatan: 'Ada pembaruan presensi / pengajuan izin baru — klik Simpan untuk memperbarui Riwayat Absensi'
       };
     }
 
-    // Sebelum petugas melakukan absen via Scan Wajah & GPS (atau diisi manual), rekap absensi harian kosong ([])
-    // dan statusnya tetap Draft (tidak disimpan ke Riwayat Absensi hingga Admin menekan tombol Simpan).
     const cleanDate = tanggal.replace(/-/g, '');
+    const draftHadir = faceScanItems.filter(i => i.statusAbsensi === 'Hadir').length;
+    const draftSetengahHari = faceScanItems.filter(i => i.statusAbsensi === 'Setengah Hari').length;
+    const draftSakit = faceScanItems.filter(i => i.statusAbsensi === 'Sakit').length;
+    const draftIzin = faceScanItems.filter(i => i.statusAbsensi === 'Izin').length;
+    const draftAlpha = faceScanItems.filter(i => i.statusAbsensi === 'Alpha').length;
+    const draftMasuk = draftHadir + draftSetengahHari;
+    const draftTidakMasuk = draftSakit + draftIzin + draftAlpha;
+
     const draftRekap: RekapAbsensiHarian = {
       id: `ABS-${cleanDate}`,
       tanggal,
       hariTanggalFormatted: formatHariTanggalIndo(tanggal),
       totalPetugas: faceScanItems.length,
-      totalHadir: faceScanItems.length,
-      totalSetengahHari: 0,
-      totalSakit: 0,
-      totalIzin: 0,
-      totalAlpha: 0,
-      totalMasuk: faceScanItems.length,
-      totalTidakMasuk: 0,
+      totalHadir: draftHadir,
+      totalSetengahHari: draftSetengahHari,
+      totalSakit: draftSakit,
+      totalIzin: draftIzin,
+      totalAlpha: draftAlpha,
+      totalMasuk: draftMasuk,
+      totalTidakMasuk: draftTidakMasuk,
       statusRekap: 'Draft',
       items: faceScanItems,
       catatan:
         faceScanItems.length > 0
-          ? 'Draf Rekap Absensi dari Scan Wajah & GPS (klik Simpan untuk masuk Riwayat Absensi)'
-          : 'Belum ada petugas yang menyelesaikan absen scan wajah pada tanggal ini',
+          ? 'Draf Rekap Absensi dari Portal Absensi Petugas (klik Simpan untuk masuk Riwayat Absensi)'
+          : 'Belum ada petugas yang menyelesaikan absen scan wajah atau pengajuan izin pada tanggal ini',
       disinkronkanKeSlipGaji: false
     };
 

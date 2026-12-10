@@ -1110,6 +1110,9 @@ export interface Petugas {
   updatedAt?: string;
 }
 
+export type JenisAbsenPetugas = 'MASUK' | 'PULANG' | 'IZIN';
+export type KategoriIzinPetugas = 'SAKIT' | 'IZIN' | 'LAINNYA';
+
 export interface AbsensiWajahRecord {
   id: string;
   idPetugas: string;
@@ -1117,8 +1120,11 @@ export interface AbsensiWajahRecord {
   jabatan: string;
   tanggal: string;
   jamAbsen: string;
-  jenisAbsen: 'MASUK' | 'PULANG';
+  jenisAbsen: JenisAbsenPetugas;
+  kategoriIzin?: KategoriIzinPetugas | null;
+  keteranganIzin?: string | null;
   fotoWajah: string;
+  fotoBukti?: string | null;
   latitude: number;
   longitude: number;
   jarakMeter: number;
@@ -1131,6 +1137,9 @@ export interface AbsensiWajahRekapScanPoint {
   tanggal: string;
   jamAbsen: string;
   fotoWajah: string;
+  fotoBukti?: string | null;
+  kategoriIzin?: KategoriIzinPetugas | null;
+  keteranganIzin?: string | null;
   latitude: number;
   longitude: number;
   jarakMeter: number;
@@ -1146,9 +1155,10 @@ export interface AbsensiWajahRekapItem {
   tanggal: string;
   masuk: AbsensiWajahRekapScanPoint | null;
   pulang: AbsensiWajahRekapScanPoint | null;
+  izin?: AbsensiWajahRekapScanPoint | null;
   isCarryOver: boolean;
   durasiKerja: string;
-  statusKelengkapan: 'Lengkap' | 'Belum Pulang' | 'Pulang Saja';
+  statusKelengkapan: 'Lengkap' | 'Belum Pulang' | 'Pulang Saja' | 'Izin';
 }
 
 export interface PengaturanLokasiSppg {
