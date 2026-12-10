@@ -17,6 +17,7 @@ import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import { FirebaseSetupGuide } from '../common/FirebaseSetupGuide';
 import { isSafeImageSrc } from '../../utils/imageCompression';
 import { canRoleAccessPath } from '../../utils/rolePermissions';
+import { InstallPwaPrompt } from '../InstallPwaPrompt';
 
 const logoImg = '/badan-gizi-nasional-seeklogo.png';
 
@@ -324,6 +325,9 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'MySQL...'}
               </span>
             </div>
+
+            {/* Install App PWA Button */}
+            <InstallPwaPrompt variant="header-button" />
 
             {/* Dark Mode Toggle */}
             <button

@@ -12,6 +12,7 @@ import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MobileBottomDock } from './components/layout/MobileBottomDock';
 import { GlobalSearchModal } from './components/common/GlobalSearchModal';
+import { InstallPwaPrompt } from './components/InstallPwaPrompt';
 
 // Pages
 import { DashboardView } from './pages/DashboardView';
@@ -539,6 +540,8 @@ const PortalMain: React.FC = () => {
         onNavigate={handleNavigate}
         checkAccess={checkAccess}
       />
+
+      <InstallPwaPrompt variant="banner" />
 
       <GlobalSearchModal
         isOpen={isSearchOpen}

@@ -361,7 +361,19 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     if (fs.existsSync(distClientPath)) {
-      app.use(express.static(distClientPath, { index: 'index.html' }));
+      app.use(
+        express.static(distClientPath, {
+          index: 'index.html',
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith(`${path.sep}sw.js`) || filePath.endsWith('/sw.js')) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            } else if (filePath.endsWith('.webmanifest')) {
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-cache');
+            }
+          },
+        })
+      );
     }
     app.get('*', (req: Request, res: Response) => {
       if (req.path.startsWith('/api')) {
