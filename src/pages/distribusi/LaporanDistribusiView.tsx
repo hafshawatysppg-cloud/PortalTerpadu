@@ -806,7 +806,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         return { ok: true, officer };
       }
 
-      const errMsg = json?.message || 'ID Petugas tidak terdaftar atau tidak aktif.';
+      const errMsg =
+        json?.message || json?.error || 'ID Petugas tidak terdaftar atau tidak aktif.';
       setVerifiedPetugas(null);
       setIdPetugasError(errMsg);
       return { ok: false, message: errMsg };
@@ -901,12 +902,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         fotoKolaseDataUrl = collageResult?.dataUrl || '';
       }
 
+      const trimmedOfficerId = String(activeOfficer.idPetugas || cleanIdPetugas).trim().toUpperCase();
       const payload = {
         tanggal: formData.tanggal,
-        id_petugas: activeOfficer.idPetugas,
-        idPetugas: activeOfficer.idPetugas,
-        nama_petugas_pengisi: activeOfficer.nama,
-        namaPetugasPengisi: activeOfficer.nama,
+        id_petugas: trimmedOfficerId,
+        idPetugas: trimmedOfficerId,
+        kode_petugas: trimmedOfficerId,
+        petugas_id: trimmedOfficerId,
+        nama_petugas_pengisi: activeOfficer.nama.trim(),
+        namaPetugasPengisi: activeOfficer.nama.trim(),
         distributor: distributorNama,
         armada: distributorNama,
         sekolah: formData.namaInstansi,
@@ -1014,7 +1018,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         setDokPenjemputanFile(null);
         setSelectedLocationDetail('');
       } else {
-        const failMsg = json?.message || `Gagal menyimpan laporan ke server (HTTP ${res.status}).`;
+        const failMsg =
+          json?.message ||
+          json?.error ||
+          `Gagal menyimpan laporan ke server (HTTP ${res.status}).`;
         setSubmitStatus({ type: 'error', text: failMsg });
         showToast(failMsg, 'error');
       }

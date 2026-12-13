@@ -1863,19 +1863,19 @@ export const mysqlDaftarPetugas = {
     const clean = String(code || '').trim().toUpperCase();
     if (!isValidPetugasCode(clean)) return null;
     const [rows] = await activePool.execute<RowDataPacket[]>(
-      'SELECT id, id_petugas, nomor, nama, jabatan, divisi, status FROM daftar_petugas WHERE id_petugas = ? LIMIT 1',
+      'SELECT id, id_petugas, nomor, nama, jabatan, divisi, status FROM daftar_petugas WHERE UPPER(TRIM(id_petugas)) = ? LIMIT 1',
       [clean]
     );
     if (!Array.isArray(rows) || rows.length === 0) return null;
     const r = rows[0];
     return {
       id: String(r.id),
-      idPetugas: String(r.id_petugas || '').toUpperCase(),
+      idPetugas: String(r.id_petugas || '').trim().toUpperCase(),
       nomor: String(r.nomor || ''),
       nama: String(r.nama || ''),
       jabatan: String(r.jabatan || ''),
       divisi: String(r.divisi || ''),
-      status: String(r.status || 'Aktif'),
+      status: String(r.status || 'Aktif').trim(),
     };
   },
 

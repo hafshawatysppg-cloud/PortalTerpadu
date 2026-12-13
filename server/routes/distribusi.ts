@@ -317,7 +317,15 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     );
     const catatan = String(body.catatan || '').trim();
 
-    const rawIdPetugas = String(body.id_petugas ?? body.idPetugas ?? body.kode_petugas ?? '')
+    const rawIdPetugas = String(
+      body.id_petugas ??
+      body.idPetugas ??
+      body.kode_petugas ??
+      body.petugas_id ??
+      body.petugasId ??
+      body.id ??
+      ''
+    )
       .trim()
       .toUpperCase();
 
@@ -325,6 +333,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       res.status(400).json({
         status: 'error',
         success: false,
+        error: 'ID Petugas tidak valid atau tidak aktif',
         message: 'ID Petugas wajib diisi (4 karakter) untuk mengisi laporan distribusi.'
       });
       return;
@@ -334,6 +343,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       res.status(400).json({
         status: 'error',
         success: false,
+        error: 'ID Petugas tidak valid atau tidak aktif',
         message: 'Format ID Petugas tidak valid. Gunakan 4 karakter (2 huruf + 2 angka, contoh: HF42).'
       });
       return;
@@ -356,18 +366,20 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     }
 
     if (!matchedOfficer) {
-      res.status(404).json({
+      res.status(403).json({
         status: 'error',
         success: false,
+        error: 'ID Petugas tidak valid atau tidak aktif',
         message: `ID Petugas ${rawIdPetugas} tidak terdaftar di Daftar Petugas.`
       });
       return;
     }
 
-    if (matchedOfficer.status !== 'Aktif') {
+    if (String(matchedOfficer.status || '').trim().toLowerCase() !== 'aktif') {
       res.status(403).json({
         status: 'error',
         success: false,
+        error: 'ID Petugas tidak valid atau tidak aktif',
         message: `ID Petugas ${rawIdPetugas} (${matchedOfficer.nama}) berstatus ${matchedOfficer.status} dan tidak dapat mengisi laporan.`
       });
       return;
@@ -380,6 +392,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       res.status(400).json({
         status: 'error',
         success: false,
+        error: 'Data form distribusi belum lengkap',
         message: 'Tanggal, Distributor / Driver, dan Nama Sekolah/Instansi wajib diisi.'
       });
       return;
@@ -546,15 +559,15 @@ async function handleDeleteReport(req: Request, res: Response): Promise<void> {
   res.json({ success: true, message: 'Laporan distribusi berhasil dihapus', data: deletedReport });
 }
 
-// Legacy /api/v1/distribusi/reports routes
+// Legacy /api/v1/distribusi/reports routes (POST terbuka dengan validasi ID Petugas aktif)
 router.get('/reports', handleListReports);
-router.post('/reports', requireAuth, handleCreateReport);
+router.post('/reports', handleCreateReport);
 router.put('/reports/:id', requireAuth, handleUpdateReport);
 router.delete('/reports/:id', requireAuth, handleDeleteReport);
 
-// Direct /api/laporan-distribusi routes
+// Direct /api/laporan-distribusi routes (POST terbuka dengan validasi ID Petugas aktif)
 laporanDistribusiRouter.get('/', handleListReports);
-laporanDistribusiRouter.post('/', requireAuth, handleCreateReport);
+laporanDistribusiRouter.post('/', handleCreateReport);
 laporanDistribusiRouter.put('/:id', requireAuth, handleUpdateReport);
 laporanDistribusiRouter.delete('/:id', requireAuth, handleDeleteReport);
 
