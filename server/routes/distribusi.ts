@@ -490,6 +490,11 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
       .trim()
       .toUpperCase();
 
+    const isAdminSessionWithoutCustomOfficerId =
+      Boolean(req.user) &&
+      !sessionOfficer &&
+      (!rawIdPetugas || rawIdPetugas === 'ADMIN');
+
     if (sessionOfficer && sessionOfficer.idPetugas) {
       let currentOfficer = await mysqlDaftarPetugas
         .findByCode(sessionOfficer.idPetugas)
@@ -523,6 +528,11 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
       verifiedIdPetugas =
         currentOfficer?.idPetugas || sessionOfficer.idPetugas.trim().toUpperCase();
       verifiedNamaPetugas = currentOfficer?.nama || sessionOfficer.nama || 'Petugas Distribusi';
+    } else if (isAdminSessionWithoutCustomOfficerId && req.user) {
+      verifiedIdPetugas = String(req.user.idPetugas || 'ADMIN').trim().toUpperCase();
+      verifiedNamaPetugas = String(
+        req.user.nama || req.user.username || 'Admin Penuh'
+      ).trim();
     } else if (rawIdPetugas) {
       if (!isValidPetugasCode(rawIdPetugas)) {
         res.status(400).json({
@@ -572,11 +582,6 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
 
       verifiedIdPetugas = matchedOfficer.idPetugas || rawIdPetugas;
       verifiedNamaPetugas = matchedOfficer.nama;
-    } else if (req.user) {
-      verifiedIdPetugas = String(req.user.idPetugas || 'ADMIN').trim().toUpperCase();
-      verifiedNamaPetugas = String(
-        req.user.nama || req.user.username || 'Admin Distribusi'
-      ).trim();
     } else {
       res.status(400).json({
         status: 'error',

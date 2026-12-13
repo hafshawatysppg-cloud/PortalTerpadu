@@ -89,7 +89,10 @@ export const requireDistribusiAccess = async (
           req.distribusiOfficer = decoded as DistribusiOfficerPayload;
           return next();
         }
-        if (decoded && (decoded.id || decoded.uid || decoded.role)) {
+        const normalizedRole = String(decoded?.role || '').trim();
+        const isFullAdmin =
+          normalizedRole === 'Admin Penuh' || normalizedRole === 'Super Admin';
+        if (decoded && (decoded.id || decoded.uid || decoded.role) && isFullAdmin) {
           req.user = decoded as AuthenticatedUser;
           return next();
         }
@@ -101,7 +104,7 @@ export const requireDistribusiAccess = async (
 
   return res.status(401).json({
     success: false,
-    error: 'Unauthorized: Akses modul Laporan Distribusi memerlukan verifikasi ID Petugas',
-    message: 'Silakan masuk menggunakan ID Petugas aktif terlebih dahulu.',
+    error: 'Unauthorized: Akses modul Laporan Distribusi memerlukan verifikasi ID Petugas atau sesi Admin Penuh',
+    message: 'Silakan masuk menggunakan ID Petugas aktif atau sesi Admin Penuh terlebih dahulu.',
   });
 };
