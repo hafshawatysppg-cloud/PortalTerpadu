@@ -310,6 +310,7 @@ async function startServer() {
   app.use('/api/v1/menu-harian', menuHarianRoutes);
   app.use('/api/v1/document-template', documentTemplateRoutes);
   app.use('/api/v1/distribusi', distribusiRoutes);
+  app.use('/api/distribusi', distribusiRoutes);
   app.use('/api/laporan-distribusi', laporanDistribusiRouter);
   app.use('/api/v1/food-waste', foodWasteRoutes);
   app.use('/api/food-waste', foodWasteRoutes);

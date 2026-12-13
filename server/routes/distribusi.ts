@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { dbStore } from '../services/store';
+import jwt from 'jsonwebtoken';
+import { dbStore, JWT_SECRET } from '../services/store';
 import { DriverStaff, DistributionReport } from '../../src/types';
 import { syncSaveDoc, syncDeleteDoc } from '../services/syncService';
 import {
@@ -9,10 +10,156 @@ import {
   mysqlLaporanDistribusi,
   sanitizeMysqlImageUrl,
 } from '../db';
-import { requireAuth } from '../middleware/auth';
+import {
+  requireAuth,
+  requireDistribusiAccess,
+  DistribusiAuthRequest,
+} from '../middleware/auth';
 
 const router = Router();
 export const laporanDistribusiRouter = Router();
+
+const DISTRIBUSI_AUTH_LIMIT = 30;
+const DISTRIBUSI_AUTH_WINDOW_MS = 5 * 60 * 1000;
+const distribusiAuthAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function checkDistribusiAuthRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const current = distribusiAuthAttempts.get(key);
+  if (!current || current.resetAt <= now) {
+    distribusiAuthAttempts.set(key, { count: 1, resetAt: now + DISTRIBUSI_AUTH_WINDOW_MS });
+    return true;
+  }
+  if (current.count >= DISTRIBUSI_AUTH_LIMIT) {
+    return false;
+  }
+  current.count += 1;
+  return true;
+}
+
+async function handleDistribusiAuth(req: Request, res: Response): Promise<void> {
+  const clientIp = req.ip || 'unknown';
+  if (!checkDistribusiAuthRateLimit(clientIp)) {
+    res.status(429).json({
+      success: false,
+      error: 'Terlalu banyak percobaan verifikasi ID Petugas',
+      message: 'Terlalu banyak percobaan. Silakan tunggu beberapa menit sebelum mencoba lagi.',
+    });
+    return;
+  }
+
+  const body = req.body || {};
+  const rawCode = String(
+    body.id_petugas ??
+      body.idPetugas ??
+      body.kode_petugas ??
+      body.petugas_id ??
+      body.petugasId ??
+      body.id ??
+      ''
+  )
+    .trim()
+    .toUpperCase();
+
+  if (!rawCode) {
+    res.status(400).json({
+      success: false,
+      error: 'ID Petugas wajib diisi',
+      message: 'Masukkan 4 karakter ID Petugas aktif untuk masuk ke Laporan Distribusi.',
+    });
+    return;
+  }
+
+  if (!isValidPetugasCode(rawCode)) {
+    res.status(400).json({
+      success: false,
+      error: 'Format ID Petugas tidak valid',
+      message: 'Format ID Petugas tidak valid. Gunakan 4 karakter (2 huruf + 2 angka, contoh: HF42).',
+    });
+    return;
+  }
+
+  try {
+    let matchedOfficer = await mysqlDaftarPetugas.findByCode(rawCode).catch(() => null);
+    if (!matchedOfficer) {
+      const fromStore = dbStore.findPetugasByCode(rawCode);
+      if (fromStore) {
+        matchedOfficer = {
+          id: fromStore.id,
+          idPetugas: fromStore.idPetugas || rawCode,
+          nomor: fromStore.nomor,
+          nama: fromStore.nama,
+          jabatan: fromStore.jabatan,
+          divisi: fromStore.divisi || '',
+          status: fromStore.status,
+        };
+      }
+    }
+
+    if (!matchedOfficer) {
+      res.status(403).json({
+        success: false,
+        error: 'ID Petugas tidak terdaftar',
+        message: `ID Petugas ${rawCode} tidak ditemukan di Daftar Petugas.`,
+      });
+      return;
+    }
+
+    if (String(matchedOfficer.status || '').trim().toLowerCase() !== 'aktif') {
+      res.status(403).json({
+        success: false,
+        error: 'ID Petugas tidak aktif',
+        message: `ID Petugas ${rawCode} (${matchedOfficer.nama}) berstatus ${matchedOfficer.status} dan tidak dapat mengakses modul distribusi.`,
+      });
+      return;
+    }
+
+    const verifiedIdPetugas = String(matchedOfficer.idPetugas || rawCode).trim().toUpperCase();
+    const token = jwt.sign(
+      {
+        type: 'distribusi_petugas',
+        id: matchedOfficer.id,
+        idPetugas: verifiedIdPetugas,
+        nama: matchedOfficer.nama,
+        jabatan: matchedOfficer.jabatan,
+        divisi: matchedOfficer.divisi || '',
+      },
+      JWT_SECRET,
+      { expiresIn: '16h' }
+    );
+
+    dbStore.addLog(
+      'DISTRIBUSI',
+      `${matchedOfficer.nama} (${verifiedIdPetugas})`,
+      'Laporan Distribusi',
+      'Masuk Gerbang Distribusi',
+      `Petugas ${matchedOfficer.nama} [${verifiedIdPetugas}] masuk ke modul Laporan Distribusi`,
+      req.ip
+    );
+
+    res.json({
+      success: true,
+      token,
+      message: `Selamat datang, ${matchedOfficer.nama}.`,
+      data: {
+        id: matchedOfficer.id,
+        idPetugas: verifiedIdPetugas,
+        nama: matchedOfficer.nama,
+        jabatan: matchedOfficer.jabatan,
+        divisi: matchedOfficer.divisi || '',
+        status: matchedOfficer.status,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Distribusi Auth] Error verifying ID Petugas:', err);
+    res.status(500).json({
+      success: false,
+      error: 'Gagal memverifikasi ID Petugas',
+      message: err?.message || 'Terjadi kesalahan saat memverifikasi ID Petugas.',
+    });
+  }
+}
 
 const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN_ID = [
@@ -141,8 +288,11 @@ async function sendPhotoToTelegramGroup(params: {
 
 // --- DRIVERS ENDPOINTS ---
 
+// POST /api/distribusi/auth & /api/v1/distribusi/auth
+router.post('/auth', handleDistribusiAuth);
+
 // GET /api/v1/distribusi/drivers
-router.get('/drivers', (_req: Request, res: Response): void => {
+router.get('/drivers', requireDistribusiAccess, (_req: Request, res: Response): void => {
   res.json({ success: true, data: dbStore.getSyncedDrivers() });
 });
 
@@ -282,6 +432,10 @@ async function handleListReports(req: Request, res: Response): Promise<void> {
     results = results.filter(r =>
       r.namaInstansi.toLowerCase().includes(q) ||
       r.driverNama.toLowerCase().includes(q) ||
+      (r.namaPetugasPenginput && r.namaPetugasPenginput.toLowerCase().includes(q)) ||
+      (r.idPetugasPenginput && r.idPetugasPenginput.toLowerCase().includes(q)) ||
+      (r.namaPetugasPengisi && r.namaPetugasPengisi.toLowerCase().includes(q)) ||
+      (r.idPetugas && r.idPetugas.toLowerCase().includes(q)) ||
       (r.driverKendaraan && r.driverKendaraan.toLowerCase().includes(q)) ||
       (r.tanggal && r.tanggal.toLowerCase().includes(q)) ||
       (r.catatan && r.catatan.toLowerCase().includes(q))
@@ -293,7 +447,7 @@ async function handleListReports(req: Request, res: Response): Promise<void> {
   res.json({ success: true, data: results });
 }
 
-async function handleCreateReport(req: Request, res: Response): Promise<void> {
+async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Promise<void> {
   try {
     const body = req.body || {};
     const tanggal = String(body.tanggal || '').trim();
@@ -317,76 +471,121 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     );
     const catatan = String(body.catatan || '').trim();
 
+    let verifiedIdPetugas = '';
+    let verifiedNamaPetugas = '';
+
+    const sessionOfficer = req.distribusiOfficer;
     const rawIdPetugas = String(
-      body.id_petugas ??
-      body.idPetugas ??
-      body.kode_petugas ??
-      body.petugas_id ??
-      body.petugasId ??
-      body.id ??
-      ''
+      sessionOfficer?.idPetugas ??
+        body.id_petugas_penginput ??
+        body.idPetugasPenginput ??
+        body.id_petugas ??
+        body.idPetugas ??
+        body.kode_petugas ??
+        body.petugas_id ??
+        body.petugasId ??
+        body.id ??
+        ''
     )
       .trim()
       .toUpperCase();
 
-    if (!rawIdPetugas) {
-      res.status(400).json({
-        status: 'error',
-        success: false,
-        error: 'ID Petugas tidak valid atau tidak aktif',
-        message: 'ID Petugas wajib diisi (4 karakter) untuk mengisi laporan distribusi.'
-      });
-      return;
-    }
-
-    if (!isValidPetugasCode(rawIdPetugas)) {
-      res.status(400).json({
-        status: 'error',
-        success: false,
-        error: 'ID Petugas tidak valid atau tidak aktif',
-        message: 'Format ID Petugas tidak valid. Gunakan 4 karakter (2 huruf + 2 angka, contoh: HF42).'
-      });
-      return;
-    }
-
-    let matchedOfficer = await mysqlDaftarPetugas.findByCode(rawIdPetugas).catch(() => null);
-    if (!matchedOfficer) {
-      const fromStore = dbStore.findPetugasByCode(rawIdPetugas);
-      if (fromStore) {
-        matchedOfficer = {
-          id: fromStore.id,
-          idPetugas: fromStore.idPetugas || rawIdPetugas,
-          nomor: fromStore.nomor,
-          nama: fromStore.nama,
-          jabatan: fromStore.jabatan,
-          divisi: fromStore.divisi || '',
-          status: fromStore.status,
-        };
+    if (sessionOfficer && sessionOfficer.idPetugas) {
+      let currentOfficer = await mysqlDaftarPetugas
+        .findByCode(sessionOfficer.idPetugas)
+        .catch(() => null);
+      if (!currentOfficer) {
+        const fromStore = dbStore.findPetugasByCode(sessionOfficer.idPetugas);
+        if (fromStore) {
+          currentOfficer = {
+            id: fromStore.id,
+            idPetugas: fromStore.idPetugas || sessionOfficer.idPetugas,
+            nomor: fromStore.nomor,
+            nama: fromStore.nama,
+            jabatan: fromStore.jabatan,
+            divisi: fromStore.divisi || '',
+            status: fromStore.status,
+          };
+        }
       }
-    }
+      if (
+        currentOfficer &&
+        String(currentOfficer.status || '').trim().toLowerCase() !== 'aktif'
+      ) {
+        res.status(403).json({
+          status: 'error',
+          success: false,
+          error: 'ID Petugas tidak aktif',
+          message: `ID Petugas ${sessionOfficer.idPetugas} (${currentOfficer.nama}) berstatus ${currentOfficer.status}.`,
+        });
+        return;
+      }
+      verifiedIdPetugas =
+        currentOfficer?.idPetugas || sessionOfficer.idPetugas.trim().toUpperCase();
+      verifiedNamaPetugas = currentOfficer?.nama || sessionOfficer.nama || 'Petugas Distribusi';
+    } else if (rawIdPetugas) {
+      if (!isValidPetugasCode(rawIdPetugas)) {
+        res.status(400).json({
+          status: 'error',
+          success: false,
+          error: 'ID Petugas tidak valid atau tidak aktif',
+          message: 'Format ID Petugas tidak valid. Gunakan 4 karakter (2 huruf + 2 angka, contoh: HF42).',
+        });
+        return;
+      }
 
-    if (!matchedOfficer) {
-      res.status(403).json({
+      let matchedOfficer = await mysqlDaftarPetugas.findByCode(rawIdPetugas).catch(() => null);
+      if (!matchedOfficer) {
+        const fromStore = dbStore.findPetugasByCode(rawIdPetugas);
+        if (fromStore) {
+          matchedOfficer = {
+            id: fromStore.id,
+            idPetugas: fromStore.idPetugas || rawIdPetugas,
+            nomor: fromStore.nomor,
+            nama: fromStore.nama,
+            jabatan: fromStore.jabatan,
+            divisi: fromStore.divisi || '',
+            status: fromStore.status,
+          };
+        }
+      }
+
+      if (!matchedOfficer) {
+        res.status(403).json({
+          status: 'error',
+          success: false,
+          error: 'ID Petugas tidak valid atau tidak aktif',
+          message: `ID Petugas ${rawIdPetugas} tidak terdaftar di Daftar Petugas.`,
+        });
+        return;
+      }
+
+      if (String(matchedOfficer.status || '').trim().toLowerCase() !== 'aktif') {
+        res.status(403).json({
+          status: 'error',
+          success: false,
+          error: 'ID Petugas tidak valid atau tidak aktif',
+          message: `ID Petugas ${rawIdPetugas} (${matchedOfficer.nama}) berstatus ${matchedOfficer.status} dan tidak dapat mengisi laporan.`,
+        });
+        return;
+      }
+
+      verifiedIdPetugas = matchedOfficer.idPetugas || rawIdPetugas;
+      verifiedNamaPetugas = matchedOfficer.nama;
+    } else if (req.user) {
+      verifiedIdPetugas = String(req.user.idPetugas || 'ADMIN').trim().toUpperCase();
+      verifiedNamaPetugas = String(
+        req.user.nama || req.user.username || 'Admin Distribusi'
+      ).trim();
+    } else {
+      res.status(400).json({
         status: 'error',
         success: false,
         error: 'ID Petugas tidak valid atau tidak aktif',
-        message: `ID Petugas ${rawIdPetugas} tidak terdaftar di Daftar Petugas.`
+        message: 'ID Petugas aktif wajib terverifikasi sebelum mengirim laporan distribusi.',
       });
       return;
     }
-
-    if (String(matchedOfficer.status || '').trim().toLowerCase() !== 'aktif') {
-      res.status(403).json({
-        status: 'error',
-        success: false,
-        error: 'ID Petugas tidak valid atau tidak aktif',
-        message: `ID Petugas ${rawIdPetugas} (${matchedOfficer.nama}) berstatus ${matchedOfficer.status} dan tidak dapat mengisi laporan.`
-      });
-      return;
-    }
-
-    const verifiedIdPetugas = matchedOfficer.idPetugas || rawIdPetugas;
-    const verifiedNamaPetugas = matchedOfficer.nama;
 
     if (!tanggal || !sekolah || !distributor) {
       res.status(400).json({
@@ -405,6 +604,8 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
         tanggal,
         id_petugas: verifiedIdPetugas,
         nama_petugas_pengisi: verifiedNamaPetugas,
+        id_petugas_penginput: verifiedIdPetugas,
+        nama_petugas_penginput: verifiedNamaPetugas,
         distributor,
         armada: distributor,
         sekolah,
@@ -453,6 +654,8 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       tanggal,
       idPetugas: verifiedIdPetugas,
       namaPetugasPengisi: verifiedNamaPetugas,
+      idPetugasPenginput: verifiedIdPetugas,
+      namaPetugasPenginput: verifiedNamaPetugas,
       driverId: String(body.driverId || 'DRV-GENERAL'),
       driverNama: distributor,
       driverFoto: String(body.driverFoto || ''),
@@ -559,15 +762,16 @@ async function handleDeleteReport(req: Request, res: Response): Promise<void> {
   res.json({ success: true, message: 'Laporan distribusi berhasil dihapus', data: deletedReport });
 }
 
-// Legacy /api/v1/distribusi/reports routes (POST terbuka dengan validasi ID Petugas aktif)
-router.get('/reports', handleListReports);
-router.post('/reports', handleCreateReport);
+// Legacy /api/v1/distribusi/reports routes (dilindungi gerbang ID Petugas / sesi admin)
+router.get('/reports', requireDistribusiAccess, handleListReports);
+router.post('/reports', requireDistribusiAccess, handleCreateReport);
 router.put('/reports/:id', requireAuth, handleUpdateReport);
 router.delete('/reports/:id', requireAuth, handleDeleteReport);
 
-// Direct /api/laporan-distribusi routes (POST terbuka dengan validasi ID Petugas aktif)
-laporanDistribusiRouter.get('/', handleListReports);
-laporanDistribusiRouter.post('/', handleCreateReport);
+// Direct /api/laporan-distribusi routes (dilindungi gerbang ID Petugas / sesi admin)
+laporanDistribusiRouter.post('/auth', handleDistribusiAuth);
+laporanDistribusiRouter.get('/', requireDistribusiAccess, handleListReports);
+laporanDistribusiRouter.post('/', requireDistribusiAccess, handleCreateReport);
 laporanDistribusiRouter.put('/:id', requireAuth, handleUpdateReport);
 laporanDistribusiRouter.delete('/:id', requireAuth, handleDeleteReport);
 

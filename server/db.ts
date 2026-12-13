@@ -164,6 +164,8 @@ export async function initMysqlTables(): Promise<{
         tanggal VARCHAR(30) NOT NULL,
         id_petugas VARCHAR(16) DEFAULT '',
         nama_petugas_pengisi VARCHAR(150) DEFAULT '',
+        id_petugas_penginput VARCHAR(16) DEFAULT '',
+        nama_petugas_penginput VARCHAR(150) DEFAULT '',
         armada VARCHAR(255) DEFAULT '',
         sekolah VARCHAR(255) NOT NULL,
         porsi INT DEFAULT 0,
@@ -414,6 +416,8 @@ export async function initMysqlTables(): Promise<{
       { table: 'laporan_distribusi_mysql', column: 'telegram_status', ddl: "VARCHAR(100) DEFAULT ''" },
       { table: 'laporan_distribusi_mysql', column: 'id_petugas', ddl: "VARCHAR(16) DEFAULT ''" },
       { table: 'laporan_distribusi_mysql', column: 'nama_petugas_pengisi', ddl: "VARCHAR(150) DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'id_petugas_penginput', ddl: "VARCHAR(16) DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'nama_petugas_penginput', ddl: "VARCHAR(150) DEFAULT ''" },
     ];
     for (const mig of columnMigrations) {
       try {
@@ -991,8 +995,8 @@ export const mysqlLaporanDistribusi = {
     }
     if (filters?.search?.trim()) {
       const like = `%${filters.search.trim()}%`;
-      conditions.push('(sekolah LIKE ? OR armada LIKE ? OR catatan LIKE ? OR tanggal LIKE ?)');
-      params.push(like, like, like, like);
+      conditions.push('(sekolah LIKE ? OR armada LIKE ? OR catatan LIKE ? OR tanggal LIKE ? OR nama_petugas_penginput LIKE ? OR id_petugas_penginput LIKE ? OR nama_petugas_pengisi LIKE ? OR id_petugas LIKE ?)');
+      params.push(like, like, like, like, like, like, like, like);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -1002,34 +1006,40 @@ export const mysqlLaporanDistribusi = {
       params
     );
 
-    return rows.map((r) => ({
-      id: String(r.id),
-      tanggal: r.tanggal,
-      idPetugas: r.id_petugas || '',
-      namaPetugasPengisi: r.nama_petugas_pengisi || '',
-      driverId: '',
-      driverNama: r.armada || '',
-      armada: r.armada || '',
-      driverFoto: '',
-      driverKendaraan: r.armada || '',
-      instansiId: '',
-      namaInstansi: r.sekolah || '',
-      sekolah: r.sekolah || '',
-      jumlahPenerimaManfaat: Number(r.porsi) || 0,
-      porsi: Number(r.porsi) || 0,
-      jamPengiriman: r.jam_kirim || '',
-      jamPenjemputan: r.jam_jemput || '',
-      dokPengiriman: r.foto_pengiriman || '',
-      dokPenjemputan: r.foto_penjemputan || '',
-      fotoPengiriman: r.foto_pengiriman || '',
-      fotoPenjemputan: r.foto_penjemputan || '',
-      catatan: r.catatan || '',
-      status: 'Selesai' as const,
-      telegramStatus: r.telegram_status || '',
-      mysqlSaved: true,
-      createdBy: r.nama_petugas_pengisi || r.armada || 'Petugas Distribusi',
-      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
-    }));
+    return rows.map((r) => {
+      const resolvedIdPetugas = r.id_petugas_penginput || r.id_petugas || '';
+      const resolvedNamaPetugas = r.nama_petugas_penginput || r.nama_petugas_pengisi || '';
+      return {
+        id: String(r.id),
+        tanggal: r.tanggal,
+        idPetugas: resolvedIdPetugas,
+        namaPetugasPengisi: resolvedNamaPetugas,
+        idPetugasPenginput: resolvedIdPetugas,
+        namaPetugasPenginput: resolvedNamaPetugas,
+        driverId: '',
+        driverNama: r.armada || '',
+        armada: r.armada || '',
+        driverFoto: '',
+        driverKendaraan: r.armada || '',
+        instansiId: '',
+        namaInstansi: r.sekolah || '',
+        sekolah: r.sekolah || '',
+        jumlahPenerimaManfaat: Number(r.porsi) || 0,
+        porsi: Number(r.porsi) || 0,
+        jamPengiriman: r.jam_kirim || '',
+        jamPenjemputan: r.jam_jemput || '',
+        dokPengiriman: r.foto_pengiriman || '',
+        dokPenjemputan: r.foto_penjemputan || '',
+        fotoPengiriman: r.foto_pengiriman || '',
+        fotoPenjemputan: r.foto_penjemputan || '',
+        catatan: r.catatan || '',
+        status: 'Selesai' as const,
+        telegramStatus: r.telegram_status || '',
+        mysqlSaved: true,
+        createdBy: resolvedNamaPetugas || r.armada || 'Petugas Distribusi',
+        createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+      };
+    });
   },
 
   async insert(record: Record<string, any>): Promise<string | null> {
@@ -1042,8 +1052,17 @@ export const mysqlLaporanDistribusi = {
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
     );
-    const idPetugas = String(record.id_petugas || record.idPetugas || '').trim().toUpperCase().slice(0, 16);
-    const namaPetugasPengisi = String(record.nama_petugas_pengisi || record.namaPetugasPengisi || '').trim().slice(0, 150);
+    const idPetugas = String(
+      record.id_petugas_penginput || record.idPetugasPenginput || record.id_petugas || record.idPetugas || ''
+    )
+      .trim()
+      .toUpperCase()
+      .slice(0, 16);
+    const namaPetugasPengisi = String(
+      record.nama_petugas_penginput || record.namaPetugasPenginput || record.nama_petugas_pengisi || record.namaPetugasPengisi || ''
+    )
+      .trim()
+      .slice(0, 150);
     const armada = String(record.distributor || record.armada || record.driverNama || record.driverKendaraan || '').trim();
     const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
@@ -1053,11 +1072,14 @@ export const mysqlLaporanDistribusi = {
 
     const [result] = await activePool.execute<ResultSetHeader>(
       `INSERT INTO laporan_distribusi_mysql (
-        tanggal, id_petugas, nama_petugas_pengisi, armada, sekolah, porsi, jam_kirim, jam_jemput,
+        tanggal, id_petugas, nama_petugas_pengisi, id_petugas_penginput, nama_petugas_penginput,
+        armada, sekolah, porsi, jam_kirim, jam_jemput,
         catatan, foto_pengiriman, foto_penjemputan, telegram_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(record.tanggal || ''),
+        idPetugas,
+        namaPetugasPengisi,
         idPetugas,
         namaPetugasPengisi,
         armada,
@@ -1098,8 +1120,17 @@ export const mysqlLaporanDistribusi = {
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
     );
-    const idPetugas = String(record.id_petugas || record.idPetugas || '').trim().toUpperCase().slice(0, 16);
-    const namaPetugasPengisi = String(record.nama_petugas_pengisi || record.namaPetugasPengisi || '').trim().slice(0, 150);
+    const idPetugas = String(
+      record.id_petugas_penginput || record.idPetugasPenginput || record.id_petugas || record.idPetugas || ''
+    )
+      .trim()
+      .toUpperCase()
+      .slice(0, 16);
+    const namaPetugasPengisi = String(
+      record.nama_petugas_penginput || record.namaPetugasPenginput || record.nama_petugas_pengisi || record.namaPetugasPengisi || ''
+    )
+      .trim()
+      .slice(0, 150);
     const armada = String(record.distributor || record.armada || record.driverNama || record.driverKendaraan || '').trim();
     const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
@@ -1113,12 +1144,16 @@ export const mysqlLaporanDistribusi = {
          SET tanggal = ?,
              id_petugas = COALESCE(NULLIF(?, ''), id_petugas),
              nama_petugas_pengisi = COALESCE(NULLIF(?, ''), nama_petugas_pengisi),
+             id_petugas_penginput = COALESCE(NULLIF(?, ''), id_petugas_penginput),
+             nama_petugas_penginput = COALESCE(NULLIF(?, ''), nama_petugas_penginput),
              armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
              catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?,
              telegram_status = COALESCE(NULLIF(?, ''), telegram_status)
          WHERE id = ?`,
         [
           String(record.tanggal || ''),
+          idPetugas,
+          namaPetugasPengisi,
           idPetugas,
           namaPetugasPengisi,
           armada,

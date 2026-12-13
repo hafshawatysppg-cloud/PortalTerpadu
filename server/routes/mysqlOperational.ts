@@ -274,7 +274,7 @@ router.delete('/siklus-menu/:id', requireAuth, async (req: Request, res: Respons
 // ============================================================================
 // 3. LAPORAN DISTRIBUSI (/api/mysql/laporan-distribusi)
 // ============================================================================
-router.get('/laporan-distribusi', async (req: Request, res: Response) => {
+router.get('/laporan-distribusi', requireAuth, async (req: Request, res: Response) => {
   try {
     const { tanggal, startDate, endDate, search } = req.query;
     const mysqlRows = await mysqlLaporanDistribusi.list({

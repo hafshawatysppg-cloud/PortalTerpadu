@@ -955,6 +955,8 @@ export interface DistributionReport {
   tanggal: string; // YYYY-MM-DD
   idPetugas?: string;
   namaPetugasPengisi?: string;
+  idPetugasPenginput?: string;
+  namaPetugasPenginput?: string;
   driverId: string;
   driverNama: string;
   driverFoto?: string;
