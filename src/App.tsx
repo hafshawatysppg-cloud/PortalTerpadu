@@ -175,13 +175,16 @@ const PortalMain: React.FC = () => {
   }
 
   const checkAccess = (path: string): boolean => {
-    // Unauthenticated Visitors
+    // Unauthenticated Visitors (termasuk akses Form Laporan Distribusi via ID Petugas)
     if (!user) {
       if (
         path === '/' ||
         path === '/dashboard' ||
         path.startsWith('/docs') ||
-        path.startsWith('/portal-supplier')
+        path.startsWith('/portal-supplier') ||
+        path === '/laporan-distribusi' ||
+        path.startsWith('/laporan-distribusi/form') ||
+        path.startsWith('/laporan-distribusi/data')
       ) {
         return true;
       }

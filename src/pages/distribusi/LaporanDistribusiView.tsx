@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Truck,
   ClipboardEdit,
@@ -20,6 +20,8 @@ import {
   Trash2,
   Edit,
   Eye,
+  EyeOff,
+  KeyRound,
   X,
   Phone,
   CreditCard,
@@ -52,6 +54,7 @@ import {
 } from '../../utils/imageCompression';
 import { buildDistribusiCaption } from '../../utils/distribusiShareHelper';
 import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
+import { useAuth } from '../../context/AuthContext';
 
 function createLocalSamplePhoto(
   type: 'pengiriman' | 'penjemputan',
@@ -158,6 +161,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   currentPath = '/laporan-distribusi/form',
   onNavigate
 }) => {
+  const { user } = useAuth();
+
   // Determine active tab based on path
   const getActiveTab = (path: string): 'form' | 'data' | 'driver' => {
     if (path.includes('/data')) return 'data';
@@ -165,14 +170,18 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     return 'form';
   };
 
-  const [activeTab, setActiveTab] = useState<'form' | 'data' | 'driver'>(getActiveTab(currentPath));
-  const [detailMode, setDetailMode] = useState<'form' | 'report' | 'table' | 'driver'>(
-    getActiveTab(currentPath) === 'data' ? 'table' : getActiveTab(currentPath) === 'driver' ? 'driver' : 'form'
+  const initialTab = getActiveTab(currentPath);
+  const [activeTab, setActiveTab] = useState<'form' | 'data' | 'driver'>(
+    !user && initialTab === 'driver' ? 'form' : initialTab
   );
-  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(false);
+  const [detailMode, setDetailMode] = useState<'form' | 'report' | 'table' | 'driver'>(
+    initialTab === 'data' ? 'table' : user && initialTab === 'driver' ? 'driver' : 'form'
+  );
+  const [mobileShowDetail, setMobileShowDetail] = useState<boolean>(initialTab === 'form');
 
   useEffect(() => {
-    const nextTab = getActiveTab(currentPath);
+    const rawTab = getActiveTab(currentPath);
+    const nextTab = !user && rawTab === 'driver' ? 'form' : rawTab;
     setActiveTab(nextTab);
     if (nextTab === 'data') {
       setDetailMode('table');
@@ -181,15 +190,16 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     } else {
       setDetailMode('form');
     }
-  }, [currentPath]);
+  }, [currentPath, user]);
 
   const handleTabChange = (tab: 'form' | 'data' | 'driver') => {
-    setActiveTab(tab);
-    if (tab === 'data') setDetailMode('table');
-    else if (tab === 'driver') setDetailMode('driver');
+    const targetTab = !user && tab === 'driver' ? 'form' : tab;
+    setActiveTab(targetTab);
+    if (targetTab === 'data') setDetailMode('table');
+    else if (targetTab === 'driver') setDetailMode('driver');
     else setDetailMode('form');
     if (onNavigate) {
-      onNavigate(`/laporan-distribusi/${tab}`);
+      onNavigate(`/laporan-distribusi/${targetTab}`);
     }
   };
 
@@ -242,6 +252,19 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     telegramStatus: string;
   } | null>(null);
   const [isPreparingShare, setIsPreparingShare] = useState<string | null>(null);
+
+  // --- ID PETUGAS TANPA LOGIN STATE ---
+  const [idPetugasInput, setIdPetugasInput] = useState<string>('');
+  const [showIdPetugas, setShowIdPetugas] = useState<boolean>(false);
+  const [isVerifyingPetugas, setIsVerifyingPetugas] = useState<boolean>(false);
+  const [verifiedPetugas, setVerifiedPetugas] = useState<{
+    idPetugas: string;
+    nama: string;
+    jabatan?: string;
+    status?: string;
+  } | null>(null);
+  const [idPetugasError, setIdPetugasError] = useState<string | null>(null);
+  const idPetugasInputRef = useRef<HTMLInputElement | null>(null);
 
   // --- DATA DISTRIBUSI FILTER STATE ---
   const [filterStartDate, setFilterStartDate] = useState<string>(todayStr);
@@ -724,10 +747,107 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     );
   };
 
+  const verifyPetugasByCode = async (
+    rawCode: string,
+    silentSuccessToast = false
+  ): Promise<{
+    ok: boolean;
+    officer?: { idPetugas: string; nama: string; jabatan?: string; status?: string };
+    message?: string;
+  }> => {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}\d{2}$/.test(clean)) {
+      const msg = 'Masukkan tepat 4 karakter ID Petugas (2 huruf + 2 angka, contoh: HF42).';
+      setVerifiedPetugas(null);
+      setIdPetugasError(msg);
+      return { ok: false, message: msg };
+    }
+
+    setIsVerifyingPetugas(true);
+    setIdPetugasError(null);
+    try {
+      const res = await fetch('/api/petugas/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idPetugas: clean }),
+      });
+      const rawText = await res.text();
+      let json: any = null;
+      try {
+        json = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        json = null;
+      }
+
+      if (res.ok && json?.success && json.data) {
+        const officer = {
+          idPetugas: String(json.data.idPetugas || clean).trim().toUpperCase(),
+          nama: String(json.data.nama || '').trim(),
+          jabatan: String(json.data.jabatan || '').trim(),
+          status: String(json.data.status || 'Aktif').trim(),
+        };
+        setVerifiedPetugas(officer);
+        setIdPetugasInput(officer.idPetugas);
+        setIdPetugasError(null);
+
+        // Jika nama petugas selaras dengan daftar dropdown Distributor / Driver, pilih otomatis tanpa mengunci dropdown
+        const normOfficer = officer.nama.toLowerCase();
+        const matchingDriver = drivers.find((d) => {
+          const dName = (d.nama || '').trim().toLowerCase();
+          return dName === normOfficer || (normOfficer && dName.startsWith(normOfficer));
+        });
+        if (matchingDriver) {
+          setFormData((prev) => ({ ...prev, driverId: matchingDriver.id }));
+        }
+
+        if (!silentSuccessToast) {
+          showToast(`ID Petugas terverifikasi: ${officer.nama}`, 'success');
+        }
+        return { ok: true, officer };
+      }
+
+      const errMsg = json?.message || 'ID Petugas tidak terdaftar atau tidak aktif.';
+      setVerifiedPetugas(null);
+      setIdPetugasError(errMsg);
+      return { ok: false, message: errMsg };
+    } catch {
+      const errMsg = 'Gagal terhubung ke server verifikasi ID Petugas.';
+      setVerifiedPetugas(null);
+      setIdPetugasError(errMsg);
+      return { ok: false, message: errMsg };
+    } finally {
+      setIsVerifyingPetugas(false);
+    }
+  };
+
   // Submit Form Distribusi langsung ke POST /api/laporan-distribusi (MySQL + Telegram)
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitStatus(null);
+
+    const cleanIdPetugas = idPetugasInput.trim().toUpperCase();
+    if (!cleanIdPetugas) {
+      const msg = 'ID Petugas wajib diisi terlebih dahulu sebelum menyimpan laporan distribusi.';
+      setIdPetugasError(msg);
+      setSubmitStatus({ type: 'error', text: msg });
+      showToast(msg, 'error');
+      idPetugasInputRef.current?.focus();
+      return;
+    }
+
+    let activeOfficer =
+      verifiedPetugas && verifiedPetugas.idPetugas === cleanIdPetugas ? verifiedPetugas : null;
+    if (!activeOfficer) {
+      const checkResult = await verifyPetugasByCode(cleanIdPetugas, true);
+      if (!checkResult.ok || !checkResult.officer) {
+        const msg = checkResult.message || 'ID Petugas tidak terdaftar atau tidak aktif.';
+        setSubmitStatus({ type: 'error', text: msg });
+        showToast(msg, 'error');
+        idPetugasInputRef.current?.focus();
+        return;
+      }
+      activeOfficer = checkResult.officer;
+    }
 
     if (!formData.tanggal) {
       showToast('Tanggal pengiriman wajib diisi.', 'error');
@@ -783,6 +903,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
       const payload = {
         tanggal: formData.tanggal,
+        id_petugas: activeOfficer.idPetugas,
+        idPetugas: activeOfficer.idPetugas,
+        nama_petugas_pengisi: activeOfficer.nama,
+        namaPetugasPengisi: activeOfficer.nama,
         distributor: distributorNama,
         armada: distributorNama,
         sekolah: formData.namaInstansi,
@@ -829,6 +953,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           ...(json?.data || {}),
           id: String(json?.data?.id || json?.id || `DST-${Date.now()}`),
           tanggal: formData.tanggal,
+          idPetugas: json?.data?.idPetugas || activeOfficer.idPetugas,
+          namaPetugasPengisi: json?.data?.namaPetugasPengisi || activeOfficer.nama,
           driverId: formData.driverId,
           driverNama: distributorNama,
           driverFoto,
@@ -844,6 +970,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           status: formData.status,
           telegramStatus,
           mysqlSaved,
+          createdBy: json?.data?.createdBy || activeOfficer.nama,
           createdAt: json?.data?.createdAt || new Date().toISOString(),
         };
 
@@ -1279,7 +1406,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         onMobileBack={() => setMobileShowDetail(false)}
         mobileBackLabel="Kembali ke Daftar Laporan"
         topSlot={
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] font-semibold">
+          <div className={`grid ${user ? 'grid-cols-3' : 'grid-cols-2'} gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] font-semibold`}>
             <button
               type="button"
               onClick={() => {
@@ -1312,22 +1439,24 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               <TableProperties className="w-3.5 h-3.5 shrink-0" />
               <span>Tabel</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleTabChange('driver');
-                setDetailMode('driver');
-                setMobileShowDetail(true);
-              }}
-              className={`py-1.5 px-2 rounded-lg transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
-                activeTab === 'driver'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
-              }`}
-            >
-              <UserCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Driver</span>
-            </button>
+            {user && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleTabChange('driver');
+                  setDetailMode('driver');
+                  setMobileShowDetail(true);
+                }}
+                className={`py-1.5 px-2 rounded-lg transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
+                  activeTab === 'driver'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Driver</span>
+              </button>
+            )}
           </div>
         }
         listContent={
@@ -1531,18 +1660,20 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 <Printer className="w-3.5 h-3.5" />
                 <span>Cetak A4</span>
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleDeleteReport(selectedReportDetail.id, selectedReportDetail.namaInstansi);
-                  setSelectedReportDetail(null);
-                  setDetailMode(activeTab === 'data' ? 'table' : 'form');
-                }}
-                className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Hapus</span>
-              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleDeleteReport(selectedReportDetail.id, selectedReportDetail.namaInstansi);
+                    setSelectedReportDetail(null);
+                    setDetailMode(activeTab === 'data' ? 'table' : 'form');
+                  }}
+                  className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1565,6 +1696,12 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 <span className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1 block truncate">
                   {selectedReportDetail.driverNama}
                 </span>
+                {(selectedReportDetail.namaPetugasPengisi || selectedReportDetail.idPetugas) && (
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 block truncate">
+                    Pengisi: {selectedReportDetail.namaPetugasPengisi || 'Petugas'}
+                    {selectedReportDetail.idPetugas ? ` (${selectedReportDetail.idPetugas})` : ''}
+                  </span>
+                )}
               </div>
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
                 <span className="text-[11px] font-semibold text-slate-500 block">Jam Kirim / Jemput</span>
@@ -1670,6 +1807,107 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           </div>
 
           <form onSubmit={handleSubmitForm} className="p-6 space-y-6">
+            {/* Verifikasi Ringkas ID Petugas (Akses Tanpa Login Akun) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/50 p-4 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="distribusi-id-petugas"
+                    className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200"
+                  >
+                    ID Petugas Pengisi <span className="text-rose-500">*</span>
+                  </label>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Masukkan 4 karakter ID Petugas aktif untuk mengisi laporan tanpa perlu login akun.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:w-44">
+                    <KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400 pointer-events-none" />
+                    <input
+                      ref={idPetugasInputRef}
+                      id="distribusi-id-petugas"
+                      type={showIdPetugas ? 'text' : 'password'}
+                      maxLength={4}
+                      autoComplete="off"
+                      placeholder="Contoh: HF42"
+                      value={idPetugasInput}
+                      onChange={(e) => {
+                        const cleaned = e.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9]/g, '')
+                          .slice(0, 4);
+                        setIdPetugasInput(cleaned);
+                        setIdPetugasError(null);
+                        if (verifiedPetugas && verifiedPetugas.idPetugas !== cleaned) {
+                          setVerifiedPetugas(null);
+                        }
+                        if (cleaned.length === 4 && /^[A-Z]{2}\d{2}$/.test(cleaned)) {
+                          void verifyPetugasByCode(cleaned, true);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void verifyPetugasByCode(idPetugasInput);
+                        }
+                      }}
+                      className="w-full pl-9 pr-9 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold tracking-widest uppercase focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowIdPetugas((prev) => !prev)}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      aria-label={showIdPetugas ? 'Sembunyikan ID Petugas' : 'Tampilkan ID Petugas'}
+                    >
+                      {showIdPetugas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isVerifyingPetugas || idPetugasInput.trim().length < 4}
+                    onClick={() => void verifyPetugasByCode(idPetugasInput)}
+                    className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                  >
+                    {isVerifyingPetugas ? 'Memeriksa...' : 'Verifikasi'}
+                  </button>
+                </div>
+              </div>
+
+              {verifiedPetugas && !idPetugasError && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200">
+                  <div className="flex items-center gap-2 font-medium">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>
+                      Terverifikasi: <strong>{verifiedPetugas.nama}</strong>
+                      {verifiedPetugas.jabatan ? ` (${verifiedPetugas.jabatan})` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIdPetugasInput('');
+                      setVerifiedPetugas(null);
+                      setIdPetugasError(null);
+                      idPetugasInputRef.current?.focus();
+                    }}
+                    className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                  >
+                    Ganti ID
+                  </button>
+                </div>
+              )}
+
+              {idPetugasError && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{idPetugasError}</span>
+                </div>
+              )}
+            </div>
+
             {/* Row 1: Tanggal & Distributor (Driver Dropdown) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Tanggal */}
@@ -1695,13 +1933,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Distributor / Driver <span className="text-rose-500">*</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => handleTabChange('driver')}
-                    className="text-[11px] text-blue-600 hover:underline font-medium flex items-center gap-1"
-                  >
-                    + Kelola Driver
-                  </button>
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange('driver')}
+                      className="text-[11px] text-blue-600 hover:underline font-medium flex items-center gap-1"
+                    >
+                      + Kelola Driver
+                    </button>
+                  )}
                 </div>
                 <div className="relative">
                   <UserCheck className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
@@ -2430,14 +2670,16 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                             >
                               <Eye className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteReport(rep.id, rep.namaInstansi)}
-                              className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
-                              title="Hapus"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {user && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteReport(rep.id, rep.namaInstansi)}
+                                className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
+                                title="Hapus"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

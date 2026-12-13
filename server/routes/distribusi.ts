@@ -2,7 +2,13 @@ import { Router, Request, Response } from 'express';
 import { dbStore } from '../services/store';
 import { DriverStaff, DistributionReport } from '../../src/types';
 import { syncSaveDoc, syncDeleteDoc } from '../services/syncService';
-import { isMysqlConfigured, mysqlLaporanDistribusi, sanitizeMysqlImageUrl } from '../db';
+import {
+  isMysqlConfigured,
+  isValidPetugasCode,
+  mysqlDaftarPetugas,
+  mysqlLaporanDistribusi,
+  sanitizeMysqlImageUrl,
+} from '../db';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -311,6 +317,65 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     );
     const catatan = String(body.catatan || '').trim();
 
+    const rawIdPetugas = String(body.id_petugas ?? body.idPetugas ?? body.kode_petugas ?? '')
+      .trim()
+      .toUpperCase();
+
+    if (!rawIdPetugas) {
+      res.status(400).json({
+        status: 'error',
+        success: false,
+        message: 'ID Petugas wajib diisi (4 karakter) untuk mengisi laporan distribusi.'
+      });
+      return;
+    }
+
+    if (!isValidPetugasCode(rawIdPetugas)) {
+      res.status(400).json({
+        status: 'error',
+        success: false,
+        message: 'Format ID Petugas tidak valid. Gunakan 4 karakter (2 huruf + 2 angka, contoh: HF42).'
+      });
+      return;
+    }
+
+    let matchedOfficer = await mysqlDaftarPetugas.findByCode(rawIdPetugas).catch(() => null);
+    if (!matchedOfficer) {
+      const fromStore = dbStore.findPetugasByCode(rawIdPetugas);
+      if (fromStore) {
+        matchedOfficer = {
+          id: fromStore.id,
+          idPetugas: fromStore.idPetugas || rawIdPetugas,
+          nomor: fromStore.nomor,
+          nama: fromStore.nama,
+          jabatan: fromStore.jabatan,
+          divisi: fromStore.divisi || '',
+          status: fromStore.status,
+        };
+      }
+    }
+
+    if (!matchedOfficer) {
+      res.status(404).json({
+        status: 'error',
+        success: false,
+        message: `ID Petugas ${rawIdPetugas} tidak terdaftar di Daftar Petugas.`
+      });
+      return;
+    }
+
+    if (matchedOfficer.status !== 'Aktif') {
+      res.status(403).json({
+        status: 'error',
+        success: false,
+        message: `ID Petugas ${rawIdPetugas} (${matchedOfficer.nama}) berstatus ${matchedOfficer.status} dan tidak dapat mengisi laporan.`
+      });
+      return;
+    }
+
+    const verifiedIdPetugas = matchedOfficer.idPetugas || rawIdPetugas;
+    const verifiedNamaPetugas = matchedOfficer.nama;
+
     if (!tanggal || !sekolah || !distributor) {
       res.status(400).json({
         status: 'error',
@@ -325,6 +390,8 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     if (isMysqlConfigured()) {
       insertedMysqlId = await mysqlLaporanDistribusi.insert({
         tanggal,
+        id_petugas: verifiedIdPetugas,
+        nama_petugas_pengisi: verifiedNamaPetugas,
         distributor,
         armada: distributor,
         sekolah,
@@ -371,6 +438,8 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     const newReport: DistributionReport = {
       id: reportId,
       tanggal,
+      idPetugas: verifiedIdPetugas,
+      namaPetugasPengisi: verifiedNamaPetugas,
       driverId: String(body.driverId || 'DRV-GENERAL'),
       driverNama: distributor,
       driverFoto: String(body.driverFoto || ''),
@@ -386,7 +455,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       status: body.status || 'Selesai',
       telegramStatus,
       mysqlSaved: Boolean(insertedMysqlId),
-      createdBy: distributor || 'Petugas Distribusi',
+      createdBy: verifiedNamaPetugas || distributor || 'Petugas Distribusi',
       createdAt: new Date().toISOString()
     };
 
@@ -396,10 +465,10 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
 
     dbStore.addLog(
       'DISTRIBUSI',
-      distributor || 'Petugas Distribusi',
+      `${verifiedNamaPetugas} (${verifiedIdPetugas})`,
       'Laporan Distribusi',
       'Tambah Laporan Distribusi',
-      `Input laporan distribusi untuk ${sekolah} (Telegram: ${telegramStatus})`,
+      `Input laporan distribusi untuk ${sekolah} oleh ${verifiedNamaPetugas} [${verifiedIdPetugas}] (Distributor: ${distributor}, Telegram: ${telegramStatus})`,
       req.ip
     );
 

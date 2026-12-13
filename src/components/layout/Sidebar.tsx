@@ -690,19 +690,42 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, onNavigate, isOpe
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
           {!user ? (
             /* Visitor Mode Navigation */
-            <button
-              onClick={() => handleNav('/')}
-              className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between transition-all duration-200 cursor-pointer ${
-                currentPath === '/' || currentPath === '/dashboard'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 font-semibold'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Icons.LayoutDashboard className={`w-4 h-4 ${currentPath === '/' || currentPath === '/dashboard' ? 'text-white' : 'text-slate-500'}`} />
-                <span>Dashboard Utama</span>
-              </div>
-            </button>
+            <div className="space-y-1">
+              <button
+                onClick={() => handleNav('/')}
+                className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between transition-all duration-200 cursor-pointer ${
+                  currentPath === '/' || currentPath === '/dashboard'
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Icons.LayoutDashboard className={`w-4 h-4 ${currentPath === '/' || currentPath === '/dashboard' ? 'text-white' : 'text-slate-500'}`} />
+                  <span>Dashboard Utama</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleNav('/laporan-distribusi/form')}
+                className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between transition-all duration-200 cursor-pointer ${
+                  currentPath.startsWith('/laporan-distribusi')
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Icons.Truck className={`w-4 h-4 ${currentPath.startsWith('/laporan-distribusi') ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                  <span>Laporan Distribusi</span>
+                </div>
+                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
+                  currentPath.startsWith('/laporan-distribusi')
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                }`}>
+                  ID Petugas
+                </span>
+              </button>
+            </div>
           ) : (
             /* Logged In Navigation */
             <>

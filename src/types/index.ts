@@ -953,6 +953,8 @@ export interface DriverStaff {
 export interface DistributionReport {
   id: string;
   tanggal: string; // YYYY-MM-DD
+  idPetugas?: string;
+  namaPetugasPengisi?: string;
   driverId: string;
   driverNama: string;
   driverFoto?: string;

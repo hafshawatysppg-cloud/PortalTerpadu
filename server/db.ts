@@ -162,6 +162,8 @@ export async function initMysqlTables(): Promise<{
       CREATE TABLE IF NOT EXISTS laporan_distribusi_mysql (
         id INT AUTO_INCREMENT PRIMARY KEY,
         tanggal VARCHAR(30) NOT NULL,
+        id_petugas VARCHAR(16) DEFAULT '',
+        nama_petugas_pengisi VARCHAR(150) DEFAULT '',
         armada VARCHAR(255) DEFAULT '',
         sekolah VARCHAR(255) NOT NULL,
         porsi INT DEFAULT 0,
@@ -410,6 +412,8 @@ export async function initMysqlTables(): Promise<{
       { table: 'absensi_petugas', column: 'keterangan_izin', ddl: 'TEXT NULL' },
       { table: 'absensi_petugas', column: 'foto_bukti', ddl: 'MEDIUMTEXT NULL' },
       { table: 'laporan_distribusi_mysql', column: 'telegram_status', ddl: "VARCHAR(100) DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'id_petugas', ddl: "VARCHAR(16) DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'nama_petugas_pengisi', ddl: "VARCHAR(150) DEFAULT ''" },
     ];
     for (const mig of columnMigrations) {
       try {
@@ -1001,6 +1005,8 @@ export const mysqlLaporanDistribusi = {
     return rows.map((r) => ({
       id: String(r.id),
       tanggal: r.tanggal,
+      idPetugas: r.id_petugas || '',
+      namaPetugasPengisi: r.nama_petugas_pengisi || '',
       driverId: '',
       driverNama: r.armada || '',
       armada: r.armada || '',
@@ -1021,7 +1027,7 @@ export const mysqlLaporanDistribusi = {
       status: 'Selesai' as const,
       telegramStatus: r.telegram_status || '',
       mysqlSaved: true,
-      createdBy: r.armada || 'Petugas Distribusi',
+      createdBy: r.nama_petugas_pengisi || r.armada || 'Petugas Distribusi',
       createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
     }));
   },
@@ -1036,6 +1042,8 @@ export const mysqlLaporanDistribusi = {
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
     );
+    const idPetugas = String(record.id_petugas || record.idPetugas || '').trim().toUpperCase().slice(0, 16);
+    const namaPetugasPengisi = String(record.nama_petugas_pengisi || record.namaPetugasPengisi || '').trim().slice(0, 150);
     const armada = String(record.distributor || record.armada || record.driverNama || record.driverKendaraan || '').trim();
     const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
@@ -1045,11 +1053,13 @@ export const mysqlLaporanDistribusi = {
 
     const [result] = await activePool.execute<ResultSetHeader>(
       `INSERT INTO laporan_distribusi_mysql (
-        tanggal, armada, sekolah, porsi, jam_kirim, jam_jemput,
+        tanggal, id_petugas, nama_petugas_pengisi, armada, sekolah, porsi, jam_kirim, jam_jemput,
         catatan, foto_pengiriman, foto_penjemputan, telegram_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(record.tanggal || ''),
+        idPetugas,
+        namaPetugasPengisi,
         armada,
         sekolah,
         porsi,
@@ -1088,6 +1098,8 @@ export const mysqlLaporanDistribusi = {
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
     );
+    const idPetugas = String(record.id_petugas || record.idPetugas || '').trim().toUpperCase().slice(0, 16);
+    const namaPetugasPengisi = String(record.nama_petugas_pengisi || record.namaPetugasPengisi || '').trim().slice(0, 150);
     const armada = String(record.distributor || record.armada || record.driverNama || record.driverKendaraan || '').trim();
     const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
@@ -1098,12 +1110,17 @@ export const mysqlLaporanDistribusi = {
     if (Number.isInteger(numericId) && numericId > 0) {
       await activePool.execute<ResultSetHeader>(
         `UPDATE laporan_distribusi_mysql
-         SET tanggal = ?, armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
+         SET tanggal = ?,
+             id_petugas = COALESCE(NULLIF(?, ''), id_petugas),
+             nama_petugas_pengisi = COALESCE(NULLIF(?, ''), nama_petugas_pengisi),
+             armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
              catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?,
              telegram_status = COALESCE(NULLIF(?, ''), telegram_status)
          WHERE id = ?`,
         [
           String(record.tanggal || ''),
+          idPetugas,
+          namaPetugasPengisi,
           armada,
           sekolah,
           porsi,
