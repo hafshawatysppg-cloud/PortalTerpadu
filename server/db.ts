@@ -170,6 +170,7 @@ export async function initMysqlTables(): Promise<{
         catatan TEXT NULL,
         foto_pengiriman MEDIUMTEXT NULL,
         foto_penjemputan MEDIUMTEXT NULL,
+        telegram_status VARCHAR(100) DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_laporan_distribusi_tanggal (tanggal)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -408,6 +409,7 @@ export async function initMysqlTables(): Promise<{
       { table: 'absensi_petugas', column: 'kategori_izin', ddl: 'VARCHAR(50) NULL' },
       { table: 'absensi_petugas', column: 'keterangan_izin', ddl: 'TEXT NULL' },
       { table: 'absensi_petugas', column: 'foto_bukti', ddl: 'MEDIUMTEXT NULL' },
+      { table: 'laporan_distribusi_mysql', column: 'telegram_status', ddl: "VARCHAR(100) DEFAULT ''" },
     ];
     for (const mig of columnMigrations) {
       try {
@@ -953,7 +955,14 @@ export const mysqlSiklusMenu = {
 // 3. LAPORAN DISTRIBUSI MYSQL REPOSITORY
 // ============================================================================
 export const mysqlLaporanDistribusi = {
-  async list(filters?: { tanggal?: string; startDate?: string; endDate?: string; search?: string }) {
+  async list(filters?: {
+    tanggal?: string;
+    startDate?: string;
+    endDate?: string;
+    armada?: string;
+    distributor?: string;
+    search?: string;
+  }) {
     const activePool = getMysqlPool();
     if (!activePool) return null;
 
@@ -971,15 +980,21 @@ export const mysqlLaporanDistribusi = {
       conditions.push('tanggal <= ?');
       params.push(filters.endDate.trim());
     }
+    const armadaFilter = (filters?.distributor || filters?.armada || '').trim();
+    if (armadaFilter) {
+      conditions.push('(LOWER(TRIM(armada)) = LOWER(?) OR LOWER(armada) LIKE LOWER(?) OR LOWER(armada) LIKE LOWER(?))');
+      params.push(armadaFilter, `${armadaFilter} (%`, `%${armadaFilter}%`);
+    }
     if (filters?.search?.trim()) {
       const like = `%${filters.search.trim()}%`;
-      conditions.push('(sekolah LIKE ? OR armada LIKE ? OR catatan LIKE ?)');
-      params.push(like, like, like);
+      conditions.push('(sekolah LIKE ? OR armada LIKE ? OR catatan LIKE ? OR tanggal LIKE ?)');
+      params.push(like, like, like, like);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const limitCount = conditions.length > 0 ? 500 : 100;
     const [rows] = await activePool.execute<RowDataPacket[]>(
-      `SELECT * FROM laporan_distribusi_mysql ${whereClause} ORDER BY id DESC LIMIT 50`,
+      `SELECT * FROM laporan_distribusi_mysql ${whereClause} ORDER BY tanggal DESC, id DESC LIMIT ${limitCount}`,
       params
     );
 
@@ -1004,6 +1019,8 @@ export const mysqlLaporanDistribusi = {
       fotoPenjemputan: r.foto_penjemputan || '',
       catatan: r.catatan || '',
       status: 'Selesai' as const,
+      telegramStatus: r.telegram_status || '',
+      mysqlSaved: true,
       createdBy: r.armada || 'Petugas Distribusi',
       createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
     }));
@@ -1019,17 +1036,18 @@ export const mysqlLaporanDistribusi = {
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
     );
-    const armada = String(record.armada || record.driverKendaraan || record.driverNama || '').trim();
+    const armada = String(record.distributor || record.armada || record.driverNama || record.driverKendaraan || '').trim();
     const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
     const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
+    const telegramStatus = String(record.telegram_status ?? record.telegramStatus ?? '').trim().slice(0, 100);
 
     const [result] = await activePool.execute<ResultSetHeader>(
       `INSERT INTO laporan_distribusi_mysql (
         tanggal, armada, sekolah, porsi, jam_kirim, jam_jemput,
-        catatan, foto_pengiriman, foto_penjemputan
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        catatan, foto_pengiriman, foto_penjemputan, telegram_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(record.tanggal || ''),
         armada,
@@ -1040,10 +1058,23 @@ export const mysqlLaporanDistribusi = {
         String(record.catatan || ''),
         fotoPengiriman,
         fotoPenjemputan,
+        telegramStatus,
       ]
     );
 
     return result.insertId ? String(result.insertId) : null;
+  },
+
+  async updateTelegramStatus(id: string, telegramStatus: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'UPDATE laporan_distribusi_mysql SET telegram_status = ? WHERE id = ?',
+      [String(telegramStatus || '').trim().slice(0, 100), numericId]
+    );
+    return result.affectedRows > 0;
   },
 
   async upsert(record: Record<string, any>): Promise<boolean> {
@@ -1057,17 +1088,19 @@ export const mysqlLaporanDistribusi = {
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       record.foto_penjemputan ?? record.fotoPenjemputan ?? record.dokPenjemputan ?? record.image_url_penjemputan
     );
-    const armada = String(record.armada || record.driverKendaraan || record.driverNama || '').trim();
+    const armada = String(record.distributor || record.armada || record.driverNama || record.driverKendaraan || '').trim();
     const sekolah = String(record.sekolah || record.namaInstansi || '').trim();
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
     const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
+    const telegramStatus = String(record.telegram_status ?? record.telegramStatus ?? '').trim().slice(0, 100);
 
     if (Number.isInteger(numericId) && numericId > 0) {
       await activePool.execute<ResultSetHeader>(
         `UPDATE laporan_distribusi_mysql
          SET tanggal = ?, armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
-             catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?
+             catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?,
+             telegram_status = COALESCE(NULLIF(?, ''), telegram_status)
          WHERE id = ?`,
         [
           String(record.tanggal || ''),
@@ -1079,6 +1112,7 @@ export const mysqlLaporanDistribusi = {
           String(record.catatan || ''),
           fotoPengiriman,
           fotoPenjemputan,
+          telegramStatus,
           numericId,
         ]
       );

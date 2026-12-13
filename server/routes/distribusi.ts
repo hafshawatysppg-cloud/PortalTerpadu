@@ -2,11 +2,136 @@ import { Router, Request, Response } from 'express';
 import { dbStore } from '../services/store';
 import { DriverStaff, DistributionReport } from '../../src/types';
 import { syncSaveDoc, syncDeleteDoc } from '../services/syncService';
-import { isMysqlConfigured, mysqlLaporanDistribusi } from '../db';
+import { isMysqlConfigured, mysqlLaporanDistribusi, sanitizeMysqlImageUrl } from '../db';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
 export const laporanDistribusiRouter = Router();
+
+const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function formatHariTanggalIndoServer(tanggalYmd: string): string {
+  const trimmed = String(tanggalYmd || '').trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return trimmed || '-';
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const dt = new Date(Date.UTC(year, monthIdx, day));
+  if (Number.isNaN(dt.getTime())) return trimmed;
+  return `${HARI_ID[dt.getUTCDay()] || ''}, ${day} ${BULAN_ID[dt.getUTCMonth()] || ''} ${year}`;
+}
+
+function buildDistribusiTelegramCaption(params: {
+  namaSekolah: string;
+  tanggal: string;
+  jamKirim: string;
+  jamJemput?: string;
+  jumlahPorsi: number;
+  distributor: string;
+  catatan?: string;
+}): string {
+  const lines = [
+    `*${params.namaSekolah}*`,
+    `📅 ${formatHariTanggalIndoServer(params.tanggal)}`,
+    `🕒 Jam Kirim: ${params.jamKirim || '-'} WIB`,
+    `🍱 Jumlah Porsi: ${params.jumlahPorsi}`,
+    `👤 Distributor: ${params.distributor}`,
+  ];
+  if (params.jamJemput && params.jamJemput.trim()) {
+    lines.push(`🔄 Jam Jemput: ${params.jamJemput.trim()} WIB`);
+  }
+  if (params.catatan && params.catatan.trim()) {
+    lines.push(`📝 Catatan: ${params.catatan.trim()}`);
+  }
+  return lines.join('\n');
+}
+
+function base64DataUrlToJpegBlob(rawImage: string): Blob | null {
+  const trimmed = String(rawImage || '').trim();
+  if (!trimmed) return null;
+  // Convert only data:image/* base64 payloads (never fetch external URLs on backend)
+  if (!/^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed)) return null;
+  const base64Part = trimmed.split(',')[1]?.trim() || '';
+  if (!base64Part) return null;
+  const buffer = Buffer.from(base64Part, 'base64');
+  if (!buffer.length) return null;
+  return new Blob([buffer], { type: 'image/jpeg' });
+}
+
+async function sendPhotoToTelegramGroup(params: {
+  imageDataUrl: string;
+  caption: string;
+}): Promise<string> {
+  const botToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
+
+  if (!botToken || !chatId) {
+    return 'SKIPPED: Token/Chat ID Telegram belum diatur';
+  }
+
+  const photoBlob = base64DataUrlToJpegBlob(params.imageDataUrl);
+  if (!photoBlob) {
+    return 'SKIPPED: Tidak ada foto untuk dikirim';
+  }
+
+  const endpoint = `https://api.telegram.org/bot${botToken}/sendPhoto`;
+
+  const attemptSend = async (useMarkdown: boolean) => {
+    const formData = new FormData();
+    formData.append('chat_id', chatId);
+    formData.append('photo', photoBlob, 'laporan-distribusi.jpg');
+    formData.append('caption', params.caption.slice(0, 1024));
+    if (useMarkdown) {
+      formData.append('parse_mode', 'Markdown');
+    }
+
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      body: formData,
+      signal: AbortSignal.timeout(12_000),
+    });
+    const text = await resp.text();
+    let parsed: any = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    return { ok: resp.ok && parsed?.ok !== false, status: resp.status, description: parsed?.description || text };
+  };
+
+  try {
+    let result = await attemptSend(true);
+    // Fallback to plain caption if school/note text has unmatched Markdown symbols
+    if (!result.ok && result.status === 400 && /parse entities/i.test(String(result.description || ''))) {
+      result = await attemptSend(false);
+    }
+
+    if (result.ok) {
+      return 'SENT';
+    }
+    const reason = String(result.description || `HTTP ${result.status}`).replace(/\s+/g, ' ').trim();
+    return `FAILED: ${reason}`.slice(0, 100);
+  } catch (err: any) {
+    const reason = String(err?.message || 'Koneksi Telegram gagal').replace(/\s+/g, ' ').trim();
+    return `FAILED: ${reason}`.slice(0, 100);
+  }
+}
 
 // --- DRIVERS ENDPOINTS ---
 
@@ -81,12 +206,29 @@ router.delete('/drivers/:id', requireAuth, async (req: Request, res: Response): 
 // --- SHARED DISTRIBUTION REPORTS HANDLERS ---
 
 async function handleListReports(req: Request, res: Response): Promise<void> {
-  const { tanggal, startDate, endDate, search } = req.query;
+  const { tanggal, startDate, endDate, distributor, armada, search } = req.query;
+
+  const tanggalStr = typeof tanggal === 'string' ? tanggal.trim() : '';
+  const startDateStr = typeof startDate === 'string' ? startDate.trim() : '';
+  const endDateStr = typeof endDate === 'string' ? endDate.trim() : '';
+  const distributorStr =
+    typeof distributor === 'string' && distributor.trim()
+      ? distributor.trim()
+      : typeof armada === 'string' && armada.trim()
+        ? armada.trim()
+        : '';
+  const searchStr = typeof search === 'string' ? search.trim() : '';
 
   let results = [...dbStore.distributionReports];
   if (isMysqlConfigured()) {
     try {
-      const mysqlRows = await mysqlLaporanDistribusi.list();
+      const mysqlRows = await mysqlLaporanDistribusi.list({
+        tanggal: tanggalStr || undefined,
+        startDate: startDateStr || undefined,
+        endDate: endDateStr || undefined,
+        armada: distributorStr || undefined,
+        search: searchStr || undefined,
+      });
       if (Array.isArray(mysqlRows)) {
         const merged = new Map<string, DistributionReport>();
         for (const r of results) merged.set(r.id, r);
@@ -100,23 +242,42 @@ async function handleListReports(req: Request, res: Response): Promise<void> {
     }
   }
 
-  if (tanggal && typeof tanggal === 'string') {
-    results = results.filter(r => r.tanggal === tanggal);
+  if (tanggalStr) {
+    results = results.filter(r => r.tanggal === tanggalStr);
   }
 
-  if (startDate && typeof startDate === 'string') {
-    results = results.filter(r => r.tanggal >= startDate);
+  if (startDateStr) {
+    results = results.filter(r => r.tanggal >= startDateStr);
   }
 
-  if (endDate && typeof endDate === 'string') {
-    results = results.filter(r => r.tanggal <= endDate);
+  if (endDateStr) {
+    results = results.filter(r => r.tanggal <= endDateStr);
   }
 
-  if (search && typeof search === 'string') {
-    const q = search.toLowerCase();
+  if (distributorStr) {
+    const normDist = distributorStr.toLowerCase();
+    results = results.filter(r => {
+      const nama = (r.driverNama || '').trim().toLowerCase();
+      const armadaVal = ((r as any).armada || '').trim().toLowerCase();
+      const kendaraan = (r.driverKendaraan || '').trim().toLowerCase();
+      return (
+        nama === normDist ||
+        nama.startsWith(`${normDist} (`) ||
+        nama.includes(normDist) ||
+        armadaVal === normDist ||
+        armadaVal.includes(normDist) ||
+        kendaraan.includes(normDist)
+      );
+    });
+  }
+
+  if (searchStr) {
+    const q = searchStr.toLowerCase();
     results = results.filter(r =>
       r.namaInstansi.toLowerCase().includes(q) ||
       r.driverNama.toLowerCase().includes(q) ||
+      (r.driverKendaraan && r.driverKendaraan.toLowerCase().includes(q)) ||
+      (r.tanggal && r.tanggal.toLowerCase().includes(q)) ||
       (r.catatan && r.catatan.toLowerCase().includes(q))
     );
   }
@@ -131,33 +292,41 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
     const body = req.body || {};
     const tanggal = String(body.tanggal || '').trim();
     const sekolah = String(body.sekolah || body.namaInstansi || '').trim();
-    const driverNama = String(body.driverNama || body.armada || '').trim();
-    const driverKendaraan = String(body.driverKendaraan || '').trim();
-    const armada = String(
-      body.armada || (driverKendaraan ? `${driverNama} - ${driverKendaraan}` : driverNama)
+    const distributor = String(
+      body.distributor || body.driverNama || body.armada || ''
     ).trim();
+    const driverKendaraan = String(body.driverKendaraan || '').trim();
+    const armada = String(body.armada || distributor).trim();
     const porsi = Number(body.porsi ?? body.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(body.jam_kirim || body.jamPengiriman || '08:00').trim();
     const jamJemput = String(body.jam_jemput || body.jamPenjemputan || '').trim();
-    const fotoPengiriman = String(body.foto_pengiriman || body.fotoPengiriman || body.dokPengiriman || '').trim();
-    const fotoPenjemputan = String(body.foto_penjemputan || body.fotoPenjemputan || body.dokPenjemputan || '').trim();
+    const fotoPengiriman = sanitizeMysqlImageUrl(
+      body.foto_pengiriman || body.fotoPengiriman || body.dokPengiriman || ''
+    );
+    const fotoPenjemputan = sanitizeMysqlImageUrl(
+      body.foto_penjemputan || body.fotoPenjemputan || body.dokPenjemputan || ''
+    );
+    const fotoKolase = sanitizeMysqlImageUrl(
+      body.foto_kolase || body.fotoKolase || ''
+    );
     const catatan = String(body.catatan || '').trim();
 
-    if (!tanggal || !sekolah || !armada) {
+    if (!tanggal || !sekolah || !distributor) {
       res.status(400).json({
         status: 'error',
         success: false,
-        message: 'Tanggal, Distributor/Armada, dan Nama Sekolah/Instansi wajib diisi.'
+        message: 'Tanggal, Distributor / Driver, dan Nama Sekolah/Instansi wajib diisi.'
       });
       return;
     }
 
-    // Simpan langsung ke database MySQL (laporan_distribusi_mysql) & ambil insertId
+    // 1. Prioritas utama: simpan langsung ke MySQL (laporan_distribusi_mysql) & ambil insertId
     let insertedMysqlId: string | null = null;
     if (isMysqlConfigured()) {
       insertedMysqlId = await mysqlLaporanDistribusi.insert({
         tanggal,
-        armada,
+        distributor,
+        armada: distributor,
         sekolah,
         porsi,
         jam_kirim: jamKirim,
@@ -165,7 +334,34 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
         catatan,
         foto_pengiriman: fotoPengiriman,
         foto_penjemputan: fotoPenjemputan,
+        telegram_status: 'PENDING',
       });
+    }
+
+    // 2. Susun caption teks menggunakan nama distributor terpilih dari dropdown form
+    const caption = buildDistribusiTelegramCaption({
+      namaSekolah: sekolah,
+      tanggal,
+      jamKirim,
+      jamJemput,
+      jumlahPorsi: porsi,
+      distributor,
+      catatan,
+    });
+
+    // 3. Kirim gambar kolase (atau foto pengiriman/penjemputan) ke Grup Telegram (non-blocking terhadap MySQL)
+    const telegramImageSource = fotoKolase || fotoPengiriman || fotoPenjemputan;
+    const telegramStatus = await sendPhotoToTelegramGroup({
+      imageDataUrl: telegramImageSource,
+      caption,
+    });
+
+    if (insertedMysqlId) {
+      try {
+        await mysqlLaporanDistribusi.updateTelegramStatus(insertedMysqlId, telegramStatus);
+      } catch (statusErr: any) {
+        console.warn('[Distribusi] Gagal update telegram_status di MySQL:', statusErr?.message || statusErr);
+      }
     }
 
     const reportId =
@@ -176,7 +372,7 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       id: reportId,
       tanggal,
       driverId: String(body.driverId || 'DRV-GENERAL'),
-      driverNama: driverNama || armada,
+      driverNama: distributor,
       driverFoto: String(body.driverFoto || ''),
       driverKendaraan: driverKendaraan || armada,
       instansiId: String(body.instansiId || ''),
@@ -188,7 +384,9 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       dokPenjemputan: fotoPenjemputan,
       catatan,
       status: body.status || 'Selesai',
-      createdBy: driverNama || armada || 'Petugas Distribusi',
+      telegramStatus,
+      mysqlSaved: Boolean(insertedMysqlId),
+      createdBy: distributor || 'Petugas Distribusi',
       createdAt: new Date().toISOString()
     };
 
@@ -198,10 +396,10 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
 
     dbStore.addLog(
       'DISTRIBUSI',
-      driverNama || armada || 'Petugas Distribusi',
+      distributor || 'Petugas Distribusi',
       'Laporan Distribusi',
       'Tambah Laporan Distribusi',
-      `Input laporan distribusi untuk ${sekolah}`,
+      `Input laporan distribusi untuk ${sekolah} (Telegram: ${telegramStatus})`,
       req.ip
     );
 
@@ -211,7 +409,12 @@ async function handleCreateReport(req: Request, res: Response): Promise<void> {
       status: 'success',
       success: true,
       id: parsedNumericId,
-      message: 'Laporan distribusi berhasil disimpan ke database.',
+      mysqlSaved: Boolean(insertedMysqlId),
+      telegramStatus,
+      caption,
+      message: insertedMysqlId
+        ? 'Laporan distribusi berhasil disimpan ke database MySQL.'
+        : 'Laporan distribusi berhasil disimpan.',
       data: newReport
     });
   } catch (err: any) {

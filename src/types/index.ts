@@ -966,6 +966,8 @@ export interface DistributionReport {
   dokPenjemputan?: string; // photo base64/URL
   catatan?: string;
   status?: 'Selesai' | 'Dalam Proses' | 'Dibatalkan';
+  telegramStatus?: string;
+  mysqlSaved?: boolean;
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;

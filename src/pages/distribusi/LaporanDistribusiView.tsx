@@ -28,7 +28,12 @@ import {
   ChevronRight,
   ShieldCheck,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  Share2,
+  Copy,
+  Download,
+  Send,
+  Database
 } from 'lucide-react';
 import { DriverStaff, DistributionReport, BeneficiaryLocation, DailyBeneficiaryRecord } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
@@ -38,11 +43,14 @@ import { DocumentSignatures } from '../../components/document/DocumentSignatures
 import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 import { getAuthHeaders } from '../../lib/authHeaders';
 import {
-  compressImageToJpeg,
-  compressImageUrlToJpeg,
+  compressImageByMaxWidthToJpeg,
+  compressImageUrlByMaxWidthToJpeg,
+  createVerticalPhotoCollage,
+  dataUrlToJpegBlob,
   isSafeImageSrc,
   type CompressedImageData,
 } from '../../utils/imageCompression';
+import { buildDistribusiCaption } from '../../utils/distribusiShareHelper';
 import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
 
 function createLocalSamplePhoto(
@@ -122,14 +130,14 @@ async function prepareCompressedDistributionPhoto(
   currentSrc: string
 ): Promise<CompressedImageData | null> {
   if (file) {
-    return compressImageToJpeg(file, 800, 0.75);
+    return compressImageByMaxWidthToJpeg(file, 800, 0.8);
   }
   const trimmed = String(currentSrc || '').trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('data:image/jpeg;base64,')) {
     const base64 = trimmed.split(',')[1] || '';
     const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
-    if (sizeKb <= 150) {
+    if (sizeKb <= 180) {
       return {
         dataUrl: trimmed,
         base64,
@@ -138,7 +146,7 @@ async function prepareCompressedDistributionPhoto(
       };
     }
   }
-  return compressImageUrlToJpeg(trimmed, 800, 0.75);
+  return compressImageUrlByMaxWidthToJpeg(trimmed, 800, 0.8);
 }
 
 interface LaporanDistribusiViewProps {
@@ -226,12 +234,22 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   const [dokPengirimanFile, setDokPengirimanFile] = useState<File | null>(null);
   const [dokPenjemputanFile, setDokPenjemputanFile] = useState<File | null>(null);
   const [submitStatus, setSubmitStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [lastSavedResult, setLastSavedResult] = useState<{
+    report: DistributionReport;
+    caption: string;
+    collageDataUrl: string;
+    mysqlSaved: boolean;
+    telegramStatus: string;
+  } | null>(null);
+  const [isPreparingShare, setIsPreparingShare] = useState<string | null>(null);
 
   // --- DATA DISTRIBUSI FILTER STATE ---
   const [filterStartDate, setFilterStartDate] = useState<string>(todayStr);
   const [filterEndDate, setFilterEndDate] = useState<string>(todayStr);
-  const [filterPreset, setFilterPreset] = useState<'today' | 'week' | 'month' | 'all'>('today');
+  const [filterPreset, setFilterPreset] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('today');
+  const [selectedDistributorFilter, setSelectedDistributorFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isLoadingHistoryFilter, setIsLoadingHistoryFilter] = useState<boolean>(false);
   const [selectedReportDetail, setSelectedReportDetail] = useState<DistributionReport | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
 
@@ -321,6 +339,61 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       setLoading(false);
     }
   };
+
+  // Sinkronkan riwayat laporan dari server MySQL saat filter rentang tanggal / armada berubah di tab Riwayat
+  useEffect(() => {
+    if (activeTab !== 'data') return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsLoadingHistoryFilter(true);
+      try {
+        const params = new URLSearchParams();
+        const effectiveStart =
+          filterStartDate && filterEndDate && filterStartDate > filterEndDate
+            ? filterEndDate
+            : filterStartDate;
+        const effectiveEnd =
+          filterStartDate && filterEndDate && filterStartDate > filterEndDate
+            ? filterStartDate
+            : filterEndDate;
+
+        if (effectiveStart) params.set('startDate', effectiveStart);
+        if (effectiveEnd) params.set('endDate', effectiveEnd);
+        if (selectedDistributorFilter) params.set('distributor', selectedDistributorFilter);
+
+        const qs = params.toString();
+        const res = await fetch(`/api/laporan-distribusi${qs ? `?${qs}` : ''}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          setReports((prev) => {
+            const byId = new Map<string, DistributionReport>();
+            for (const item of prev) byId.set(item.id, item);
+            for (const item of json.data as DistributionReport[]) {
+              byId.set(item.id, item);
+            }
+            return Array.from(byId.values());
+          });
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.error('Error syncing filtered distribution history:', err);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingHistoryFilter(false);
+        }
+      }
+    }, 200);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, filterStartDate, filterEndDate, selectedDistributorFilter]);
 
   // Pre-fill default driver if available and driverId is empty
   useEffect(() => {
@@ -485,7 +558,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Image File Upload Helper (kompres langsung di browser max 800px JPEG 0.75)
+  // Image File Upload Helper (kompres langsung di browser max lebar 800px JPEG 0.8)
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, field: 'dokPengiriman' | 'dokPenjemputan') => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -502,7 +575,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
 
     try {
-      const compressed = await compressImageToJpeg(file, 800, 0.75);
+      const compressed = await compressImageByMaxWidthToJpeg(file, 800, 0.8);
       setFormData(prev => ({ ...prev, [field]: compressed.dataUrl }));
       showToast(`Foto dokumentasi dikompres (${compressed.sizeKb} KB) & siap disimpan.`, 'info');
     } catch (err: any) {
@@ -510,7 +583,148 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  // Submit Form Distribusi langsung ke POST /api/laporan-distribusi (MySQL)
+  const getReportCaption = (rep: DistributionReport) =>
+    buildDistribusiCaption({
+      namaSekolah: rep.namaInstansi,
+      tanggal: rep.tanggal,
+      jamKirim: rep.jamPengiriman,
+      jamJemput: rep.jamPenjemputan,
+      jumlahPorsi: rep.jumlahPenerimaManfaat,
+      distributor: rep.driverNama,
+      catatan: rep.catatan,
+    });
+
+  const handleCopyCaption = async (rep: DistributionReport, overrideCaption?: string) => {
+    const caption = overrideCaption || getReportCaption(rep);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(caption);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = caption;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('Teks laporan distribusi berhasil disalin untuk WhatsApp.', 'success');
+    } catch {
+      showToast('Gagal menyalin teks ke clipboard.', 'error');
+    }
+  };
+
+  const handleShareOrDownloadCollage = async (
+    rep: DistributionReport,
+    prebuiltCollage?: string
+  ) => {
+    const shareKey = rep.id || 'last-saved';
+    setIsPreparingShare(shareKey);
+    try {
+      let collageDataUrl = prebuiltCollage || '';
+      if (!collageDataUrl) {
+        const collage = await createVerticalPhotoCollage(
+          rep.dokPengiriman,
+          rep.dokPenjemputan,
+          800,
+          8,
+          0.8
+        );
+        collageDataUrl = collage?.dataUrl || '';
+      }
+
+      if (!collageDataUrl) {
+        await handleCopyCaption(rep);
+        showToast('Belum ada foto terlampir; teks laporan disalin ke clipboard.', 'info');
+        return;
+      }
+
+      const safeSchoolSlug = String(rep.namaInstansi || 'distribusi')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '')
+        .slice(0, 40);
+      const fileName = `kolase-${safeSchoolSlug || 'distribusi'}-${rep.tanggal || todayStr}.jpg`;
+      const blob = dataUrlToJpegBlob(collageDataUrl);
+      const file = new File([blob], fileName, { type: 'image/jpeg' });
+      const caption = getReportCaption(rep);
+
+      const navAny = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navAny.share === 'function' &&
+        (!navAny.canShare || navAny.canShare({ files: [file] }))
+      ) {
+        try {
+          await navAny.share({
+            files: [file],
+            title: `Laporan Distribusi - ${rep.namaInstansi}`,
+            text: caption,
+          });
+          showToast('Kolase berhasil dibagikan.', 'success');
+          return;
+        } catch (shareErr: any) {
+          if (shareErr?.name === 'AbortError') {
+            return;
+          }
+          // Fallback to download below if Web Share failed
+        }
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      showToast('File kolase (.jpg) berhasil diunduh.', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menyiapkan kolase foto distribusi.', 'error');
+    } finally {
+      setIsPreparingShare(null);
+    }
+  };
+
+  const renderTelegramBadge = (telegramStatus?: string) => {
+    const raw = String(telegramStatus || '').trim();
+    if (!raw) return null;
+    if (raw === 'SENT') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+          <Send className="w-2.5 h-2.5" />
+          Telegram Terkirim
+        </span>
+      );
+    }
+    if (raw.startsWith('SKIPPED')) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          title={raw}
+        >
+          <Send className="w-2.5 h-2.5" />
+          {raw.replace(/^SKIPPED:\s*/i, 'Telegram: ')}
+        </span>
+      );
+    }
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+        title={raw}
+      >
+        <Send className="w-2.5 h-2.5" />
+        {raw.startsWith('FAILED') ? 'Telegram Gagal' : raw}
+      </span>
+    );
+  };
+
+  // Submit Form Distribusi langsung ke POST /api/laporan-distribusi (MySQL + Telegram)
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitStatus(null);
@@ -529,15 +743,23 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
 
     const selectedDriver = drivers.find(d => d.id === formData.driverId);
-    const driverNama = selectedDriver ? selectedDriver.nama : 'Driver Unassigned';
-    const driverFoto = selectedDriver ? selectedDriver.foto : '';
-    const driverKendaraan = selectedDriver ? `${selectedDriver.kendaraan} (${selectedDriver.platNomor})` : 'Armada Box';
-    const armada = `${driverNama} (${driverKendaraan})`;
+    const distributorNama = selectedDriver?.nama?.trim() || '';
+    if (!distributorNama) {
+      showToast('Nama Distributor tidak ditemukan pada dropdown. Silakan pilih kembali.', 'error');
+      return;
+    }
+
+    const driverFoto = selectedDriver?.foto || '';
+    const driverKendaraan = selectedDriver
+      ? [selectedDriver.kendaraan, selectedDriver.platNomor && selectedDriver.platNomor !== '-' ? selectedDriver.platNomor : '']
+          .filter(Boolean)
+          .join(' • ') || 'Armada Distribusi'
+      : '';
 
     setIsSubmitting(true);
 
     try {
-      // Kompres kedua foto (max 800px, image/jpeg, kualitas 0.75) sebelum disimpan ke MySQL
+      // 1. Kompres fotoPengiriman dan fotoPenjemputan (maks lebar 800px, JPEG kualitas 0.8)
       const [compressedPengiriman, compressedPenjemputan] = await Promise.all([
         prepareCompressedDistributionPhoto(dokPengirimanFile, formData.dokPengiriman),
         prepareCompressedDistributionPhoto(dokPenjemputanFile, formData.dokPenjemputan),
@@ -546,9 +768,23 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       const finalDokPengiriman = compressedPengiriman?.dataUrl || formData.dokPengiriman || '';
       const finalDokPenjemputan = compressedPenjemputan?.dataUrl || formData.dokPenjemputan || '';
 
+      // 2. Jika kedua foto tersedia, gabungkan menjadi kolase vertikal 800px (pemisah putih 8px)
+      let fotoKolaseDataUrl = '';
+      if (finalDokPengiriman && finalDokPenjemputan) {
+        const collageResult = await createVerticalPhotoCollage(
+          finalDokPengiriman,
+          finalDokPenjemputan,
+          800,
+          8,
+          0.8
+        );
+        fotoKolaseDataUrl = collageResult?.dataUrl || '';
+      }
+
       const payload = {
         tanggal: formData.tanggal,
-        armada,
+        distributor: distributorNama,
+        armada: distributorNama,
         sekolah: formData.namaInstansi,
         porsi: formData.jumlahPenerimaManfaat,
         jam_kirim: formData.jamPengiriman,
@@ -556,8 +792,9 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         catatan: formData.catatan,
         foto_pengiriman: finalDokPengiriman,
         foto_penjemputan: finalDokPenjemputan,
+        foto_kolase: fotoKolaseDataUrl,
         driverId: formData.driverId,
-        driverNama,
+        driverNama: distributorNama,
         driverFoto,
         driverKendaraan,
         instansiId: formData.instansiId,
@@ -586,12 +823,14 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
       const isSaved = res.ok && (json?.status === 'success' || json?.success === true);
       if (isSaved) {
+        const telegramStatus = String(json?.telegramStatus || '');
+        const mysqlSaved = Boolean(json?.mysqlSaved ?? true);
         const savedItem: DistributionReport = {
           ...(json?.data || {}),
           id: String(json?.data?.id || json?.id || `DST-${Date.now()}`),
           tanggal: formData.tanggal,
           driverId: formData.driverId,
-          driverNama,
+          driverNama: distributorNama,
           driverFoto,
           driverKendaraan,
           instansiId: formData.instansiId,
@@ -603,12 +842,28 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           dokPenjemputan: finalDokPenjemputan,
           catatan: formData.catatan,
           status: formData.status,
+          telegramStatus,
+          mysqlSaved,
           createdAt: json?.data?.createdAt || new Date().toISOString(),
         };
 
         setReports(prev => [savedItem, ...prev.filter(r => r.id !== savedItem.id)]);
 
-        const noticeText = 'Laporan distribusi berhasil disimpan ke database.';
+        const generatedCaption =
+          String(json?.caption || '').trim() || getReportCaption(savedItem);
+
+        setLastSavedResult({
+          report: savedItem,
+          caption: generatedCaption,
+          collageDataUrl: fotoKolaseDataUrl || finalDokPengiriman || finalDokPenjemputan,
+          mysqlSaved,
+          telegramStatus,
+        });
+
+        const noticeText =
+          telegramStatus === 'SENT'
+            ? 'Laporan distribusi berhasil disimpan ke MySQL dan terkirim ke Grup Telegram.'
+            : 'Laporan distribusi berhasil disimpan ke database MySQL.';
         setSubmitStatus({
           type: 'success',
           text: noticeText,
@@ -617,7 +872,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
         setFormData({
           tanggal: todayStr,
-          driverId: drivers[0]?.id || '',
+          driverId: formData.driverId || drivers[0]?.id || '',
           instansiId: '',
           namaInstansi: '',
           jumlahPenerimaManfaat: 0,
@@ -668,23 +923,137 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       setFilterStartDate(monthAgo.toISOString().split('T')[0]);
       setFilterEndDate(now.toISOString().split('T')[0]);
     } else {
-      setFilterStartDate('2026-01-01');
-      setFilterEndDate('2026-12-31');
+      setFilterStartDate('');
+      setFilterEndDate('');
     }
   };
 
-  // Filtered Reports Array
-  const filteredReports = reports.filter(rep => {
-    const matchDate = rep.tanggal >= filterStartDate && rep.tanggal <= filterEndDate;
-    const q = searchQuery.toLowerCase();
-    const matchSearch =
-      !searchQuery ||
-      rep.namaInstansi.toLowerCase().includes(q) ||
-      rep.driverNama.toLowerCase().includes(q) ||
-      (rep.catatan && rep.catatan.toLowerCase().includes(q));
+  const handleResetFilters = () => {
+    setFilterPreset('all');
+    setFilterStartDate('');
+    setFilterEndDate('');
+    setSelectedDistributorFilter('');
+    setSearchQuery('');
+  };
 
-    return matchDate && matchSearch;
-  });
+  // Daftar opsi Armada / Distributor unik (dari Daftar Driver + riwayat laporan historis)
+  const distributorFilterOptions = useMemo(() => {
+    const optionMap = new Map<string, { value: string; label: string }>();
+
+    for (const drv of drivers) {
+      const nama = (drv.nama || '').trim();
+      if (!nama) continue;
+      const key = nama.toLowerCase();
+      if (!optionMap.has(key)) {
+        const armadaInfo = [drv.kendaraan, drv.platNomor].filter(Boolean).join(' • ');
+        optionMap.set(key, {
+          value: nama,
+          label: armadaInfo ? `${nama} (${armadaInfo})` : nama,
+        });
+      }
+    }
+
+    for (const rep of reports) {
+      const rawName = (rep.driverNama || '').trim();
+      if (!rawName) continue;
+      const key = rawName.toLowerCase();
+      const baseFromLegacy = rawName.split('(')[0].trim().toLowerCase();
+      if (!optionMap.has(key) && (!baseFromLegacy || !optionMap.has(baseFromLegacy))) {
+        optionMap.set(key, {
+          value: rawName,
+          label: rawName,
+        });
+      }
+    }
+
+    return Array.from(optionMap.values()).sort((a, b) => a.label.localeCompare(b.label, 'id'));
+  }, [drivers, reports]);
+
+  // Filtered Reports Array
+  const filteredReports = useMemo(() => {
+    const effectiveStart =
+      filterStartDate && filterEndDate && filterStartDate > filterEndDate
+        ? filterEndDate
+        : filterStartDate;
+    const effectiveEnd =
+      filterStartDate && filterEndDate && filterStartDate > filterEndDate
+        ? filterStartDate
+        : filterEndDate;
+
+    const normDistFilter = selectedDistributorFilter.trim().toLowerCase();
+    const matchedDriverIds = new Set(
+      drivers
+        .filter((d) => (d.nama || '').trim().toLowerCase() === normDistFilter)
+        .map((d) => d.id)
+    );
+    const q = searchQuery.trim().toLowerCase();
+
+    return reports
+      .filter((rep) => {
+        const matchStart = !effectiveStart || rep.tanggal >= effectiveStart;
+        const matchEnd = !effectiveEnd || rep.tanggal <= effectiveEnd;
+        if (!matchStart || !matchEnd) return false;
+
+        if (normDistFilter) {
+          const repDriverName = (rep.driverNama || '').trim().toLowerCase();
+          const repKendaraan = (rep.driverKendaraan || '').trim().toLowerCase();
+          const repArmada = ((rep as any).armada || '').trim().toLowerCase();
+          const matchDistributor =
+            (rep.driverId && matchedDriverIds.has(rep.driverId)) ||
+            repDriverName === normDistFilter ||
+            repDriverName.startsWith(`${normDistFilter} (`) ||
+            repDriverName.includes(normDistFilter) ||
+            repArmada === normDistFilter ||
+            repArmada.includes(normDistFilter) ||
+            repKendaraan.includes(normDistFilter);
+          if (!matchDistributor) return false;
+        }
+
+        if (q) {
+          const matchSearch =
+            rep.namaInstansi.toLowerCase().includes(q) ||
+            rep.driverNama.toLowerCase().includes(q) ||
+            (rep.driverKendaraan && rep.driverKendaraan.toLowerCase().includes(q)) ||
+            rep.tanggal.toLowerCase().includes(q) ||
+            rep.id.toLowerCase().includes(q) ||
+            (rep.catatan && rep.catatan.toLowerCase().includes(q));
+          if (!matchSearch) return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        if (b.tanggal !== a.tanggal) {
+          return b.tanggal.localeCompare(a.tanggal);
+        }
+        return new Date(b.createdAt || b.tanggal).getTime() - new Date(a.createdAt || a.tanggal).getTime();
+      });
+  }, [reports, drivers, filterStartDate, filterEndDate, selectedDistributorFilter, searchQuery]);
+
+  const hasActiveHistoryFilters =
+    filterPreset !== 'all' ||
+    Boolean(filterStartDate) ||
+    Boolean(filterEndDate) ||
+    Boolean(selectedDistributorFilter) ||
+    Boolean(searchQuery.trim());
+
+  const filterPeriodLabel = useMemo(() => {
+    const start =
+      filterStartDate && filterEndDate && filterStartDate > filterEndDate
+        ? filterEndDate
+        : filterStartDate;
+    const end =
+      filterStartDate && filterEndDate && filterStartDate > filterEndDate
+        ? filterStartDate
+        : filterEndDate;
+
+    if (start && end) {
+      return start === end ? `Tanggal ${start}` : `${start} s/d ${end}`;
+    }
+    if (start) return `Mulai ${start}`;
+    if (end) return `Sampai ${end}`;
+    return 'Semua Periode';
+  }, [filterStartDate, filterEndDate]);
 
   // Calculate totals for summary cards
   const totalPorsiTerdistribusi = filteredReports.reduce((acc, r) => acc + (Number(r.jumlahPenerimaManfaat) || 0), 0);
@@ -1102,14 +1471,19 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       {/* DETAIL INLINE: SELECTED REPORT WORKSPACE */}
       {/* ========================================================================= */}
       {detailMode === 'report' && selectedReportDetail && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800 overflow-hidden mb-24 md:mb-6">
           <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center flex-wrap gap-2">
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                   {selectedReportDetail.status || 'Selesai'}
                 </span>
-                <span className="text-xs font-mono text-slate-400">{selectedReportDetail.id}</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                  <Database className="w-2.5 h-2.5" />
+                  MySQL Tersimpan
+                </span>
+                {renderTelegramBadge(selectedReportDetail.telegramStatus)}
+                <span className="text-xs font-mono text-slate-400">#{selectedReportDetail.id}</span>
               </div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
                 {selectedReportDetail.namaInstansi}
@@ -1119,19 +1493,40 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
+                onClick={() => void handleCopyCaption(selectedReportDetail)}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Salin Teks</span>
+              </button>
+              <button
+                type="button"
+                disabled={isPreparingShare === selectedReportDetail.id}
+                onClick={() => void handleShareOrDownloadCollage(selectedReportDetail)}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>
+                  {isPreparingShare === selectedReportDetail.id
+                    ? 'Menyiapkan...'
+                    : 'Bagikan ke WA / Unduh Kolase'}
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setSelectedReportDetail(null);
                   setDetailMode('form');
                 }}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Input Laporan Baru</span>
+                <span>Input Baru</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsPrintModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Cetak A4</span>
@@ -1143,7 +1538,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   setSelectedReportDetail(null);
                   setDetailMode(activeTab === 'data' ? 'table' : 'form');
                 }}
-                className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Hapus</span>
@@ -1223,6 +1618,25 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 {selectedReportDetail.catatan}
               </div>
             )}
+
+            <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Format Teks Siap Bagikan (WhatsApp / Telegram)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCaption(selectedReportDetail)}
+                  className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Salin Teks
+                </button>
+              </div>
+              <pre className="text-xs font-sans whitespace-pre-wrap text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
+                {getReportCaption(selectedReportDetail)}
+              </pre>
+            </div>
           </div>
         </div>
       )}
@@ -1570,8 +1984,85 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </div>
             )}
 
+            {/* Kartu Konfirmasi Setelah Simpan: Status MySQL/Telegram + Kolase & Quick Share WA */}
+            {!isSubmitting && lastSavedResult && (
+              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-600 text-white">
+                        <Database className="w-3 h-3" />
+                        {lastSavedResult.mysqlSaved ? 'MySQL Tersimpan' : 'Tersimpan'} (#{lastSavedResult.report.id})
+                      </span>
+                      {renderTelegramBadge(lastSavedResult.telegramStatus)}
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1.5">
+                      {lastSavedResult.report.namaInstansi} — {lastSavedResult.report.jumlahPenerimaManfaat} Porsi
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      Distributor: <strong>{lastSavedResult.report.driverNama}</strong> • {lastSavedResult.report.tanggal}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLastSavedResult(null)}
+                    className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+                    title="Tutup kartu konfirmasi"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                  {isSafeImageSrc(lastSavedResult.collageDataUrl) && (
+                    <div className="rounded-xl overflow-hidden border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900">
+                      <img
+                        src={lastSavedResult.collageDataUrl}
+                        alt="Kolase Pengiriman & Penjemputan"
+                        referrerPolicy="no-referrer"
+                        className="w-full max-h-64 object-contain mx-auto bg-white"
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-3">
+                    <pre className="text-xs font-sans whitespace-pre-wrap bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-800/70">
+                      {lastSavedResult.caption}
+                    </pre>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCaption(lastSavedResult.report, lastSavedResult.caption)}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Teks</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPreparingShare === lastSavedResult.report.id}
+                        onClick={() =>
+                          void handleShareOrDownloadCollage(
+                            lastSavedResult.report,
+                            lastSavedResult.collageDataUrl
+                          )
+                        }
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition shadow-xs"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {isPreparingShare === lastSavedResult.report.id
+                            ? 'Menyiapkan Kolase...'
+                            : 'Bagikan ke WA / Unduh Kolase'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Prominent Save Button at Bottom */}
-            <div className="pt-4 mb-24 md:mb-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="pt-4 pb-24 md:pb-6 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="submit"
                 disabled={isSubmitting}
@@ -1598,14 +2089,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       {/* SUB MENU 2: DATA DISTRIBUSI */}
       {/* ========================================================================= */}
       {detailMode === 'table' && (
-        <div className="space-y-5">
+        <div className="space-y-5 pb-24 md:pb-6">
           {/* Filter & Summary Bar */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
               {/* Presets & Custom Date Range */}
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
                   <button
+                    type="button"
                     onClick={() => handlePresetChange('today')}
                     className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'today' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
@@ -1614,6 +2106,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     Hari Ini
                   </button>
                   <button
+                    type="button"
                     onClick={() => handlePresetChange('week')}
                     className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'week' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
@@ -1622,6 +2115,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     7 Hari
                   </button>
                   <button
+                    type="button"
                     onClick={() => handlePresetChange('month')}
                     className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
@@ -1630,6 +2124,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     30 Hari
                   </button>
                   <button
+                    type="button"
                     onClick={() => handlePresetChange('all')}
                     className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       filterPreset === 'all' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'
@@ -1640,34 +2135,48 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
                   <span className="text-slate-500 font-medium">Dari:</span>
                   <input
                     type="date"
+                    aria-label="Tanggal Mulai"
                     value={filterStartDate}
                     onChange={(e) => {
                       setFilterStartDate(e.target.value);
-                      setFilterPreset('all');
+                      setFilterPreset('custom');
                     }}
                     className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium"
                   />
                   <span className="text-slate-500 font-medium">s/d:</span>
                   <input
                     type="date"
+                    aria-label="Tanggal Selesai"
                     value={filterEndDate}
                     onChange={(e) => {
                       setFilterEndDate(e.target.value);
-                      setFilterPreset('all');
+                      setFilterPreset('custom');
                     }}
                     className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium"
                   />
                 </div>
               </div>
 
-              {/* Action Buttons: Export & Print Out */}
-              <div className="flex items-center gap-2 w-full lg:w-auto">
+              {/* Action Buttons: Reset & Print Out */}
+              <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end">
+                {hasActiveHistoryFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="min-h-[40px] px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Reset Filter
+                  </button>
+                )}
                 <button
+                  type="button"
                   onClick={() => setIsPrintModalOpen(true)}
-                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
+                  className="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   Cetak & PDF Master Template
@@ -1675,20 +2184,63 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </div>
             </div>
 
-            {/* Search & Summary Stats */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="relative w-full sm:w-80">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Cari sekolah, driver, lokasi..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
+            {/* Search, Armada Distributor Filter & Summary Stats */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto flex-1">
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Cari sekolah, catatan, atau tanggal..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Hapus kata kunci pencarian"
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Filter Armada / Distributor Tertentu */}
+                <div className="relative w-full sm:w-72">
+                  <Truck className="w-4 h-4 absolute left-3 top-2.5 text-emerald-600 dark:text-emerald-400 pointer-events-none" />
+                  <select
+                    aria-label="Filter Armada Distributor"
+                    value={selectedDistributorFilter}
+                    onChange={(e) => setSelectedDistributorFilter(e.target.value)}
+                    className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Semua Armada / Distributor</option>
+                    {distributorFilterOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {isLoadingHistoryFilter && (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                    Memuat riwayat...
+                  </span>
+                )}
               </div>
 
-              <div className="flex items-center gap-4 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                {selectedDistributorFilter && (
+                  <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span className="font-bold text-amber-800 dark:text-amber-200">{selectedDistributorFilter}</span>
+                  </div>
+                )}
                 <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-3 py-1.5 rounded-xl">
                   <span className="text-slate-500 dark:text-slate-400">Total Laporan:</span>{' '}
                   <span className="font-bold text-blue-700 dark:text-blue-300">{filteredReports.length} Lokasi</span>
@@ -1705,16 +2257,32 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           {filteredReports.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
               <TableProperties className="w-12 h-12 text-slate-300 dark:text-slate-700 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-slate-700 dark:text-slate-200">Belum Ada Data Laporan Distribusi</h3>
+              <h3 className="text-base font-bold text-slate-700 dark:text-slate-200">
+                Tidak Ada Laporan Distribusi yang Cocok
+              </h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                Tidak ada data pengiriman pada rentang tanggal yang dipilih. Silakan isi form di menu Form Distribusi.
+                Tidak ditemukan riwayat pengiriman untuk {filterPeriodLabel}
+                {selectedDistributorFilter ? ` pada armada/distributor "${selectedDistributorFilter}"` : ''}
+                {searchQuery.trim() ? ` dengan kata kunci "${searchQuery.trim()}"` : ''}.
               </p>
-              <button
-                onClick={() => handleTabChange('form')}
-                className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition"
-              >
-                + Input Form Distribusi Baru
-              </button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {hasActiveHistoryFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition cursor-pointer"
+                  >
+                    Tampilkan Semua Riwayat
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('form')}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition cursor-pointer"
+                >
+                  + Input Form Distribusi Baru
+                </button>
+              </div>
             </div>
           ) : (
             <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -1824,26 +2392,48 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                           </div>
                         </td>
                         <td className="p-3.5 text-center">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                            {rep.status || 'Selesai'}
-                          </span>
+                          <div className="flex flex-col items-center gap-1">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                              {rep.status || 'Selesai'}
+                            </span>
+                            {renderTelegramBadge(rep.telegramStatus)}
+                          </div>
                         </td>
                         <td className="p-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex items-center justify-end gap-1 flex-wrap">
                             <button
+                              type="button"
+                              onClick={() => void handleCopyCaption(rep)}
+                              className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-slate-300 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
+                              title="Salin Teks Caption WhatsApp"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isPreparingShare === rep.id}
+                              onClick={() => void handleShareOrDownloadCollage(rep)}
+                              className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer disabled:opacity-50"
+                              title="Bagikan ke WA / Unduh Kolase"
+                            >
+                              <Share2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                   setSelectedReportDetail(rep);
                                   setDetailMode('report');
                                   setMobileShowDetail(true);
                                 }}
-                              className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition"
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
                               title="Detail Dokumentasi & Laporan"
                             >
                               <Eye className="w-4 h-4" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteReport(rep.id, rep.namaInstansi)}
-                              className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition"
+                              className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
                               title="Hapus"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -2151,14 +2741,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   <GlobalReportHeader
                     documentTypeId="laporan-distribusi"
                     defaultTitle="LAPORAN REKAPITULASI DISTRIBUSI & PENYERAHAN MAKANAN BERGIZI"
-                    defaultSubTitle={`Periode Distribusi: ${filterStartDate} s/d ${filterEndDate}`}
+                    defaultSubTitle={`Periode Distribusi: ${filterPeriodLabel}${selectedDistributorFilter ? ` • Armada: ${selectedDistributorFilter}` : ''}`}
                   />
                 }
               >
                 <div className="my-6 space-y-4 text-xs font-sans">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 border-b pb-2 print:flex-row">
                   <div>
-                    <p><span className="font-bold">Nomor Dokumen:</span> DIST/SPPG/{filterStartDate.replace(/-/g, '')}/001</p>
+                    <p><span className="font-bold">Nomor Dokumen:</span> DIST/SPPG/{(filterStartDate || todayStr).replace(/-/g, '')}/001</p>
+                    <p><span className="font-bold">Armada / Distributor:</span> {selectedDistributorFilter || 'Semua Armada / Distributor'}</p>
                     <p><span className="font-bold">Tanggal Cetak:</span> {new Date().toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
                   </div>
                   <div className="sm:text-right print:text-right">
