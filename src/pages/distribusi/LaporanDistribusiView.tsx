@@ -47,7 +47,6 @@ import { getAuthHeaders } from '../../lib/authHeaders';
 import {
   compressImageByMaxWidthToJpeg,
   compressImageUrlByMaxWidthToJpeg,
-  createVerticalPhotoCollage,
   dataUrlToJpegBlob,
   isSafeImageSrc,
   type CompressedImageData,
@@ -248,7 +247,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   const [lastSavedResult, setLastSavedResult] = useState<{
     report: DistributionReport;
     caption: string;
-    collageDataUrl: string;
+    fotoPengiriman: string;
+    fotoPenjemputan: string;
     mysqlSaved: boolean;
     telegramStatus: string;
   } | null>(null);
@@ -683,39 +683,95 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
-  const handleShareOrDownloadCollage = async (
+  const prepareJpegPhotoFile = async (
+    imageSrc: string | undefined,
+    fileName: string
+  ): Promise<{ file: File; blob: Blob } | null> => {
+    const trimmed = String(imageSrc || '').trim();
+    if (!trimmed) return null;
+
+    let jpegDataUrl = trimmed;
+    if (!/^data:image\/jpeg;base64,/i.test(trimmed)) {
+      const compressed = await compressImageUrlByMaxWidthToJpeg(trimmed, 800, 0.8);
+      jpegDataUrl = compressed.dataUrl;
+    }
+    const blob = dataUrlToJpegBlob(jpegDataUrl);
+    const file = new File([blob], fileName, { type: 'image/jpeg' });
+    return { file, blob };
+  };
+
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  };
+
+  const handleDownloadSinglePhoto = async (
     rep: DistributionReport,
-    prebuiltCollage?: string
+    imageSrc: string,
+    kind: 'pengiriman' | 'penjemputan'
+  ) => {
+    try {
+      const safeSchoolSlug = String(rep.namaInstansi || 'distribusi')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '')
+        .slice(0, 40);
+      const fileName = `${kind}-${safeSchoolSlug || 'distribusi'}-${rep.tanggal || todayStr}.jpg`;
+      const prepared = await prepareJpegPhotoFile(imageSrc, fileName);
+      if (!prepared) {
+        showToast(`Foto ${kind} tidak tersedia.`, 'error');
+        return;
+      }
+      triggerBlobDownload(prepared.blob, fileName);
+      showToast(`Foto ${kind} (.jpg) berhasil diunduh.`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || `Gagal mengunduh foto ${kind}.`, 'error');
+    }
+  };
+
+  const handleShareOrDownloadPhotos = async (
+    rep: DistributionReport,
+    overridePhotos?: { fotoPengiriman?: string; fotoPenjemputan?: string }
   ) => {
     const shareKey = rep.id || 'last-saved';
     setIsPreparingShare(shareKey);
     try {
-      let collageDataUrl = prebuiltCollage || '';
-      if (!collageDataUrl) {
-        const collage = await createVerticalPhotoCollage(
-          rep.dokPengiriman,
-          rep.dokPenjemputan,
-          800,
-          8,
-          0.8
-        );
-        collageDataUrl = collage?.dataUrl || '';
-      }
-
-      if (!collageDataUrl) {
-        await handleCopyCaption(rep);
-        showToast('Belum ada foto terlampir; teks laporan disalin ke clipboard.', 'info');
-        return;
-      }
+      const srcPengiriman = String(overridePhotos?.fotoPengiriman ?? rep.dokPengiriman ?? '').trim();
+      const srcPenjemputan = String(overridePhotos?.fotoPenjemputan ?? rep.dokPenjemputan ?? '').trim();
 
       const safeSchoolSlug = String(rep.namaInstansi || 'distribusi')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '')
         .slice(0, 40);
-      const fileName = `kolase-${safeSchoolSlug || 'distribusi'}-${rep.tanggal || todayStr}.jpg`;
-      const blob = dataUrlToJpegBlob(collageDataUrl);
-      const file = new File([blob], fileName, { type: 'image/jpeg' });
+      const dateSuffix = rep.tanggal || todayStr;
+
+      const preparedEntries = (
+        await Promise.all([
+          prepareJpegPhotoFile(
+            srcPengiriman,
+            `pengiriman-${safeSchoolSlug || 'distribusi'}-${dateSuffix}.jpg`
+          ),
+          prepareJpegPhotoFile(
+            srcPenjemputan,
+            `penjemputan-${safeSchoolSlug || 'distribusi'}-${dateSuffix}.jpg`
+          ),
+        ])
+      ).filter((item): item is { file: File; blob: Blob } => item !== null);
+
+      if (preparedEntries.length === 0) {
+        await handleCopyCaption(rep);
+        showToast('Belum ada foto terlampir; teks laporan disalin ke clipboard.', 'info');
+        return;
+      }
+
+      const files = preparedEntries.map((item) => item.file);
       const caption = getReportCaption(rep);
 
       const navAny = navigator as Navigator & {
@@ -724,35 +780,47 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
       if (
         typeof navigator !== 'undefined' &&
         typeof navAny.share === 'function' &&
-        (!navAny.canShare || navAny.canShare({ files: [file] }))
+        (!navAny.canShare || navAny.canShare({ files }))
       ) {
         try {
           await navAny.share({
-            files: [file],
+            files,
             title: `Laporan Distribusi - ${rep.namaInstansi}`,
             text: caption,
           });
-          showToast('Kolase berhasil dibagikan.', 'success');
+          showToast(
+            files.length > 1
+              ? '2 file foto terpisah berhasil dibagikan.'
+              : 'File foto berhasil dibagikan.',
+            'success'
+          );
           return;
         } catch (shareErr: any) {
           if (shareErr?.name === 'AbortError') {
             return;
           }
-          // Fallback to download below if Web Share failed
+          // Fallback to sequential file download below if Web Share failed
         }
       }
 
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-      showToast('File kolase (.jpg) berhasil diunduh.', 'success');
+      preparedEntries.forEach((entry, index) => {
+        if (index === 0) {
+          triggerBlobDownload(entry.blob, entry.file.name);
+        } else {
+          setTimeout(() => {
+            triggerBlobDownload(entry.blob, entry.file.name);
+          }, index * 250);
+        }
+      });
+
+      showToast(
+        preparedEntries.length > 1
+          ? '2 file foto terpisah (.jpg) berhasil diunduh.'
+          : 'File foto (.jpg) berhasil diunduh.',
+        'success'
+      );
     } catch (err: any) {
-      showToast(err?.message || 'Gagal menyiapkan kolase foto distribusi.', 'error');
+      showToast(err?.message || 'Gagal menyiapkan file foto distribusi.', 'error');
     } finally {
       setIsPreparingShare(null);
     }
@@ -912,7 +980,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     setIsSubmitting(true);
 
     try {
-      // 1. Kompres fotoPengiriman dan fotoPenjemputan (maks lebar 800px, JPEG kualitas 0.8)
+      // 1. Kompres fotoPengiriman dan fotoPenjemputan secara terpisah (maks lebar 800px, JPEG kualitas 0.8)
       const [compressedPengiriman, compressedPenjemputan] = await Promise.all([
         prepareCompressedDistributionPhoto(dokPengirimanFile, formData.dokPengiriman),
         prepareCompressedDistributionPhoto(dokPenjemputanFile, formData.dokPenjemputan),
@@ -920,19 +988,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
       const finalDokPengiriman = compressedPengiriman?.dataUrl || formData.dokPengiriman || '';
       const finalDokPenjemputan = compressedPenjemputan?.dataUrl || formData.dokPenjemputan || '';
-
-      // 2. Jika kedua foto tersedia, gabungkan menjadi kolase vertikal 800px (pemisah putih 8px)
-      let fotoKolaseDataUrl = '';
-      if (finalDokPengiriman && finalDokPenjemputan) {
-        const collageResult = await createVerticalPhotoCollage(
-          finalDokPengiriman,
-          finalDokPenjemputan,
-          800,
-          8,
-          0.8
-        );
-        fotoKolaseDataUrl = collageResult?.dataUrl || '';
-      }
 
       const trimmedOfficerId = distribusiSession?.idPetugas
         ? distribusiSession.idPetugas.trim().toUpperCase()
@@ -961,7 +1016,6 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         catatan: formData.catatan,
         foto_pengiriman: finalDokPengiriman,
         foto_penjemputan: finalDokPenjemputan,
-        foto_kolase: fotoKolaseDataUrl,
         driverId: formData.driverId,
         driverNama: distributorNama,
         driverFoto,
@@ -1058,7 +1112,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         setLastSavedResult({
           report: savedItem,
           caption: generatedCaption,
-          collageDataUrl: fotoKolaseDataUrl || finalDokPengiriman || finalDokPenjemputan,
+          fotoPengiriman: finalDokPengiriman,
+          fotoPenjemputan: finalDokPenjemputan,
           mysqlSaved,
           telegramStatus,
         });
@@ -1904,14 +1959,14 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               <button
                 type="button"
                 disabled={isPreparingShare === selectedReportDetail.id}
-                onClick={() => void handleShareOrDownloadCollage(selectedReportDetail)}
+                onClick={() => void handleShareOrDownloadPhotos(selectedReportDetail)}
                 className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>
                   {isPreparingShare === selectedReportDetail.id
                     ? 'Menyiapkan...'
-                    : 'Bagikan ke WA / Unduh Kolase'}
+                    : 'Bagikan ke WA / Unduh Foto'}
                 </span>
               </button>
               <button
@@ -2398,7 +2453,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </div>
             )}
 
-            {/* Kartu Konfirmasi Setelah Simpan: Status MySQL/Telegram + Kolase & Quick Share WA */}
+            {/* Kartu Konfirmasi Setelah Simpan: Status MySQL/Telegram + 2 Foto Terpisah & Quick Share WA */}
             {!isSubmitting && lastSavedResult && (
               <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2428,14 +2483,69 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                  {isSafeImageSrc(lastSavedResult.collageDataUrl) && (
-                    <div className="rounded-xl overflow-hidden border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900">
-                      <img
-                        src={lastSavedResult.collageDataUrl}
-                        alt="Kolase Pengiriman & Penjemputan"
-                        referrerPolicy="no-referrer"
-                        className="w-full max-h-64 object-contain mx-auto bg-white"
-                      />
+                  {(isSafeImageSrc(lastSavedResult.fotoPengiriman) ||
+                    isSafeImageSrc(lastSavedResult.fotoPenjemputan)) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {isSafeImageSrc(lastSavedResult.fotoPengiriman) && (
+                        <div className="rounded-xl overflow-hidden border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 flex flex-col">
+                          <div className="px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-100 dark:border-emerald-900 flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                              1. Foto Pengiriman
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadSinglePhoto(
+                                  lastSavedResult.report,
+                                  lastSavedResult.fotoPengiriman,
+                                  'pengiriman'
+                                )
+                              }
+                              className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                              title="Unduh Foto Pengiriman (.jpg)"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Unduh</span>
+                            </button>
+                          </div>
+                          <img
+                            src={lastSavedResult.fotoPengiriman}
+                            alt="Foto Pengiriman"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-44 object-contain bg-white dark:bg-slate-950"
+                          />
+                        </div>
+                      )}
+                      {isSafeImageSrc(lastSavedResult.fotoPenjemputan) && (
+                        <div className="rounded-xl overflow-hidden border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 flex flex-col">
+                          <div className="px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950/50 border-b border-blue-100 dark:border-blue-900 flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold text-blue-800 dark:text-blue-300">
+                              2. Foto Penjemputan
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadSinglePhoto(
+                                  lastSavedResult.report,
+                                  lastSavedResult.fotoPenjemputan,
+                                  'penjemputan'
+                                )
+                              }
+                              className="text-[10px] font-bold text-blue-700 dark:text-blue-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                              title="Unduh Foto Penjemputan (.jpg)"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Unduh</span>
+                            </button>
+                          </div>
+                          <img
+                            src={lastSavedResult.fotoPenjemputan}
+                            alt="Foto Penjemputan"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-44 object-contain bg-white dark:bg-slate-950"
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="space-y-3">
@@ -2455,18 +2565,21 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                         type="button"
                         disabled={isPreparingShare === lastSavedResult.report.id}
                         onClick={() =>
-                          void handleShareOrDownloadCollage(
-                            lastSavedResult.report,
-                            lastSavedResult.collageDataUrl
-                          )
+                          void handleShareOrDownloadPhotos(lastSavedResult.report, {
+                            fotoPengiriman: lastSavedResult.fotoPengiriman,
+                            fotoPenjemputan: lastSavedResult.fotoPenjemputan,
+                          })
                         }
                         className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition shadow-xs"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>
                           {isPreparingShare === lastSavedResult.report.id
-                            ? 'Menyiapkan Kolase...'
-                            : 'Bagikan ke WA / Unduh Kolase'}
+                            ? 'Menyiapkan Foto...'
+                            : isSafeImageSrc(lastSavedResult.fotoPengiriman) &&
+                              isSafeImageSrc(lastSavedResult.fotoPenjemputan)
+                            ? 'Bagikan ke WA / Unduh 2 Foto'
+                            : 'Bagikan ke WA / Unduh Foto'}
                         </span>
                       </button>
                     </div>
@@ -2834,9 +2947,9 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                             <button
                               type="button"
                               disabled={isPreparingShare === rep.id}
-                              onClick={() => void handleShareOrDownloadCollage(rep)}
+                              onClick={() => void handleShareOrDownloadPhotos(rep)}
                               className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer disabled:opacity-50"
-                              title="Bagikan ke WA / Unduh Kolase"
+                              title="Bagikan ke WA / Unduh Foto"
                             >
                               <Share2 className="w-4 h-4" />
                             </button>

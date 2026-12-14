@@ -226,8 +226,9 @@ function base64DataUrlToJpegBlob(rawImage: string): Blob | null {
   return new Blob([buffer], { type: 'image/jpeg' });
 }
 
-async function sendPhotoToTelegramGroup(params: {
-  imageDataUrl: string;
+async function sendPhotosToTelegramGroup(params: {
+  fotoPengiriman?: string;
+  fotoPenjemputan?: string;
   caption: string;
 }): Promise<string> {
   const botToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -237,26 +238,72 @@ async function sendPhotoToTelegramGroup(params: {
     return 'SKIPPED: Token/Chat ID Telegram belum diatur';
   }
 
-  const photoBlob = base64DataUrlToJpegBlob(params.imageDataUrl);
-  if (!photoBlob) {
+  const pengirimanBlob = params.fotoPengiriman
+    ? base64DataUrlToJpegBlob(params.fotoPengiriman)
+    : null;
+  const penjemputanBlob = params.fotoPenjemputan
+    ? base64DataUrlToJpegBlob(params.fotoPenjemputan)
+    : null;
+
+  const attachments: Array<{ fieldName: string; fileName: string; blob: Blob }> = [];
+  if (pengirimanBlob) {
+    attachments.push({
+      fieldName: 'foto_pengiriman',
+      fileName: 'foto-pengiriman.jpg',
+      blob: pengirimanBlob,
+    });
+  }
+  if (penjemputanBlob) {
+    attachments.push({
+      fieldName: 'foto_penjemputan',
+      fileName: 'foto-penjemputan.jpg',
+      blob: penjemputanBlob,
+    });
+  }
+
+  if (attachments.length === 0) {
     return 'SKIPPED: Tidak ada foto untuk dikirim';
   }
 
-  const endpoint = `https://api.telegram.org/bot${botToken}/sendPhoto`;
+  const safeCaption = params.caption.slice(0, 1024);
 
   const attemptSend = async (useMarkdown: boolean) => {
     const formData = new FormData();
     formData.append('chat_id', chatId);
-    formData.append('photo', photoBlob, 'laporan-distribusi.jpg');
-    formData.append('caption', params.caption.slice(0, 1024));
-    if (useMarkdown) {
-      formData.append('parse_mode', 'Markdown');
+
+    let endpoint = `https://api.telegram.org/bot${botToken}/sendPhoto`;
+    if (attachments.length === 1) {
+      const single = attachments[0];
+      formData.append('photo', single.blob, single.fileName);
+      formData.append('caption', safeCaption);
+      if (useMarkdown) {
+        formData.append('parse_mode', 'Markdown');
+      }
+    } else {
+      endpoint = `https://api.telegram.org/bot${botToken}/sendMediaGroup`;
+      const mediaItems = attachments.map((att, idx) => {
+        const item: Record<string, string> = {
+          type: 'photo',
+          media: `attach://${att.fieldName}`,
+        };
+        if (idx === 0) {
+          item.caption = safeCaption;
+          if (useMarkdown) {
+            item.parse_mode = 'Markdown';
+          }
+        }
+        return item;
+      });
+      formData.append('media', JSON.stringify(mediaItems));
+      for (const att of attachments) {
+        formData.append(att.fieldName, att.blob, att.fileName);
+      }
     }
 
     const resp = await fetch(endpoint, {
       method: 'POST',
       body: formData,
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(15_000),
     });
     const text = await resp.text();
     let parsed: any = null;
@@ -265,7 +312,11 @@ async function sendPhotoToTelegramGroup(params: {
     } catch {
       parsed = null;
     }
-    return { ok: resp.ok && parsed?.ok !== false, status: resp.status, description: parsed?.description || text };
+    return {
+      ok: resp.ok && parsed?.ok !== false,
+      status: resp.status,
+      description: parsed?.description || text,
+    };
   };
 
   try {
@@ -466,9 +517,6 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
     const fotoPenjemputan = sanitizeMysqlImageUrl(
       body.foto_penjemputan || body.fotoPenjemputan || body.dokPenjemputan || ''
     );
-    const fotoKolase = sanitizeMysqlImageUrl(
-      body.foto_kolase || body.fotoKolase || ''
-    );
     const catatan = String(body.catatan || '').trim();
 
     let verifiedIdPetugas = '';
@@ -635,10 +683,10 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
       catatan,
     });
 
-    // 3. Kirim gambar kolase (atau foto pengiriman/penjemputan) ke Grup Telegram (non-blocking terhadap MySQL)
-    const telegramImageSource = fotoKolase || fotoPengiriman || fotoPenjemputan;
-    const telegramStatus = await sendPhotoToTelegramGroup({
-      imageDataUrl: telegramImageSource,
+    // 3. Kirim foto pengiriman & foto penjemputan sebagai 2 file terpisah ke Grup Telegram (non-blocking terhadap MySQL)
+    const telegramStatus = await sendPhotosToTelegramGroup({
+      fotoPengiriman,
+      fotoPenjemputan,
       caption,
     });
 
