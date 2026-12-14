@@ -1042,6 +1042,53 @@ export const mysqlLaporanDistribusi = {
     });
   },
 
+  async findById(id: string) {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) return null;
+
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      'SELECT * FROM laporan_distribusi_mysql WHERE id = ? LIMIT 1',
+      [numericId]
+    );
+    const r = rows[0];
+    if (!r) return null;
+
+    const resolvedIdPetugas = r.id_petugas_penginput || r.id_petugas || '';
+    const resolvedNamaPetugas = r.nama_petugas_penginput || r.nama_petugas_pengisi || '';
+    return {
+      id: String(r.id),
+      tanggal: r.tanggal,
+      idPetugas: resolvedIdPetugas,
+      namaPetugasPengisi: resolvedNamaPetugas,
+      idPetugasPenginput: resolvedIdPetugas,
+      namaPetugasPenginput: resolvedNamaPetugas,
+      driverId: '',
+      driverNama: r.armada || '',
+      armada: r.armada || '',
+      driverFoto: '',
+      driverKendaraan: r.armada || '',
+      instansiId: '',
+      namaInstansi: r.sekolah || '',
+      sekolah: r.sekolah || '',
+      jumlahPenerimaManfaat: Number(r.porsi) || 0,
+      porsi: Number(r.porsi) || 0,
+      jamPengiriman: r.jam_kirim || '',
+      jamPenjemputan: r.jam_jemput || '',
+      dokPengiriman: r.foto_pengiriman || '',
+      dokPenjemputan: r.foto_penjemputan || '',
+      fotoPengiriman: r.foto_pengiriman || '',
+      fotoPenjemputan: r.foto_penjemputan || '',
+      catatan: r.catatan || '',
+      status: 'Selesai' as const,
+      telegramStatus: r.telegram_status || '',
+      mysqlSaved: true,
+      createdBy: resolvedNamaPetugas || r.armada || 'Petugas Distribusi',
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at || ''),
+    };
+  },
+
   async insert(record: Record<string, any>): Promise<string | null> {
     const activePool = getMysqlPool();
     if (!activePool) return null;

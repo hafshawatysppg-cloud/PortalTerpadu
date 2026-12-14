@@ -765,35 +765,142 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
   }
 }
 
-async function handleUpdateReport(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const index = dbStore.distributionReports.findIndex(r => r.id === id);
+async function handleUpdateReport(req: DistribusiAuthRequest, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const index = dbStore.distributionReports.findIndex(r => r.id === id);
+    const mysqlExisting =
+      index === -1 && isMysqlConfigured()
+        ? await mysqlLaporanDistribusi.findById(id).catch(() => null)
+        : null;
 
-  if (index === -1 && !isMysqlConfigured()) {
-    res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
-    return;
+    if (index === -1 && !mysqlExisting) {
+      res.status(404).json({ success: false, message: 'Laporan distribusi tidak ditemukan.' });
+      return;
+    }
+
+    const existing = (
+      index >= 0 ? dbStore.distributionReports[index] : mysqlExisting
+    ) as DistributionReport;
+    const body = req.body || {};
+
+    const tanggal = String(body.tanggal ?? existing.tanggal ?? '').trim();
+    const sekolah = String(body.sekolah ?? body.namaInstansi ?? existing.namaInstansi ?? '').trim();
+    const distributor = String(
+      body.distributor ?? body.driverNama ?? body.armada ?? existing.driverNama ?? ''
+    ).trim();
+    const driverKendaraan = String(
+      body.driverKendaraan ?? existing.driverKendaraan ?? distributor
+    ).trim();
+    const porsi =
+      body.porsi !== undefined || body.jumlahPenerimaManfaat !== undefined
+        ? Number(body.porsi ?? body.jumlahPenerimaManfaat) || 0
+        : Number(existing.jumlahPenerimaManfaat) || 0;
+    const jamKirim = String(
+      body.jam_kirim ?? body.jamPengiriman ?? existing.jamPengiriman ?? ''
+    ).trim();
+    const jamJemput = String(
+      body.jam_jemput ?? body.jamPenjemputan ?? existing.jamPenjemputan ?? ''
+    ).trim();
+    const catatan =
+      body.catatan !== undefined
+        ? String(body.catatan || '').trim()
+        : String(existing.catatan || '');
+
+    const hasFotoPengirimanField =
+      body.foto_pengiriman !== undefined ||
+      body.fotoPengiriman !== undefined ||
+      body.dokPengiriman !== undefined;
+    const hasFotoPenjemputanField =
+      body.foto_penjemputan !== undefined ||
+      body.fotoPenjemputan !== undefined ||
+      body.dokPenjemputan !== undefined;
+
+    const fotoPengiriman = hasFotoPengirimanField
+      ? sanitizeMysqlImageUrl(body.foto_pengiriman ?? body.fotoPengiriman ?? body.dokPengiriman ?? '')
+      : String(existing.dokPengiriman || '');
+    const fotoPenjemputan = hasFotoPenjemputanField
+      ? sanitizeMysqlImageUrl(body.foto_penjemputan ?? body.fotoPenjemputan ?? body.dokPenjemputan ?? '')
+      : String(existing.dokPenjemputan || '');
+
+    if (!tanggal || !sekolah || !distributor) {
+      res.status(400).json({
+        success: false,
+        message: 'Tanggal, Distributor / Driver, dan Nama Sekolah / Instansi wajib diisi.',
+      });
+      return;
+    }
+
+    const updated: DistributionReport = {
+      ...existing,
+      id: existing.id || id,
+      tanggal,
+      driverId: String(body.driverId ?? existing.driverId ?? ''),
+      driverNama: distributor,
+      driverFoto: String(body.driverFoto ?? existing.driverFoto ?? ''),
+      driverKendaraan: driverKendaraan || distributor,
+      instansiId: String(body.instansiId ?? existing.instansiId ?? ''),
+      namaInstansi: sekolah,
+      jumlahPenerimaManfaat: porsi,
+      jamPengiriman: jamKirim,
+      jamPenjemputan: jamJemput,
+      dokPengiriman: fotoPengiriman,
+      dokPenjemputan: fotoPenjemputan,
+      catatan,
+      status: body.status || existing.status || 'Selesai',
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (index >= 0) {
+      dbStore.distributionReports[index] = updated;
+    } else {
+      dbStore.distributionReports.unshift(updated);
+    }
+
+    let mysqlSaved = false;
+    if (isMysqlConfigured()) {
+      mysqlSaved = await mysqlLaporanDistribusi.upsert({
+        ...updated,
+        distributor,
+        armada: distributor,
+        sekolah,
+        porsi,
+        jam_kirim: jamKirim,
+        jam_jemput: jamJemput,
+        foto_pengiriman: fotoPengiriman,
+        foto_penjemputan: fotoPenjemputan,
+      });
+    }
+    await syncSaveDoc('distributionReports', updated.id, updated);
+    await syncSaveDoc('distribution_reports', updated.id, updated);
+
+    const actorLabel = req.distribusiOfficer
+      ? `${req.distribusiOfficer.nama} (${req.distribusiOfficer.idPetugas})`
+      : String(req.user?.nama || req.user?.username || 'Admin Penuh');
+
+    dbStore.addLog(
+      'DISTRIBUSI',
+      actorLabel,
+      'Laporan Distribusi',
+      'Edit Laporan Distribusi',
+      `Update laporan ID ${updated.id} (${sekolah}) oleh ${actorLabel}`,
+      req.ip
+    );
+
+    res.json({
+      success: true,
+      status: 'success',
+      mysqlSaved,
+      message: 'Laporan distribusi berhasil diperbarui.',
+      data: updated,
+    });
+  } catch (err: any) {
+    console.error('[Distribusi] Gagal memperbarui laporan distribusi:', err);
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Gagal memperbarui laporan distribusi.',
+    });
   }
-
-  const existing = index >= 0 ? dbStore.distributionReports[index] : ({ id } as DistributionReport);
-  const updated = {
-    ...existing,
-    ...req.body,
-    updatedAt: new Date().toISOString()
-  };
-
-  if (index >= 0) {
-    dbStore.distributionReports[index] = updated;
-  }
-
-  if (isMysqlConfigured()) {
-    await mysqlLaporanDistribusi.upsert(updated);
-  }
-  await syncSaveDoc('distributionReports', id, updated);
-  await syncSaveDoc('distribution_reports', id, updated);
-
-  dbStore.addLog('DISTRIBUSI', 'Petugas Distribusi', 'Laporan Distribusi', 'Edit Laporan Distribusi', `Update laporan ID ${id}`, req.ip);
-
-  res.json({ success: true, message: 'Laporan distribusi berhasil diperbarui', data: updated });
 }
 
 async function handleDeleteReport(req: Request, res: Response): Promise<void> {
@@ -818,14 +925,14 @@ async function handleDeleteReport(req: Request, res: Response): Promise<void> {
 // Legacy /api/v1/distribusi/reports routes (dilindungi gerbang ID Petugas / sesi admin)
 router.get('/reports', requireDistribusiAccess, handleListReports);
 router.post('/reports', requireDistribusiAccess, handleCreateReport);
-router.put('/reports/:id', requireAuth, handleUpdateReport);
+router.put('/reports/:id', requireDistribusiAccess, handleUpdateReport);
 router.delete('/reports/:id', requireAuth, handleDeleteReport);
 
 // Direct /api/laporan-distribusi routes (dilindungi gerbang ID Petugas / sesi admin)
 laporanDistribusiRouter.post('/auth', handleDistribusiAuth);
 laporanDistribusiRouter.get('/', requireDistribusiAccess, handleListReports);
 laporanDistribusiRouter.post('/', requireDistribusiAccess, handleCreateReport);
-laporanDistribusiRouter.put('/:id', requireAuth, handleUpdateReport);
+laporanDistribusiRouter.put('/:id', requireDistribusiAccess, handleUpdateReport);
 laporanDistribusiRouter.delete('/:id', requireAuth, handleDeleteReport);
 
 export default router;

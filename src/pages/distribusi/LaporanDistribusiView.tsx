@@ -311,6 +311,26 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     catatan: ''
   });
 
+  // --- EDIT LAPORAN DISTRIBUSI MODAL STATE ---
+  const [editingReport, setEditingReport] = useState<DistributionReport | null>(null);
+  const [isSavingReportEdit, setIsSavingReportEdit] = useState<boolean>(false);
+  const [editDokPengirimanFile, setEditDokPengirimanFile] = useState<File | null>(null);
+  const [editDokPenjemputanFile, setEditDokPenjemputanFile] = useState<File | null>(null);
+  const [editReportFormData, setEditReportFormData] = useState({
+    tanggal: todayStr,
+    driverId: '',
+    driverNamaCustom: '',
+    instansiId: '',
+    namaInstansi: '',
+    jumlahPenerimaManfaat: 0,
+    jamPengiriman: '07:30',
+    jamPenjemputan: '11:30',
+    dokPengiriman: '',
+    dokPenjemputan: '',
+    catatan: '',
+    status: 'Selesai' as 'Selesai' | 'Dalam Proses' | 'Dibatalkan',
+  });
+
   const fetchDriversFromPetugas = async (showToastFeedback = false, tokenOverride?: string) => {
     const activeToken = tokenOverride || distribusiSession?.token;
     if (!tokenOverride && !hasDistribusiAccess) return;
@@ -1448,6 +1468,199 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
+  const handleOpenEditReportModal = (rep: DistributionReport) => {
+    const matchedDriver = drivers.find(
+      (d) =>
+        (rep.driverId && d.id === rep.driverId) ||
+        d.nama.trim().toLowerCase() === String(rep.driverNama || '').trim().toLowerCase()
+    );
+    const matchedLocation = locations.find(
+      (l) =>
+        (rep.instansiId && l.id === rep.instansiId) ||
+        l.namaInstansi.trim().toLowerCase() === String(rep.namaInstansi || '').trim().toLowerCase()
+    );
+
+    setEditDokPengirimanFile(null);
+    setEditDokPenjemputanFile(null);
+    setEditReportFormData({
+      tanggal: rep.tanggal || todayStr,
+      driverId: matchedDriver ? matchedDriver.id : rep.driverNama ? '__CUSTOM__' : '',
+      driverNamaCustom: rep.driverNama || '',
+      instansiId: matchedLocation ? matchedLocation.id : '__CUSTOM__',
+      namaInstansi: matchedLocation ? matchedLocation.namaInstansi : rep.namaInstansi || '',
+      jumlahPenerimaManfaat: Number(rep.jumlahPenerimaManfaat) || 0,
+      jamPengiriman: rep.jamPengiriman || '07:30',
+      jamPenjemputan: rep.jamPenjemputan || '11:30',
+      dokPengiriman: rep.dokPengiriman || '',
+      dokPenjemputan: rep.dokPenjemputan || '',
+      catatan: rep.catatan || '',
+      status: (rep.status as 'Selesai' | 'Dalam Proses' | 'Dibatalkan') || 'Selesai',
+    });
+    setEditingReport(rep);
+  };
+
+  const handleEditReportImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    field: 'dokPengiriman' | 'dokPenjemputan'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('Ukuran foto maksimal 15MB.', 'error');
+      return;
+    }
+
+    if (field === 'dokPengiriman') {
+      setEditDokPengirimanFile(file);
+    } else {
+      setEditDokPenjemputanFile(file);
+    }
+
+    try {
+      const compressed = await compressImageByMaxWidthToJpeg(file, 800, 0.8);
+      setEditReportFormData((prev) => ({ ...prev, [field]: compressed.dataUrl }));
+      showToast(`Foto berhasil dikompres (${compressed.sizeKb} KB).`, 'info');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memproses kompresi foto.', 'error');
+    }
+  };
+
+  const handleSaveReportEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingReport) return;
+
+    const selectedDriver =
+      editReportFormData.driverId && editReportFormData.driverId !== '__CUSTOM__'
+        ? drivers.find((d) => d.id === editReportFormData.driverId)
+        : undefined;
+    const distributorNama =
+      selectedDriver?.nama?.trim() || editReportFormData.driverNamaCustom.trim();
+    const namaInstansi = editReportFormData.namaInstansi.trim();
+
+    if (!editReportFormData.tanggal) {
+      showToast('Tanggal pengiriman wajib diisi.', 'error');
+      return;
+    }
+    if (!distributorNama) {
+      showToast('Silakan pilih Distributor / Driver.', 'error');
+      return;
+    }
+    if (!namaInstansi) {
+      showToast('Nama Sekolah / Instansi wajib diisi.', 'error');
+      return;
+    }
+
+    setIsSavingReportEdit(true);
+    try {
+      const [compressedPengiriman, compressedPenjemputan] = await Promise.all([
+        prepareCompressedDistributionPhoto(editDokPengirimanFile, editReportFormData.dokPengiriman),
+        prepareCompressedDistributionPhoto(editDokPenjemputanFile, editReportFormData.dokPenjemputan),
+      ]);
+
+      const finalDokPengiriman = compressedPengiriman?.dataUrl || editReportFormData.dokPengiriman || '';
+      const finalDokPenjemputan = compressedPenjemputan?.dataUrl || editReportFormData.dokPenjemputan || '';
+
+      const driverKendaraan = selectedDriver
+        ? [
+            selectedDriver.kendaraan,
+            selectedDriver.platNomor && selectedDriver.platNomor !== '-' ? selectedDriver.platNomor : '',
+          ]
+            .filter(Boolean)
+            .join(' • ') || 'Armada Distribusi'
+        : editingReport.driverKendaraan || distributorNama;
+
+      const payload = {
+        tanggal: editReportFormData.tanggal,
+        driverId: selectedDriver?.id || editingReport.driverId || 'DRV-GENERAL',
+        distributor: distributorNama,
+        armada: distributorNama,
+        driverNama: distributorNama,
+        driverFoto: selectedDriver?.foto ?? editingReport.driverFoto ?? '',
+        driverKendaraan,
+        instansiId:
+          editReportFormData.instansiId && editReportFormData.instansiId !== '__CUSTOM__'
+            ? editReportFormData.instansiId
+            : editingReport.instansiId || '',
+        sekolah: namaInstansi,
+        namaInstansi,
+        porsi: Number(editReportFormData.jumlahPenerimaManfaat) || 0,
+        jumlahPenerimaManfaat: Number(editReportFormData.jumlahPenerimaManfaat) || 0,
+        jam_kirim: editReportFormData.jamPengiriman,
+        jamPengiriman: editReportFormData.jamPengiriman,
+        jam_jemput: editReportFormData.jamPenjemputan,
+        jamPenjemputan: editReportFormData.jamPenjemputan,
+        foto_pengiriman: finalDokPengiriman,
+        dokPengiriman: finalDokPengiriman,
+        foto_penjemputan: finalDokPenjemputan,
+        dokPenjemputan: finalDokPenjemputan,
+        catatan: editReportFormData.catatan.trim(),
+        status: editReportFormData.status,
+      };
+
+      const res = await fetch(`/api/laporan-distribusi/${encodeURIComponent(editingReport.id)}`, {
+        method: 'PUT',
+        headers: getDistribusiHeaders(distribusiSession?.token, {
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify(payload),
+      });
+
+      const rawText = await res.text();
+      let json: any = null;
+      try {
+        json = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        json = null;
+      }
+
+      if (res.status === 401) {
+        if (distribusiSession) {
+          const expiredMsg =
+            json?.message ||
+            'Sesi ID Petugas telah berakhir. Silakan masuk kembali menggunakan ID Petugas.';
+          setEditingReport(null);
+          setDistribusiSession(null);
+          setGateError(expiredMsg);
+          showToast(expiredMsg, 'error');
+        } else {
+          showToast(
+            json?.message || 'Sesi Admin Penuh tidak valid atau telah berakhir.',
+            'error'
+          );
+        }
+        return;
+      }
+
+      if (res.ok && json?.success && json?.data) {
+        const updatedReport: DistributionReport = {
+          ...editingReport,
+          ...json.data,
+          dokPengiriman: finalDokPengiriman,
+          dokPenjemputan: finalDokPenjemputan,
+        };
+        setReports((prev) =>
+          prev.map((r) => (r.id === editingReport.id ? updatedReport : r))
+        );
+        setSelectedReportDetail((prev) =>
+          prev && prev.id === editingReport.id ? updatedReport : prev
+        );
+        setEditingReport(null);
+        setEditDokPengirimanFile(null);
+        setEditDokPenjemputanFile(null);
+        showToast(`Laporan ${namaInstansi} berhasil diperbarui.`, 'success');
+      } else {
+        showToast(
+          json?.message || json?.error || `Gagal memperbarui laporan (HTTP ${res.status}).`,
+          'error'
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Terjadi kesalahan saat memperbarui laporan distribusi.', 'error');
+    } finally {
+      setIsSavingReportEdit(false);
+    }
+  };
+
   // Sample Presets for Documentation Photos (local CORS-safe Canvas JPEG max 800px, quality 0.75)
   const setSamplePhoto = (field: 'dokPengiriman' | 'dokPenjemputan', type: 'pengiriman' | 'penjemputan') => {
     try {
@@ -1968,6 +2181,14 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     ? 'Menyiapkan...'
                     : 'Bagikan ke WA / Unduh Foto'}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenEditReportModal(selectedReportDetail)}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Edit className="w-3.5 h-3.5" />
+                <span>Edit</span>
               </button>
               <button
                 type="button"
@@ -2965,6 +3186,15 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                             >
                               <Eye className="w-4 h-4" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditReportModal(rep)}
+                              className="p-1.5 text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-slate-800 rounded-lg transition cursor-pointer"
+                              title={`Edit Laporan ${rep.namaInstansi}`}
+                              aria-label={`Edit Laporan ${rep.namaInstansi}`}
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
                             {user && (
                               <button
                                 type="button"
@@ -3529,6 +3759,325 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   className="w-full sm:w-auto min-h-[44px] px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md cursor-pointer"
                 >
                   Simpan Driver
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT LAPORAN DISTRIBUSI PER LEMBAGA */}
+      {/* ========================================================================= */}
+      {editingReport && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="bg-amber-600 dark:bg-amber-700 p-4 text-white flex items-center justify-between shrink-0">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-100 block">
+                  Edit Laporan Distribusi #{editingReport.id}
+                </span>
+                <h3 className="font-bold text-base truncate">
+                  {editingReport.namaInstansi}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingReport(null)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Tutup Modal Edit Laporan"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveReportEdit} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Tanggal Pengiriman <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={editReportFormData.tanggal}
+                    onChange={(e) =>
+                      setEditReportFormData((prev) => ({ ...prev, tanggal: e.target.value }))
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Distributor / Driver <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={editReportFormData.driverId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const drv = drivers.find((d) => d.id === val);
+                      setEditReportFormData((prev) => ({
+                        ...prev,
+                        driverId: val,
+                        driverNamaCustom: drv ? drv.nama : prev.driverNamaCustom,
+                      }));
+                    }}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                    required
+                  >
+                    <option value="">-- Pilih Distributor / Driver --</option>
+                    {editReportFormData.driverId === '__CUSTOM__' &&
+                      editReportFormData.driverNamaCustom && (
+                        <option value="__CUSTOM__">
+                          {editReportFormData.driverNamaCustom} (Data Tersimpan)
+                        </option>
+                      )}
+                    {drivers
+                      .filter((drv) => Boolean(drv.nama && drv.nama.trim()))
+                      .map((drv) => (
+                        <option key={drv.id} value={drv.id}>
+                          {drv.nama}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Sekolah / Instansi Sasaran <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={editReportFormData.instansiId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const loc = locations.find((l) => l.id === val);
+                      if (loc) {
+                        const { count } = getBeneficiaryCountForLocation(loc);
+                        setEditReportFormData((prev) => ({
+                          ...prev,
+                          instansiId: loc.id,
+                          namaInstansi: loc.namaInstansi,
+                          jumlahPenerimaManfaat: count > 0 ? count : prev.jumlahPenerimaManfaat,
+                        }));
+                      } else {
+                        setEditReportFormData((prev) => ({
+                          ...prev,
+                          instansiId: val,
+                        }));
+                      }
+                    }}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                    required
+                  >
+                    {editReportFormData.instansiId === '__CUSTOM__' &&
+                      editReportFormData.namaInstansi && (
+                        <option value="__CUSTOM__">
+                          {editReportFormData.namaInstansi}
+                        </option>
+                      )}
+                    {locations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.namaInstansi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Jumlah Penerima Manfaat (Porsi) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editReportFormData.jumlahPenerimaManfaat}
+                    onChange={(e) =>
+                      setEditReportFormData((prev) => ({
+                        ...prev,
+                        jumlahPenerimaManfaat: parseInt(e.target.value, 10) || 0,
+                      }))
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Jam Pengiriman
+                  </label>
+                  <input
+                    type="time"
+                    value={editReportFormData.jamPengiriman}
+                    onChange={(e) =>
+                      setEditReportFormData((prev) => ({ ...prev, jamPengiriman: e.target.value }))
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Jam Penjemputan
+                  </label>
+                  <input
+                    type="time"
+                    value={editReportFormData.jamPenjemputan}
+                    onChange={(e) =>
+                      setEditReportFormData((prev) => ({ ...prev, jamPenjemputan: e.target.value }))
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                    Status Laporan
+                  </label>
+                  <select
+                    value={editReportFormData.status}
+                    onChange={(e) =>
+                      setEditReportFormData((prev) => ({
+                        ...prev,
+                        status: e.target.value as 'Selesai' | 'Dalam Proses' | 'Dibatalkan',
+                      }))
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                  >
+                    <option value="Selesai">Selesai</option>
+                    <option value="Dalam Proses">Dalam Proses</option>
+                    <option value="Dibatalkan">Dibatalkan</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Edit Dokumentasi Pengiriman & Penjemputan */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50/50 dark:bg-slate-800/40">
+                  <span className="block font-bold text-slate-700 dark:text-slate-200 mb-2">
+                    1. Dokumentasi Pengiriman
+                  </span>
+                  {isSafeImageSrc(editReportFormData.dokPengiriman) ? (
+                    <div className="relative rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 h-32 bg-slate-900">
+                      <img
+                        src={editReportFormData.dokPengiriman}
+                        alt="Foto Pengiriman"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDokPengirimanFile(null);
+                          setEditReportFormData((prev) => ({ ...prev, dokPengiriman: '' }));
+                        }}
+                        className="absolute top-1.5 right-1.5 bg-rose-600 text-white p-1 rounded-md shadow hover:bg-rose-700 transition cursor-pointer"
+                        title="Hapus Foto Pengiriman"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-blue-50/50 dark:hover:bg-slate-800 transition p-3 text-center">
+                      <Camera className="w-6 h-6 text-slate-400 mb-1" />
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Upload Foto Pengiriman
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handleEditReportImageUpload(e, 'dokPengiriman')}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50/50 dark:bg-slate-800/40">
+                  <span className="block font-bold text-slate-700 dark:text-slate-200 mb-2">
+                    2. Dokumentasi Penjemputan
+                  </span>
+                  {isSafeImageSrc(editReportFormData.dokPenjemputan) ? (
+                    <div className="relative rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 h-32 bg-slate-900">
+                      <img
+                        src={editReportFormData.dokPenjemputan}
+                        alt="Foto Penjemputan"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDokPenjemputanFile(null);
+                          setEditReportFormData((prev) => ({ ...prev, dokPenjemputan: '' }));
+                        }}
+                        className="absolute top-1.5 right-1.5 bg-rose-600 text-white p-1 rounded-md shadow hover:bg-rose-700 transition cursor-pointer"
+                        title="Hapus Foto Penjemputan"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-blue-50/50 dark:hover:bg-slate-800 transition p-3 text-center">
+                      <Camera className="w-6 h-6 text-slate-400 mb-1" />
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Upload Foto Penjemputan
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handleEditReportImageUpload(e, 'dokPenjemputan')}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
+                  Catatan Operasional
+                </label>
+                <textarea
+                  rows={2}
+                  value={editReportFormData.catatan}
+                  onChange={(e) =>
+                    setEditReportFormData((prev) => ({ ...prev, catatan: e.target.value }))
+                  }
+                  placeholder="Catatan tambahan pengantaran atau penjemputan..."
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingReport(null)}
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl font-semibold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingReportEdit}
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl font-bold shadow-md inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isSavingReportEdit ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>Simpan Perubahan</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
