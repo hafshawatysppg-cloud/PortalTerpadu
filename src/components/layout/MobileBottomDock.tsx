@@ -22,6 +22,7 @@ import {
   Database,
   Settings,
   ChevronRight,
+  LogOut,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -190,7 +191,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onNavigate,
   checkAccess,
 }) => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
 
   const visibleCoreDockItems = React.useMemo(
@@ -339,6 +340,31 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 })
               )}
             </div>
+
+            {user && (
+              <div className="px-4 py-3 pb-[calc(0.9rem+env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {user.nama}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {user.role}{user.divisi ? ` • ${user.divisi}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    setIsMoreOpen(false);
+                    onNavigate('/');
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

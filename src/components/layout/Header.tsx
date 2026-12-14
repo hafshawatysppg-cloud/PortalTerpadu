@@ -453,8 +453,9 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => {
                           logout();
                           setIsProfileOpen(false);
+                          onNavigate('/');
                         }}
-                        className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
+                        className="w-full min-h-[44px] px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
                         <LogOut className="w-4 h-4" /> Logout
                       </button>
