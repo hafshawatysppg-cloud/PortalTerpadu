@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   Users, 
   Activity, 
-  ArrowUpRight, 
   Star, 
   Calendar, 
   Bell, 
@@ -259,44 +258,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     setModalNote('');
   };
 
-  const quickBentoModules = [
-    {
-      title: 'Master Menu',
-      metric: 'Resep & Jadwal',
-      desc: 'Susunan menu harian SPPG',
-      path: '/master-menu',
-      accent: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800',
-    },
-    {
-      title: 'Siklus Menu AKG',
-      metric: 'TKPI + Serat',
-      desc: 'Kalkulator gizi per porsi',
-      path: '/siklus-menu',
-      accent: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800',
-    },
-    {
-      title: 'Laporan Distribusi',
-      metric: 'Ompreng & Driver',
-      desc: 'Serah terima & penjemputan',
-      path: '/laporan-distribusi',
-      accent: 'text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700',
-    },
-    {
-      title: 'Monitoring Suhu',
-      metric: 'CCP ≥ 75°C',
-      desc: 'Pengolahan & masuk ompreng',
-      path: '/monitoring-suhu',
-      accent: 'text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700',
-    },
-    {
-      title: 'Keuangan Akuntan',
-      metric: 'RAB & Realisasi',
-      desc: 'Bahan baku, gaji & kas',
-      path: '/akuntan',
-      accent: 'text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700',
-    },
-  ];
-
   return (
     <div className="space-y-5 w-full pb-6">
       {quickToast && (
@@ -352,33 +313,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <span>Cetak Rekap Dashboard</span>
           </button>
         </div>
-      </div>
-
-      {/* Bento Quick Module Strip (Adapts cleanly up to 5 columns on Ultrawide 2xl) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5 gap-4 print:hidden">
-        {quickBentoModules.map((mod) => (
-          <button
-            key={mod.path}
-            type="button"
-            onClick={() => onNavigate(mod.path)}
-            className="text-left bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/60 rounded-2xl p-4 shadow-2xs hover:shadow-sm transition-all flex flex-col justify-between gap-2.5 cursor-pointer group"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                {mod.title}
-              </span>
-              <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors shrink-0" />
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${mod.accent}`}>
-                {mod.metric}
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {mod.desc}
-              </span>
-            </div>
-          </button>
-        ))}
       </div>
 
       {/* Absensi Petugas Publik (Scan Wajah + GPS Radius 15 Meter) */}

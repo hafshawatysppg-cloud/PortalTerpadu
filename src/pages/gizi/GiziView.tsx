@@ -174,7 +174,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         } catch {
           // ignore offline API fallback
         }
-        triggerToast('Data Master Menu berhasil diperbarui!');
+        triggerToast('Data Master Menu berhasil diperbarui & tersinkron ke Uji Organoleptik!');
       } else {
         const created = await createMasterMenuDoc({
           tanggalPelaksanaan: menuTanggalPelaksanaan,
@@ -189,8 +189,11 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
         } catch {
           // ignore offline API fallback
         }
-        triggerToast('Data Master Menu baru berhasil disimpan!');
+        triggerToast('Data Master Menu baru berhasil disimpan & tercatat di Uji Organoleptik!');
       }
+      window.dispatchEvent(
+        new CustomEvent('sppg-mysql-collection-refresh', { detail: { collection: 'organoleptik' } })
+      );
       setIsModalOpen(false);
     } catch (err: any) {
       console.error('Gagal menyimpan Master Menu:', err);
@@ -536,6 +539,21 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
       };
     }
 
+    if (currentPath.includes('/gizi/organoleptik')) {
+      return {
+        key: 'organoleptik',
+        title: 'Riwayat & Cetak Uji Organoleptik',
+        badge: 'UJI ORGANOLEPTIK',
+        icon: Soup,
+        color: 'emerald',
+        breadcrumbs: ['GIZI', 'UJI ORGANOLEPTIK'],
+        description: 'Riwayat dan lembar cetak A4 Checklist Uji Organoleptik yang tersimpan otomatis dari setiap menu yang diinput di Master Menu.',
+        kpis: [],
+        columns: [],
+        rows: []
+      };
+    }
+
     // Default overview for /gizi
     return {
       key: 'gizi-overview',
@@ -654,12 +672,12 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
             ? 'Menu Baru'
             : isSuhuPengolahan
             ? 'Form Suhu'
-            : config.key === 'siklus-menu' || isMakananCetakLaporan
+            : config.key === 'siklus-menu' || isMakananCetakLaporan || isOrganoleptik
             ? undefined
             : 'Input Baru'
         }
         onAddNew={
-          config.key === 'siklus-menu' || isMakananCetakLaporan
+          config.key === 'siklus-menu' || isMakananCetakLaporan || isOrganoleptik
             ? undefined
             : () => {
                 if (isSuhuPengolahan) {
@@ -867,7 +885,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
-            {!isMakananCetakLaporan && config.key !== 'siklus-menu' && (
+            {!isMakananCetakLaporan && !isOrganoleptik && config.key !== 'siklus-menu' && (
               <button
                 onClick={() => {
                   if (isSuhuPengolahan) {
@@ -935,7 +953,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                   )}
                 </div>
               </div>
-            ) : !isMakananCetakLaporan && config.key !== 'siklus-menu' ? (
+            ) : !isMakananCetakLaporan && !isOrganoleptik && config.key !== 'siklus-menu' ? (
               <>
                 <button
                   onClick={() => triggerToast(`Data laporan ${config.badge} berhasil diekspor!`)}
@@ -1160,7 +1178,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
 
       {/* Main Content Section */}
       {isOrganoleptik ? (
-        <OrganoleptikView masterMenus={masterMenus} />
+        <OrganoleptikView masterMenus={masterMenus} onNavigate={onNavigate} />
       ) : isMakananCetakLaporan ? (
         <LaporanMakananView
           currentPath={currentPath}

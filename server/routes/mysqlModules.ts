@@ -12,12 +12,17 @@ import {
   syncDeleteDoc,
   syncSaveDoc,
 } from '../services/syncService';
+import {
+  markOrganoleptikDeleted,
+  syncAllMasterMenusToOrganoleptikIfNeeded,
+} from '../services/organoleptikSyncService';
 
 function buildModuleCrudRouter(options: {
   tableName: string;
   fallbackCollection: string;
   idPrefix: string;
   label: string;
+  onBeforeList?: () => Promise<void>;
   onAfterSave?: (record: Record<string, any>) => Promise<void>;
   onAfterDelete?: (id: string) => Promise<void>;
 }) {
@@ -26,6 +31,9 @@ function buildModuleCrudRouter(options: {
 
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     try {
+      if (options.onBeforeList) {
+        await options.onBeforeList();
+      }
       const tanggal = typeof req.query.tanggal === 'string' ? req.query.tanggal : undefined;
       const kategori = typeof req.query.kategori === 'string' ? req.query.kategori : undefined;
       const status = typeof req.query.status === 'string' ? req.query.status : undefined;
@@ -312,6 +320,12 @@ export const organoleptikRouter = buildModuleCrudRouter({
   fallbackCollection: 'organoleptik_v1',
   idPrefix: 'ORG',
   label: 'Uji Organoleptik',
+  onBeforeList: async () => {
+    await syncAllMasterMenusToOrganoleptikIfNeeded();
+  },
+  onAfterDelete: async (id: string) => {
+    await markOrganoleptikDeleted(id);
+  },
 });
 
 export const keuanganTransaksiRouter = buildModuleCrudRouter({

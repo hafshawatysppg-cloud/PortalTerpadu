@@ -8,7 +8,12 @@ import {
   sanitizeMysqlImageUrl,
 } from '../db';
 import { requireAuth } from '../middleware/auth';
-import { syncSaveDoc, syncDeleteDoc } from '../services/syncService';
+import {
+  syncSaveDoc,
+  syncDeleteDoc,
+  saveCollectionSnapshot,
+} from '../services/syncService';
+import { syncMasterMenuToOrganoleptik } from '../services/organoleptikSyncService';
 
 // In-memory fallback stores for local development without MySQL
 let tkpiMemoryStore = [...DEFAULT_TKPI_SEED_ROWS];
@@ -247,7 +252,9 @@ masterMenuRouter.post('/', requireAuth, async (req: Request, res: Response): Pro
     } else {
       masterMenuMemoryStore.unshift(record);
     }
+    saveCollectionSnapshot('master_menus', masterMenuMemoryStore);
     await syncSaveDoc('master_menus', id, record);
+    await syncMasterMenuToOrganoleptik(record);
 
     res.status(201).json({ success: true, data: record });
   } catch (err: any) {
@@ -287,7 +294,9 @@ masterMenuRouter.put('/:id', requireAuth, async (req: Request, res: Response): P
     } else {
       masterMenuMemoryStore.unshift(record);
     }
+    saveCollectionSnapshot('master_menus', masterMenuMemoryStore);
     await syncSaveDoc('master_menus', id, record);
+    await syncMasterMenuToOrganoleptik(record);
 
     res.json({ success: true, data: record });
   } catch (err: any) {
