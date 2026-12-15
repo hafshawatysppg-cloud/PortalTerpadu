@@ -55,6 +55,7 @@ import {
 } from '../../utils/nutritionCalculator';
 import { TkpiManagerModal, fetchTkpiDatabase } from './TkpiManagerModal';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
+import { IngredientAutocomplete, AutocompleteOption } from './IngredientAutocomplete';
 
 export interface SiklusIngredientRow {
   id: string;
@@ -570,6 +571,74 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     }
   };
 
+  const tkpiAutocompleteOptions = useMemo<AutocompleteOption<BahanTkpiItem>[]>(() => {
+    return tkpiList.map((item) => ({
+      id: item.id,
+      label: item.namaBahan,
+      category: item.kategori,
+      meta: `BDD ${item.bddPersen}% · ${item.energiKkal} kkal · P ${item.proteinG}g · Serat ${item.seratG}g / 100g`,
+      searchText: `${item.kategori} serat ${item.seratG}`,
+      data: item,
+    }));
+  }, [tkpiList]);
+
+  const handleSelectTkpiForRow = (rowId: string, tkpi: BahanTkpiItem) => {
+    if (isLocked) return;
+    const targetRow = localPorsiKecil.find((r) => r.id === rowId);
+    const pairKey = targetRow?.pairKey;
+
+    setLocalPorsiKecil((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const base = {
+          ...r,
+          bahanMasakan: tkpi.namaBahan,
+          tkpiId: tkpi.id,
+          bddPersen: tkpi.bddPersen,
+        };
+        return applyTkpiCalcToRow(base, tkpi, {
+          beratBersih: base.beratBersih,
+          bddPersen: tkpi.bddPersen,
+        });
+      })
+    );
+
+    setLocalPorsiBesar((prev) => {
+      const syncRow = (r: SiklusIngredientRow): SiklusIngredientRow => {
+        const base = {
+          ...r,
+          bahanMasakan: tkpi.namaBahan,
+          tkpiId: tkpi.id,
+          bddPersen: tkpi.bddPersen,
+        };
+        return applyTkpiCalcToRow(base, tkpi, {
+          beratBersih: base.beratBersih,
+          bddPersen: tkpi.bddPersen,
+        });
+      };
+
+      if (pairKey) {
+        return prev.map((r) => (r.pairKey === pairKey ? syncRow(r) : r));
+      }
+      if (targetRow) {
+        const sameDishKecil = localPorsiKecil.filter((r) => r.namaMasakan === targetRow.namaMasakan);
+        const indexInDish = sameDishKecil.findIndex((r) => r.id === rowId);
+        let countInDish = 0;
+        return prev.map((r) => {
+          if (r.namaMasakan === targetRow.namaMasakan) {
+            if (countInDish === indexInDish) {
+              countInDish++;
+              return syncRow(r);
+            }
+            countInDish++;
+          }
+          return r;
+        });
+      }
+      return prev;
+    });
+  };
+
   const handleUpdateCustomField = (
     portion: 'porsiKecil' | 'porsiBesar',
     id: string,
@@ -982,7 +1051,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                 <th className="py-2 px-3 border-r border-slate-200 dark:border-slate-700 w-36 whitespace-nowrap">
                   Nama Masakan
                 </th>
-                <th className="py-2 px-3 border-r border-slate-200 dark:border-slate-700 min-w-[140px]">
+                <th className="py-2 px-3 border-r border-slate-200 dark:border-slate-700 min-w-[210px]">
                   Nama Bahan {!isPorsiKecil && <span className="text-[10px] text-emerald-600 font-medium">(Otomatis)</span>}
                 </th>
                 <th className="py-2 px-2 border-r border-slate-200 dark:border-slate-700 text-right w-24 whitespace-nowrap">
@@ -1066,15 +1135,18 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
                             {row.bahanMasakan || '-'}
                           </span>
                         ) : isPorsiKecil ? (
-                          <input
-                            type="text"
-                            list="tkpi-bahan-options"
+                          <IngredientAutocomplete<BahanTkpiItem>
                             value={row.bahanMasakan}
-                            onChange={(e) =>
-                              handleUpdateRow('porsiKecil', row.id, 'bahanMasakan', e.target.value)
+                            options={tkpiAutocompleteOptions}
+                            onChange={(nextVal) =>
+                              handleUpdateRow('porsiKecil', row.id, 'bahanMasakan', nextVal)
                             }
-                            placeholder="Ketik / pilih TKPI..."
-                            className="w-full px-2 py-1 bg-transparent hover:bg-white dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 border border-transparent focus:border-emerald-400 rounded text-slate-800 dark:text-slate-200 font-medium outline-none transition-all"
+                            onSelect={(opt) => handleSelectTkpiForRow(row.id, opt.data)}
+                            onClear={() =>
+                              handleUpdateRow('porsiKecil', row.id, 'bahanMasakan', '')
+                            }
+                            placeholder="Ketik / cari bahan TKPI..."
+                            ariaLabel={`Cari bahan masakan untuk ${row.namaMasakan || 'menu'}`}
                           />
                         ) : (
                           <div className="flex items-center gap-1.5 px-2 py-1 text-slate-800 dark:text-slate-200 font-medium">
@@ -1780,15 +1852,6 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
           </div>
         </div>
       )}
-
-      {/* Shared TKPI Datalist for fast ingredient lookup */}
-      <datalist id="tkpi-bahan-options">
-        {tkpiList.map((item) => (
-          <option key={item.id} value={item.namaBahan}>
-            {item.kategori} • BDD {item.bddPersen}% • {item.energiKkal} kkal / 100g • Serat {item.seratG}g
-          </option>
-        ))}
-      </datalist>
 
       {/* Modal: Kelola Master Bahan TKPI */}
       <TkpiManagerModal

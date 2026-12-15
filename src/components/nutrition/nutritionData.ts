@@ -9,6 +9,12 @@ export interface MultiGroupIngredientItem {
   satuan: string;
   pembulatan: number | string;
   hargaPerKg?: number;
+  tkpiId?: string;
+  energiPer100g?: number;
+  proteinPer100g?: number;
+  lemakPer100g?: number;
+  karbohidratPer100g?: number;
+  seratPer100g?: number;
 }
 
 export const INITIAL_PDF_INGREDIENTS: MultiGroupIngredientItem[] = [

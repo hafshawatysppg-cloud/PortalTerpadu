@@ -9,6 +9,7 @@ import {
   mysqlDaftarPetugas,
   mysqlAbsensiPetugas,
   mysqlLokasiSppg,
+  mysqlMasterBahan,
   pingMysql,
 } from '../db';
 
@@ -762,8 +763,27 @@ export async function initFirestoreSync(force = false) {
         const extraLocal = dbStore.absensiPetugasRecords.filter((a) => !existingIds.has(a.id));
         dbStore.absensiPetugasRecords = [...mysqlAbs, ...extraLocal];
       }
+
+      const mysqlBahanList = await mysqlMasterBahan.list();
+      if (Array.isArray(mysqlBahanList) && mysqlBahanList.length > 0) {
+        const mysqlNorms = new Set(
+          mysqlBahanList.map((b) => b.namaBahan.trim().replace(/\s+/g, ' ').toLowerCase())
+        );
+        const missingLocal = dbStore.masterBahanPangan.filter(
+          (b) => !mysqlNorms.has(b.namaBahan.trim().replace(/\s+/g, ' ').toLowerCase())
+        );
+        if (missingLocal.length > 0) {
+          const synced = await mysqlMasterBahan.bulkUpsert(missingLocal, 'skip');
+          dbStore.masterBahanPangan = synced.items;
+        } else {
+          dbStore.masterBahanPangan = mysqlBahanList;
+        }
+      } else if (dbStore.masterBahanPangan.length > 0) {
+        const seeded = await mysqlMasterBahan.bulkUpsert(dbStore.masterBahanPangan, 'skip');
+        dbStore.masterBahanPangan = seeded.items;
+      }
     } catch (tableErr: any) {
-      console.warn('[MySQL Sync] Notice tabel petugas/absensi:', tableErr?.message || tableErr);
+      console.warn('[MySQL Sync] Notice tabel petugas/absensi/master_bahan:', tableErr?.message || tableErr);
     }
 
     dbStore.sanitizeCategories();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Calculator, 
   UtensilsCrossed, 
@@ -42,8 +42,13 @@ import {
   WalletCards,
   Coins,
   AlertCircle,
-  Utensils
+  Utensils,
+  Upload,
+  Pencil,
+  ArrowUpAZ,
+  ArrowDownZA
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 import { 
   NutritionPlan, 
@@ -63,6 +68,11 @@ import {
 import { MultiGroupWorksheetTable } from './MultiGroupWorksheetTable';
 import { RekapBufferTable } from './RekapBufferTable';
 import { OfficialPdfPrintModal } from './OfficialPdfPrintModal';
+import {
+  BulkMasterBahanModal,
+  BulkUploadResultSummary,
+  downloadMasterBahanTemplate,
+} from './BulkMasterBahanModal';
 import { MasterMenuRecord, initialMasterMenuRecords } from '../../types/masterMenu';
 import {
   getMasterMenusSnapshot,
@@ -81,6 +91,7 @@ interface PerencanaanBahanViewProps {
 }
 
 export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ currentPath = '/perencanaan-bahan', onNavigate }) => {
+  const { token } = useAuth();
   // Determine active sub-tab based on route or state
   const getSubTabFromPath = (path: string) => {
     if (path.includes('riwayat')) return 'riwayat';
@@ -161,13 +172,33 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
   // Modals
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
   const [showAddBahanModal, setShowAddBahanModal] = useState<boolean>(false);
+  const [showBulkUploadModal, setShowBulkUploadModal] = useState<boolean>(false);
+  const [masterSearchQuery, setMasterSearchQuery] = useState<string>('');
+  const [masterSortOrder, setMasterSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [masterPage, setMasterPage] = useState<number>(1);
+  const [lastBulkSummary, setLastBulkSummary] = useState<BulkUploadResultSummary | null>(null);
+  const [editingBahan, setEditingBahan] = useState<MasterBahanPangan | null>(null);
+  const [editBahanForm, setEditBahanForm] = useState<{
+    namaBahan: string;
+    kategori: string;
+    satuanPembelian: string;
+    bddDefault: number;
+  }>({
+    namaBahan: '',
+    kategori: 'Sayuran',
+    satuanPembelian: 'Kg',
+    bddDefault: 100
+  });
+  const [isSavingEditBahan, setIsSavingEditBahan] = useState<boolean>(false);
+  const [deleteBahanTarget, setDeleteBahanTarget] = useState<MasterBahanPangan | null>(null);
+  const [isDeletingBahan, setIsDeletingBahan] = useState<boolean>(false);
   const [showPlanDetailModal, setShowPlanDetailModal] = useState<boolean>(false);
   const [selectedPlanDetail, setSelectedPlanDetail] = useState<NutritionPlan | null>(null);
 
   const [newBahanForm, setNewBahanForm] = useState<Partial<MasterBahanPangan>>({
     namaBahan: '',
     kategori: 'Sayuran',
-    satuanPembelian: 'kg',
+    satuanPembelian: 'Kg',
     satuanPerhitungan: 'gram',
     bddDefault: 100,
     hargaDasarPerKg: 15000,
@@ -628,6 +659,14 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
     setSaving(true);
     try {
+      const sanitizedIngredients = ingredients
+        .filter((item) => item.bahanPangan && item.bahanPangan.trim().length > 0)
+        .map((item, idx) => ({
+          ...item,
+          no: idx + 1,
+          bahanPangan: item.bahanPangan.trim(),
+        }));
+
       const payload = {
         tanggalPerencanaan,
         tanggalPelaksanaan,
@@ -638,7 +677,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
         keterangan,
         nutritionistName,
         kepalaSppgName,
-        ingredientsData: ingredients,
+        ingredientsData: sanitizedIngredients,
         targetCountsConfig: targetCounts,
         totalCost: totalBiayaOverall,
         totalWeightKg: totalKgOverall,
@@ -692,7 +731,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
         setNewBahanForm({
           namaBahan: '',
           kategori: 'Sayuran',
-          satuanPembelian: 'kg',
+          satuanPembelian: 'Kg',
           satuanPerhitungan: 'gram',
           bddDefault: 100,
           hargaDasarPerKg: 15000,
@@ -700,11 +739,126 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
           lokasi: 'Chiller Dapur'
         });
         fetchInitialData();
+      } else {
+        showToast(data.message || 'Gagal menambahkan bahan pangan', 'error');
       }
     } catch (err) {
       console.error('Error creating master ingredient:', err);
+      showToast('Terjadi kesalahan saat menyimpan bahan pangan', 'error');
     }
   };
+
+  const handleOpenEditMasterBahan = (item: MasterBahanPangan) => {
+    setEditingBahan(item);
+    setEditBahanForm({
+      namaBahan: item.namaBahan || '',
+      kategori: item.kategori || 'Bahan Baku',
+      satuanPembelian: item.satuanPembelian || 'Kg',
+      bddDefault: Number(item.bddDefault) || 100
+    });
+  };
+
+  const handleSaveEditMasterBahan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBahan) return;
+    const cleanNama = editBahanForm.namaBahan.trim();
+    if (!cleanNama) {
+      showToast('Nama barang wajib diisi', 'error');
+      return;
+    }
+
+    setIsSavingEditBahan(true);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`/api/v1/nutrition-plans/master/ingredients/${encodeURIComponent(editingBahan.id)}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          namaBahan: cleanNama,
+          kategori: editBahanForm.kategori.trim() || 'Bahan Baku',
+          satuanPembelian: editBahanForm.satuanPembelian.trim() || 'Kg',
+          bddDefault: Math.min(100, Math.max(1, Number(editBahanForm.bddDefault) || 100))
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (Array.isArray(data.list)) {
+          setMasterBahan(data.list);
+        } else if (data.data) {
+          setMasterBahan((prev) => prev.map((b) => (b.id === editingBahan.id ? data.data : b)));
+        }
+        setEditingBahan(null);
+        showToast('Data bahan pangan berhasil diperbarui!', 'success');
+      } else {
+        showToast(data.message || 'Gagal memperbarui data bahan pangan', 'error');
+      }
+    } catch (err) {
+      console.error('Error updating master ingredient:', err);
+      showToast('Terjadi kesalahan saat memperbarui bahan pangan', 'error');
+    } finally {
+      setIsSavingEditBahan(false);
+    }
+  };
+
+  const handleConfirmDeleteMasterBahan = async () => {
+    if (!deleteBahanTarget) return;
+    setIsDeletingBahan(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`/api/v1/nutrition-plans/master/ingredients/${encodeURIComponent(deleteBahanTarget.id)}`, {
+        method: 'DELETE',
+        headers
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (Array.isArray(data.list)) {
+          setMasterBahan(data.list);
+        } else {
+          setMasterBahan((prev) => prev.filter((b) => b.id !== deleteBahanTarget.id));
+        }
+        showToast(`Bahan pangan "${deleteBahanTarget.namaBahan}" berhasil dihapus.`, 'success');
+        setDeleteBahanTarget(null);
+      } else {
+        showToast(data.message || 'Gagal menghapus bahan pangan', 'error');
+      }
+    } catch (err) {
+      console.error('Error deleting master ingredient:', err);
+      showToast('Terjadi kesalahan saat menghapus bahan pangan', 'error');
+    } finally {
+      setIsDeletingBahan(false);
+    }
+  };
+
+  const MASTER_PAGE_SIZE = 50;
+  const filteredMasterBahan = useMemo(() => {
+    const q = masterSearchQuery.trim().toLowerCase();
+    const matched = q
+      ? masterBahan.filter((mb) => String(mb.namaBahan || '').toLowerCase().includes(q))
+      : [...masterBahan];
+    return matched.sort((a, b) => {
+      const cmp = String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id', {
+        sensitivity: 'base'
+      });
+      return masterSortOrder === 'asc' ? cmp : -cmp;
+    });
+  }, [masterBahan, masterSearchQuery, masterSortOrder]);
+
+  const masterTotalPages = Math.max(1, Math.ceil(filteredMasterBahan.length / MASTER_PAGE_SIZE));
+  const safeMasterPage = Math.min(masterPage, masterTotalPages);
+  const paginatedMasterBahan = useMemo(() => {
+    const start = (safeMasterPage - 1) * MASTER_PAGE_SIZE;
+    return filteredMasterBahan.slice(start, start + MASTER_PAGE_SIZE);
+  }, [filteredMasterBahan, safeMasterPage]);
 
   const foodCostPerPorsi = totalSasaranOverall > 0 ? Math.round(totalBiayaOverall / totalSasaranOverall) : 0;
   const plafonStandar = 15000;
@@ -714,7 +868,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
   const isMasterMenuSynced = Boolean(currentMasterMenuForDate && menuName.trim() === currentMasterMenuForDate.trim());
 
   return (
-    <div className="p-2 md:p-4 w-full space-y-6">
+    <div className="p-2 md:p-4 pb-24 md:pb-6 w-full space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
         <div className={`fixed bottom-24 md:bottom-6 right-4 md:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-3 backdrop-blur-md transition-all ${
@@ -1441,50 +1595,220 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
       {/* TAB CONTENT: 4. MASTER BAHAN PANGAN */}
       {activeTab === 'master-bahan' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase">
-                Master Database Bahan Pangan ({masterBahan.length} Komoditas)
+                Master Database Bahan Pangan ({masterBahan.length.toLocaleString('id-ID')} Komoditas)
               </h3>
               <p className="text-[11px] text-slate-500">
-                Data acuan BDD (Bagian Dapat Dimakan) dan satuan pembelian komoditas bahan pangan.
+                Data acuan BDD (Bagian Dapat Dimakan) dan satuan pembelian komoditas bahan pangan untuk Autocomplete Food Cost.
               </p>
             </div>
-            <button
-              onClick={() => setShowAddBahanModal(true)}
-              className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Bahan Baru</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadMasterBahanTemplate}
+                className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Unduh Template Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBulkUploadModal(true)}
+                className="min-h-[40px] px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload Massal Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddBahanModal(true)}
+                className="min-h-[40px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Bahan Baru</span>
+              </button>
+            </div>
+          </div>
+
+          {lastBulkSummary && (
+            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>
+                  Hasil Upload Massal: <strong className="tabular-nums">{lastBulkSummary.inserted}</strong> ditambahkan ·{' '}
+                  <strong className="tabular-nums">{lastBulkSummary.updated}</strong> diperbarui ·{' '}
+                  <strong className="tabular-nums">{lastBulkSummary.skipped}</strong> dilewati. Daftar bahan &amp; Autocomplete Food Cost sudah diperbarui.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLastBulkSummary(null)}
+                className="text-emerald-700 dark:text-emerald-300 hover:text-emerald-950 text-[11px] font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
+          {/* Filter Nama Barang & Sort A-Z Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={masterSearchQuery}
+                  onChange={(e) => {
+                    setMasterSearchQuery(e.target.value);
+                    setMasterPage(1);
+                  }}
+                  placeholder="Filter nama barang (misal: Beras, Telur, Ayam)..."
+                  aria-label="Filter nama barang"
+                  className="w-full min-h-[40px] pl-8 pr-8 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                />
+                {masterSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMasterSearchQuery('');
+                      setMasterPage(1);
+                    }}
+                    aria-label="Bersihkan filter nama barang"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMasterSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                  setMasterPage(1);
+                }}
+                className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                title="Ubah urutan nama barang"
+              >
+                {masterSortOrder === 'asc' ? (
+                  <>
+                    <ArrowUpAZ className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Urutan: A–Z (Ascending)</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownZA className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    <span>Urutan: Z–A (Descending)</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              Menampilkan {paginatedMasterBahan.length.toLocaleString('id-ID')} dari {filteredMasterBahan.length.toLocaleString('id-ID')} komoditas
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-slate-900">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-800 text-white dark:bg-slate-950 border-b border-slate-700 text-center">
-                  <th className="py-2.5 px-3 font-bold w-12 border-r border-slate-700">Kode</th>
-                  <th className="py-2.5 px-3 font-bold border-r border-slate-700 text-left">Nama Bahan Pangan</th>
+                  <th className="py-2.5 px-3 font-bold w-24 border-r border-slate-700">Kode</th>
+                  <th className="py-2.5 px-3 font-bold border-r border-slate-700 text-left">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMasterSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                        setMasterPage(1);
+                      }}
+                      className="inline-flex items-center gap-1.5 hover:text-emerald-300 cursor-pointer transition-colors"
+                    >
+                      <span>Nama Bahan Pangan</span>
+                      {masterSortOrder === 'asc' ? (
+                        <ArrowUpAZ className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <ArrowDownZA className="w-3.5 h-3.5 text-amber-400" />
+                      )}
+                    </button>
+                  </th>
                   <th className="py-2.5 px-3 font-bold border-r border-slate-700">Kategori</th>
                   <th className="py-2.5 px-3 font-bold border-r border-slate-700">Satuan Beli</th>
-                  <th className="py-2.5 px-3 font-bold text-center">BDD (%)</th>
+                  <th className="py-2.5 px-3 font-bold border-r border-slate-700 text-center">BDD (%)</th>
+                  <th className="py-2.5 px-3 font-bold w-36 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                {masterBahan.map((mb) => (
-                  <tr key={mb.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td className="py-2 px-3 text-center font-mono text-slate-500 border-r border-slate-200 dark:border-slate-800">{mb.id}</td>
-                    <td className="py-2 px-3 font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-800">{mb.namaBahan}</td>
-                    <td className="py-2 px-3 text-center border-r border-slate-200 dark:border-slate-800">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold">{mb.kategori}</span>
+                {paginatedMasterBahan.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 px-4 text-center text-slate-500">
+                      Tidak ada bahan pangan dengan nama barang yang sesuai filter.
                     </td>
-                    <td className="py-2 px-3 text-center border-r border-slate-200 dark:border-slate-800 uppercase font-semibold">{mb.satuanPembelian}</td>
-                    <td className="py-2 px-3 text-center font-bold text-emerald-600">{mb.bddDefault}%</td>
                   </tr>
-                ))}
+                ) : (
+                  paginatedMasterBahan.map((mb) => (
+                    <tr key={mb.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="py-2 px-3 text-center font-mono text-slate-500 border-r border-slate-200 dark:border-slate-800">{mb.id}</td>
+                      <td className="py-2 px-3 font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-800">{mb.namaBahan}</td>
+                      <td className="py-2 px-3 text-center border-r border-slate-200 dark:border-slate-800">
+                        <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 font-semibold">{mb.kategori}</span>
+                      </td>
+                      <td className="py-2 px-3 text-center border-r border-slate-200 dark:border-slate-800 font-semibold">{mb.satuanPembelian}</td>
+                      <td className="py-2 px-3 text-center font-bold text-emerald-600 tabular-nums border-r border-slate-200 dark:border-slate-800">{mb.bddDefault}%</td>
+                      <td className="py-2 px-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditMasterBahan(mb)}
+                            className="min-h-[34px] px-2.5 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title={`Edit ${mb.namaBahan}`}
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteBahanTarget(mb)}
+                            className="min-h-[34px] px-2.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title={`Hapus ${mb.namaBahan}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Hapus</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
+
+          {masterTotalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                Halaman {safeMasterPage} dari {masterTotalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safeMasterPage <= 1}
+                  onClick={() => setMasterPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[36px] px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Sebelumnya
+                </button>
+                <button
+                  type="button"
+                  disabled={safeMasterPage >= masterTotalPages}
+                  onClick={() => setMasterPage((p) => Math.min(masterTotalPages, p + 1))}
+                  className="min-h-[36px] px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1496,6 +1820,23 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
         targetCounts={targetCounts}
         menuName={menuName}
         tanggalPelaksanaan={tanggalPelaksanaan}
+      />
+
+      {/* Bulk Excel Upload Modal for Master Bahan Pangan */}
+      <BulkMasterBahanModal
+        isOpen={showBulkUploadModal}
+        onClose={() => setShowBulkUploadModal(false)}
+        existingMasterBahan={masterBahan}
+        onUploadSuccess={(updatedList, summary) => {
+          setMasterBahan(updatedList);
+          setMasterPage(1);
+          setLastBulkSummary(summary);
+          showToast(
+            `Upload selesai: ${summary.inserted} ditambahkan, ${summary.updated} diperbarui, ${summary.skipped} dilewati.`,
+            'success'
+          );
+          void fetchInitialData();
+        }}
       />
 
       {/* Modal Tambah Master Bahan */}
@@ -1529,7 +1870,19 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">Satuan Beli</label>
+                  <input
+                    type="text"
+                    required
+                    value={newBahanForm.satuanPembelian || ''}
+                    onChange={(e) => setNewBahanForm({ ...newBahanForm, satuanPembelian: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                    placeholder="Kg / Papan / Pcs"
+                  />
+                </div>
+
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 mb-1">Kategori</label>
                   <select
@@ -1537,6 +1890,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                     onChange={(e) => setNewBahanForm({ ...newBahanForm, kategori: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
                   >
+                    <option value="Bahan Baku">Bahan Baku</option>
                     <option value="Sembako">Sembako</option>
                     <option value="Lauk Pauk">Lauk Pauk</option>
                     <option value="Lauk Nabati">Lauk Nabati</option>
@@ -1577,6 +1931,167 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Edit Master Bahan Pangan */}
+      {editingBahan && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Edit Bahan Pangan
+                </h3>
+                <p className="text-[11px] text-slate-500 font-mono">{editingBahan.id}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingBahan(null)}
+                disabled={isSavingEditBahan}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-xl cursor-pointer"
+                aria-label="Tutup Modal Edit"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditMasterBahan} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-600 dark:text-slate-400 mb-1">Nama Barang</label>
+                <input
+                  type="text"
+                  required
+                  value={editBahanForm.namaBahan}
+                  onChange={(e) => setEditBahanForm({ ...editBahanForm, namaBahan: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                  placeholder="Contoh: Beras Medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">Satuan Beli</label>
+                  <input
+                    type="text"
+                    required
+                    value={editBahanForm.satuanPembelian}
+                    onChange={(e) => setEditBahanForm({ ...editBahanForm, satuanPembelian: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                    placeholder="Kg / Papan"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">Kategori</label>
+                  <input
+                    type="text"
+                    required
+                    list="master-bahan-kategori-list"
+                    value={editBahanForm.kategori}
+                    onChange={(e) => setEditBahanForm({ ...editBahanForm, kategori: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                  <datalist id="master-bahan-kategori-list">
+                    <option value="Bahan Baku" />
+                    <option value="Sembako" />
+                    <option value="Lauk Pauk" />
+                    <option value="Lauk Nabati" />
+                    <option value="Sayuran" />
+                    <option value="Buah" />
+                    <option value="Minyak & Lemak" />
+                    <option value="Bumbu & Rempah" />
+                    <option value="Pelengkap" />
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-400 mb-1">BDD (%)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={editBahanForm.bddDefault}
+                    onChange={(e) => setEditBahanForm({ ...editBahanForm, bddDefault: Number(e.target.value) || 100 })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingBahan(null)}
+                  disabled={isSavingEditBahan}
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl font-semibold cursor-pointer flex items-center justify-center"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEditBahan}
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isSavingEditBahan ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Master Bahan Pangan */}
+      {deleteBahanTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Konfirmasi Hapus Bahan Pangan
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Bahan pangan yang dihapus tidak akan muncul di Master Data maupun Autocomplete.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/60 text-xs space-y-1">
+              <div className="font-bold text-slate-800 dark:text-slate-200 text-sm">
+                {deleteBahanTarget.namaBahan}
+              </div>
+              <div className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                <span className="font-mono">{deleteBahanTarget.id}</span>
+                <span>•</span>
+                <span>{deleteBahanTarget.kategori}</span>
+                <span>•</span>
+                <span>Satuan: {deleteBahanTarget.satuanPembelian}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteBahanTarget(null)}
+                disabled={isDeletingBahan}
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer transition-all flex items-center justify-center"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteMasterBahan}
+                disabled={isDeletingBahan}
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingBahan ? 'Menghapus...' : 'Ya, Hapus Bahan'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

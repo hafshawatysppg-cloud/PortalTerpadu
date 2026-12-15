@@ -7,7 +7,20 @@ import {
   MasterMenuResep,
   NutritionPlanRekapItem 
 } from '../../src/types';
-import { syncSaveDoc, syncDeleteDoc, syncSaveBatch } from '../services/syncService';
+import {
+  syncSaveDoc,
+  syncDeleteDoc,
+  syncSaveBatch,
+  saveCollectionSnapshot,
+  saveSnapshotToDiskNow,
+} from '../services/syncService';
+import {
+  cleanMasterBahanText,
+  isMysqlConfigured,
+  mysqlMasterBahan,
+  normalizeMasterBahanKey,
+} from '../db';
+import { AuthRequest, requireAuth } from '../middleware/auth';
 
 const router = Router();
 
@@ -186,61 +199,391 @@ router.get('/sync-context', (req: Request, res: Response): void => {
 });
 
 // 2. GET MASTER INGREDIENTS (Bahan Pangan)
-router.get('/master/ingredients', (req: Request, res: Response): void => {
-  res.json({
-    success: true,
-    data: dbStore.masterBahanPangan
-  });
-});
-
-// 3. POST / PUT MASTER INGREDIENT
-router.post('/master/ingredients', (req: Request, res: Response): void => {
-  const { namaBahan, kategori, satuanPembelian, satuanPerhitungan, bddDefault, hargaDasarPerKg, supplier, lokasi, keterangan, faktorKonversi } = req.body;
-
-  if (!namaBahan) {
-    res.status(400).json({ success: false, message: 'Nama bahan pangan wajib diisi' });
-    return;
+export const handleGetMasterIngredients = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    if (isMysqlConfigured()) {
+      const mysqlRows = await mysqlMasterBahan.list();
+      if (Array.isArray(mysqlRows)) {
+        if (mysqlRows.length > 0) {
+          dbStore.masterBahanPangan = mysqlRows;
+        } else if (dbStore.masterBahanPangan.length > 0) {
+          const seeded = await mysqlMasterBahan.bulkUpsert(dbStore.masterBahanPangan, 'skip');
+          dbStore.masterBahanPangan = seeded.items;
+        }
+      }
+    }
+    const sorted = [...dbStore.masterBahanPangan].sort((a, b) =>
+      String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id', { sensitivity: 'base' })
+    );
+    dbStore.masterBahanPangan = sorted;
+    res.json({
+      success: true,
+      data: sorted,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Gagal memuat Master Bahan Pangan',
+    });
   }
+};
 
-  const newIng: MasterBahanPangan = {
-    id: `ING-${String(dbStore.masterBahanPangan.length + 1).padStart(3, '0')}`,
-    namaBahan,
-    kategori: kategori || 'Lain-lain',
-    satuanPembelian: satuanPembelian || 'kg',
-    satuanPerhitungan: satuanPerhitungan || 'gram',
-    bddDefault: Number(bddDefault) || 100,
-    hargaDasarPerKg: Number(hargaDasarPerKg) || 0,
-    supplier: supplier || '',
-    lokasi: lokasi || '',
-    keterangan: keterangan || '',
-    statusAktif: 'Aktif',
-    faktorKonversi: faktorKonversi || '1 kg = 1000 gram',
-    updatedAt: new Date().toISOString()
-  };
+router.get('/master/ingredients', handleGetMasterIngredients);
 
-  dbStore.masterBahanPangan.push(newIng);
-  dbStore.addLog('USR-SYSTEM', 'Ahli Gizi', 'Perencanaan Bahan', 'Tambah Master Bahan', `Menambahkan bahan: ${namaBahan}`);
+// 3. POST / PUT / DELETE / BULK MASTER INGREDIENT
+router.post('/master/ingredients', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const {
+      namaBahan,
+      kategori,
+      satuanPembelian,
+      satuanPerhitungan,
+      bddDefault,
+      hargaDasarPerKg,
+      supplier,
+      lokasi,
+      keterangan,
+      faktorKonversi,
+    } = req.body;
 
-  res.json({ success: true, data: newIng, message: 'Bahan pangan berhasil ditambahkan ke master data' });
-});
+    const cleanNama = cleanMasterBahanText(namaBahan).slice(0, 255);
+    if (!cleanNama) {
+      res.status(400).json({ success: false, message: 'Nama bahan pangan wajib diisi' });
+      return;
+    }
 
-router.put('/master/ingredients/:id', (req: Request, res: Response): void => {
-  const { id } = req.params;
-  const idx = dbStore.masterBahanPangan.findIndex(b => b.id === id);
-  if (idx === -1) {
-    res.status(404).json({ success: false, message: 'Bahan pangan tidak ditemukan' });
-    return;
+    const normKey = normalizeMasterBahanKey(cleanNama);
+    const duplicate = dbStore.masterBahanPangan.find(
+      (b) => normalizeMasterBahanKey(b.namaBahan) === normKey
+    );
+    if (duplicate) {
+      res.status(409).json({
+        success: false,
+        message: `Bahan pangan "${cleanNama}" sudah ada di Master Data (${duplicate.id}).`,
+      });
+      return;
+    }
+
+    const maxIdNum = dbStore.masterBahanPangan.reduce((max, item) => {
+      const m = String(item.id || '').match(/^ING-(\d+)$/i);
+      const n = m ? parseInt(m[1], 10) : 0;
+      return n > max ? n : max;
+    }, 0);
+
+    const newIng: MasterBahanPangan = {
+      id: `ING-${String(maxIdNum + 1).padStart(3, '0')}`,
+      namaBahan: cleanNama,
+      kategori: cleanMasterBahanText(kategori || 'Lain-lain') || 'Lain-lain',
+      satuanPembelian: cleanMasterBahanText(satuanPembelian || 'Kg') || 'Kg',
+      satuanPerhitungan: cleanMasterBahanText(satuanPerhitungan || 'gram') || 'gram',
+      bddDefault: Number(bddDefault) || 100,
+      hargaDasarPerKg: Number(hargaDasarPerKg) || 0,
+      supplier: cleanMasterBahanText(supplier || ''),
+      lokasi: cleanMasterBahanText(lokasi || ''),
+      keterangan: cleanMasterBahanText(keterangan || ''),
+      statusAktif: 'Aktif',
+      faktorKonversi: cleanMasterBahanText(faktorKonversi || '1 kg = 1000 gram') || '1 kg = 1000 gram',
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (isMysqlConfigured()) {
+      await mysqlMasterBahan.upsert(newIng);
+      const refreshed = await mysqlMasterBahan.list();
+      if (Array.isArray(refreshed) && refreshed.length > 0) {
+        dbStore.masterBahanPangan = refreshed;
+      } else {
+        dbStore.masterBahanPangan.push(newIng);
+      }
+    } else {
+      dbStore.masterBahanPangan.push(newIng);
+    }
+
+    dbStore.masterBahanPangan.sort((a, b) =>
+      String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id', { sensitivity: 'base' })
+    );
+    saveCollectionSnapshot('masterBahanPangan', dbStore.masterBahanPangan);
+    saveSnapshotToDiskNow();
+    dbStore.addLog('USR-SYSTEM', 'Ahli Gizi', 'Perencanaan Bahan', 'Tambah Master Bahan', `Menambahkan bahan: ${cleanNama}`);
+
+    res.json({ success: true, data: newIng, message: 'Bahan pangan berhasil ditambahkan ke master data' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Gagal menambah master bahan' });
   }
-
-  dbStore.masterBahanPangan[idx] = {
-    ...dbStore.masterBahanPangan[idx],
-    ...req.body,
-    updatedAt: new Date().toISOString()
-  };
-
-  dbStore.addLog('USR-SYSTEM', 'Ahli Gizi', 'Perencanaan Bahan', 'Update Master Bahan', `Update bahan: ${dbStore.masterBahanPangan[idx].namaBahan}`);
-  res.json({ success: true, data: dbStore.masterBahanPangan[idx], message: 'Data bahan pangan diperbarui' });
 });
+
+export const handleBulkMasterIngredients = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const body = req.body;
+    const rawItems = Array.isArray(body) ? body : body?.items;
+
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'Daftar bahan baku tidak boleh kosong.',
+      });
+      return;
+    }
+
+    if (rawItems.length > 1000) {
+      res.status(400).json({
+        success: false,
+        message: `Jumlah baris (${rawItems.length}) melebihi batas maksimal 1.000 baris per sekali unggah.`,
+      });
+      return;
+    }
+
+    const duplicateMode: 'skip' | 'update' =
+      body?.duplicateMode === 'update' ? 'update' : 'skip';
+
+    const normalizedItems = rawItems
+      .map((row: any) => {
+        const namaBahan = cleanMasterBahanText(
+          row?.nama_barang ?? row?.namaBarang ?? row?.namaBahan ?? row?.nama ?? ''
+        ).slice(0, 255);
+        const satuanPembelian = (
+          cleanMasterBahanText(row?.satuan ?? row?.satuanPembelian ?? row?.unit ?? '') || 'Kg'
+        ).slice(0, 60);
+        return {
+          namaBahan,
+          satuanPembelian,
+          kategori: cleanMasterBahanText(row?.kategori || 'Bahan Baku') || 'Bahan Baku',
+        };
+      })
+      .filter((item) => item.namaBahan.length > 0);
+
+    if (normalizedItems.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'Tidak ada baris valid dengan kolom Nama Barang yang terisi.',
+      });
+      return;
+    }
+
+    let inserted = 0;
+    let updated = 0;
+    let skipped = rawItems.length - normalizedItems.length;
+
+    if (isMysqlConfigured()) {
+      const result = await mysqlMasterBahan.bulkUpsert(normalizedItems, duplicateMode);
+      inserted = result.inserted;
+      updated = result.updated;
+      skipped += result.skipped;
+      dbStore.masterBahanPangan = result.items;
+    } else {
+      const existingByNorm = new Map<string, number>();
+      let maxIdNum = 0;
+      dbStore.masterBahanPangan.forEach((b, idx) => {
+        const k = normalizeMasterBahanKey(b.namaBahan);
+        if (k) existingByNorm.set(k, idx);
+        const m = String(b.id || '').match(/^ING-(\d+)$/i);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (n > maxIdNum) maxIdNum = n;
+        }
+      });
+
+      const seenBatch = new Set<string>();
+      const nowIso = new Date().toISOString();
+
+      for (const item of normalizedItems) {
+        const normKey = normalizeMasterBahanKey(item.namaBahan);
+        if (!normKey || seenBatch.has(normKey)) {
+          skipped += 1;
+          continue;
+        }
+        seenBatch.add(normKey);
+
+        const existingIdx = existingByNorm.get(normKey);
+        if (existingIdx !== undefined) {
+          if (duplicateMode === 'update') {
+            dbStore.masterBahanPangan[existingIdx] = {
+              ...dbStore.masterBahanPangan[existingIdx],
+              namaBahan: item.namaBahan,
+              satuanPembelian: item.satuanPembelian,
+              updatedAt: nowIso,
+            };
+            updated += 1;
+          } else {
+            skipped += 1;
+          }
+          continue;
+        }
+
+        maxIdNum += 1;
+        const newIng: MasterBahanPangan = {
+          id: `ING-${String(maxIdNum).padStart(3, '0')}`,
+          namaBahan: item.namaBahan,
+          kategori: item.kategori,
+          satuanPembelian: item.satuanPembelian,
+          satuanPerhitungan: 'gram',
+          bddDefault: 100,
+          hargaDasarPerKg: 0,
+          supplier: '',
+          lokasi: '',
+          keterangan: '',
+          statusAktif: 'Aktif',
+          faktorKonversi: '1 kg = 1000 gram',
+          updatedAt: nowIso,
+        };
+        existingByNorm.set(normKey, dbStore.masterBahanPangan.length);
+        dbStore.masterBahanPangan.push(newIng);
+        inserted += 1;
+      }
+    }
+
+    dbStore.masterBahanPangan.sort((a, b) =>
+      String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id', { sensitivity: 'base' })
+    );
+    saveCollectionSnapshot('masterBahanPangan', dbStore.masterBahanPangan);
+    saveSnapshotToDiskNow();
+
+    const actorName = req.user?.nama || req.user?.username || 'Ahli Gizi / Admin';
+    dbStore.addLog(
+      req.user?.id || 'USR-SYSTEM',
+      actorName,
+      'Perencanaan Bahan',
+      'Upload Massal Master Bahan',
+      `Upload Excel Master Bahan (${normalizedItems.length} baris): ${inserted} ditambahkan, ${updated} diperbarui, ${skipped} dilewati.`
+    );
+
+    res.json({
+      success: true,
+      inserted,
+      updated,
+      skipped,
+      summary: {
+        totalReceived: rawItems.length,
+        inserted,
+        updated,
+        skipped,
+      },
+      data: dbStore.masterBahanPangan,
+      message: `Berhasil memproses ${rawItems.length} baris: ${inserted} baru, ${updated} diperbarui, ${skipped} dilewati.`,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Gagal melakukan upload massal Master Bahan Pangan',
+    });
+  }
+};
+
+router.post('/master/ingredients/bulk', requireAuth, handleBulkMasterIngredients);
+
+export const handleUpdateMasterIngredient = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id || '').trim();
+    const idx = dbStore.masterBahanPangan.findIndex(b => b.id === id);
+    if (idx === -1) {
+      res.status(404).json({ success: false, message: 'Bahan pangan tidak ditemukan' });
+      return;
+    }
+
+    const cleanNama = cleanMasterBahanText(
+      req.body?.namaBahan ?? req.body?.nama_barang ?? dbStore.masterBahanPangan[idx].namaBahan
+    ).slice(0, 255);
+    if (!cleanNama) {
+      res.status(400).json({ success: false, message: 'Nama bahan pangan tidak boleh kosong' });
+      return;
+    }
+
+    const normKey = normalizeMasterBahanKey(cleanNama);
+    const duplicate = dbStore.masterBahanPangan.find(
+      (b) => b.id !== id && normalizeMasterBahanKey(b.namaBahan) === normKey
+    );
+    if (duplicate) {
+      res.status(409).json({
+        success: false,
+        message: `Nama barang "${cleanNama}" sudah terdaftar pada kode ${duplicate.id}.`,
+      });
+      return;
+    }
+
+    const cleanSatuan =
+      cleanMasterBahanText(
+        req.body?.satuanPembelian ?? req.body?.satuan ?? dbStore.masterBahanPangan[idx].satuanPembelian
+      ).slice(0, 60) || 'Kg';
+
+    const cleanKategori =
+      cleanMasterBahanText(req.body?.kategori ?? dbStore.masterBahanPangan[idx].kategori).slice(0, 100) ||
+      'Bahan Baku';
+
+    const parsedBdd = Number(req.body?.bddDefault ?? dbStore.masterBahanPangan[idx].bddDefault);
+    const safeBdd = Number.isFinite(parsedBdd) ? Math.min(100, Math.max(1, parsedBdd)) : 100;
+
+    const updatedItem: MasterBahanPangan = {
+      ...dbStore.masterBahanPangan[idx],
+      id,
+      namaBahan: cleanNama,
+      kategori: cleanKategori,
+      satuanPembelian: cleanSatuan,
+      bddDefault: safeBdd,
+      updatedAt: new Date().toISOString(),
+    };
+
+    dbStore.masterBahanPangan[idx] = updatedItem;
+
+    if (isMysqlConfigured()) {
+      await mysqlMasterBahan.upsert(updatedItem);
+      const refreshed = await mysqlMasterBahan.list();
+      if (Array.isArray(refreshed) && refreshed.length > 0) {
+        dbStore.masterBahanPangan = refreshed;
+      }
+    }
+
+    dbStore.masterBahanPangan.sort((a, b) =>
+      String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id', { sensitivity: 'base' })
+    );
+    saveCollectionSnapshot('masterBahanPangan', dbStore.masterBahanPangan);
+    saveSnapshotToDiskNow();
+
+    const actorName = req.user?.nama || req.user?.username || 'Ahli Gizi';
+    dbStore.addLog(req.user?.id || 'USR-SYSTEM', actorName, 'Perencanaan Bahan', 'Update Master Bahan', `Update bahan: ${updatedItem.namaBahan}`);
+    res.json({
+      success: true,
+      data: updatedItem,
+      list: dbStore.masterBahanPangan,
+      message: 'Data bahan pangan berhasil diperbarui',
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Gagal memperbarui bahan pangan' });
+  }
+};
+
+export const handleDeleteMasterIngredient = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id || '').trim();
+    const idx = dbStore.masterBahanPangan.findIndex(b => b.id === id);
+    if (idx === -1) {
+      res.status(404).json({ success: false, message: 'Bahan pangan tidak ditemukan' });
+      return;
+    }
+
+    const removed = dbStore.masterBahanPangan.splice(idx, 1)[0];
+
+    if (isMysqlConfigured()) {
+      await mysqlMasterBahan.delete(id);
+    }
+
+    saveCollectionSnapshot('masterBahanPangan', dbStore.masterBahanPangan);
+    saveSnapshotToDiskNow();
+
+    const actorName = req.user?.nama || req.user?.username || 'Ahli Gizi';
+    dbStore.addLog(req.user?.id || 'USR-SYSTEM', actorName, 'Perencanaan Bahan', 'Hapus Master Bahan', `Menghapus bahan: ${removed.namaBahan} (${removed.id})`);
+
+    res.json({
+      success: true,
+      deletedId: id,
+      list: dbStore.masterBahanPangan,
+      message: `Bahan pangan "${removed.namaBahan}" berhasil dihapus`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Gagal menghapus bahan pangan' });
+  }
+};
+
+router.put('/master/ingredients/:id', requireAuth, handleUpdateMasterIngredient);
+router.delete('/master/ingredients/:id', requireAuth, handleDeleteMasterIngredient);
 
 // 4. GET MASTER RECIPES (Menu Resep)
 router.get('/master/recipes', (req: Request, res: Response): void => {

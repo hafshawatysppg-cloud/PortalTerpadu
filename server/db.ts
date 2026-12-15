@@ -261,6 +261,28 @@ export async function initMysqlTables(): Promise<{
     `);
 
     await activePool.execute(`
+      CREATE TABLE IF NOT EXISTS master_bahan_pangan_mysql (
+        id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PRIMARY KEY,
+        nama_bahan VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+        nama_bahan_normalized VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+        kategori VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Bahan Baku',
+        satuan_pembelian VARCHAR(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Kg',
+        satuan_perhitungan VARCHAR(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'gram',
+        bdd_default DECIMAL(6,2) NOT NULL DEFAULT 100.00,
+        harga_dasar_per_kg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        supplier VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT '',
+        lokasi VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT '',
+        keterangan TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
+        status_aktif VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Aktif',
+        faktor_konversi VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT '1 kg = 1000 gram',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_master_bahan_norm (nama_bahan_normalized),
+        INDEX idx_master_bahan_nama (nama_bahan)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await activePool.execute(`
       CREATE TABLE IF NOT EXISTS portal_settings (
         setting_key VARCHAR(128) PRIMARY KEY,
         category VARCHAR(64) NOT NULL DEFAULT 'general',
@@ -369,6 +391,7 @@ export async function initMysqlTables(): Promise<{
       'ALTER TABLE barang_datang_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
       'ALTER TABLE laporan_distribusi_mysql CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE daftar_petugas CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+      'ALTER TABLE master_bahan_pangan_mysql CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN tanggal VARCHAR(30) NOT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_pengiriman MEDIUMTEXT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_penjemputan MEDIUMTEXT NULL',
@@ -609,6 +632,7 @@ export async function getMysqlStatus() {
       'siklus_menu_mysql',
       'master_menu_mysql',
       'master_bahan_tkpi',
+      'master_bahan_pangan_mysql',
       'laporan_distribusi_mysql',
       'suhu_ompreng_mysql',
       'barang_datang_mysql',
@@ -2213,6 +2237,322 @@ export const mysqlLokasiSppg = {
     return true;
   },
 };
+
+export function normalizeMasterBahanKey(name: unknown): string {
+  return String(name ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+export function cleanMasterBahanText(val: unknown): string {
+  return String(val ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function mapMasterBahanRow(r: RowDataPacket) {
+  return {
+    id: String(r.id),
+    namaBahan: String(r.nama_bahan || ''),
+    kategori: String(r.kategori || 'Bahan Baku'),
+    satuanPembelian: String(r.satuan_pembelian || 'Kg'),
+    satuanPerhitungan: String(r.satuan_perhitungan || 'gram'),
+    bddDefault: Number(r.bdd_default) || 100,
+    hargaDasarPerKg: Number(r.harga_dasar_per_kg) || 0,
+    supplier: String(r.supplier || ''),
+    lokasi: String(r.lokasi || ''),
+    keterangan: String(r.keterangan || ''),
+    statusAktif: (String(r.status_aktif || 'Aktif') === 'Nonaktif' ? 'Nonaktif' : 'Aktif') as 'Aktif' | 'Nonaktif',
+    faktorKonversi: String(r.faktor_konversi || '1 kg = 1000 gram'),
+    updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
+  };
+}
+
+function sortMasterBahanList<T extends { id: string; namaBahan?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const nameCompare = String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id', {
+      sensitivity: 'base',
+    });
+    if (nameCompare !== 0) return nameCompare;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export const mysqlMasterBahan = {
+  async list() {
+    const activePool = getMysqlPool();
+    if (!activePool) return null;
+    const [rows] = await activePool.execute<RowDataPacket[]>(
+      'SELECT * FROM master_bahan_pangan_mysql ORDER BY nama_bahan ASC, id ASC'
+    );
+    return sortMasterBahanList(rows.map(mapMasterBahanRow));
+  },
+
+  async upsert(record: {
+    id: string;
+    namaBahan: string;
+    kategori?: string;
+    satuanPembelian?: string;
+    satuanPerhitungan?: string;
+    bddDefault?: number;
+    hargaDasarPerKg?: number;
+    supplier?: string;
+    lokasi?: string;
+    keterangan?: string;
+    statusAktif?: 'Aktif' | 'Nonaktif';
+    faktorKonversi?: string;
+  }): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+
+    const namaBahan = cleanMasterBahanText(record.namaBahan).slice(0, 255);
+    const normKey = normalizeMasterBahanKey(namaBahan).slice(0, 255);
+    if (!namaBahan || !normKey) return false;
+
+    await activePool.execute<ResultSetHeader>(
+      `INSERT INTO master_bahan_pangan_mysql (
+        id, nama_bahan, nama_bahan_normalized, kategori, satuan_pembelian, satuan_perhitungan,
+        bdd_default, harga_dasar_per_kg, supplier, lokasi, keterangan, status_aktif, faktor_konversi
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        nama_bahan = VALUES(nama_bahan),
+        nama_bahan_normalized = VALUES(nama_bahan_normalized),
+        kategori = VALUES(kategori),
+        satuan_pembelian = VALUES(satuan_pembelian),
+        satuan_perhitungan = VALUES(satuan_perhitungan),
+        bdd_default = VALUES(bdd_default),
+        harga_dasar_per_kg = VALUES(harga_dasar_per_kg),
+        supplier = VALUES(supplier),
+        lokasi = VALUES(lokasi),
+        keterangan = VALUES(keterangan),
+        status_aktif = VALUES(status_aktif),
+        faktor_konversi = VALUES(faktor_konversi)`,
+      [
+        String(record.id).slice(0, 64),
+        namaBahan,
+        normKey,
+        cleanMasterBahanText(record.kategori || 'Bahan Baku').slice(0, 100) || 'Bahan Baku',
+        cleanMasterBahanText(record.satuanPembelian || 'Kg').slice(0, 60) || 'Kg',
+        cleanMasterBahanText(record.satuanPerhitungan || 'gram').slice(0, 60) || 'gram',
+        Math.min(100, Math.max(1, Number(record.bddDefault) || 100)),
+        Math.max(0, Number(record.hargaDasarPerKg) || 0),
+        cleanMasterBahanText(record.supplier || '').slice(0, 255),
+        cleanMasterBahanText(record.lokasi || '').slice(0, 255),
+        cleanMasterBahanText(record.keterangan || ''),
+        record.statusAktif === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+        cleanMasterBahanText(record.faktorKonversi || '1 kg = 1000 gram').slice(0, 120) || '1 kg = 1000 gram',
+      ]
+    );
+    return true;
+  },
+
+  async bulkUpsert(
+    items: Array<{
+      id?: string;
+      namaBahan: string;
+      satuanPembelian: string;
+      kategori?: string;
+      satuanPerhitungan?: string;
+      bddDefault?: number;
+      hargaDasarPerKg?: number;
+      supplier?: string;
+      lokasi?: string;
+      keterangan?: string;
+      statusAktif?: 'Aktif' | 'Nonaktif';
+      faktorKonversi?: string;
+    }>,
+    duplicateMode: 'skip' | 'update' = 'skip'
+  ): Promise<{
+    inserted: number;
+    updated: number;
+    skipped: number;
+    items: ReturnType<typeof mapMasterBahanRow>[];
+  }> {
+    const activePool = getMysqlPool();
+    if (!activePool) {
+      throw new Error('Koneksi database MySQL belum tersedia');
+    }
+
+    const conn = await activePool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const [existingRows] = await conn.query<RowDataPacket[]>(
+        'SELECT id, nama_bahan, nama_bahan_normalized, satuan_pembelian FROM master_bahan_pangan_mysql'
+      );
+
+      const existingByNorm = new Map<string, { id: string; namaBahan: string; satuanPembelian: string }>();
+      const usedIds = new Set<string>();
+      let maxIdNum = 0;
+
+      for (const r of existingRows) {
+        const idStr = String(r.id || '').trim();
+        if (idStr) {
+          usedIds.add(idStr);
+          const match = idStr.match(/^ING-(\d+)$/i);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (num > maxIdNum) maxIdNum = num;
+          }
+        }
+        const normKey = normalizeMasterBahanKey(r.nama_bahan_normalized || r.nama_bahan);
+        if (normKey) {
+          existingByNorm.set(normKey, {
+            id: idStr,
+            namaBahan: String(r.nama_bahan || ''),
+            satuanPembelian: String(r.satuan_pembelian || 'Kg'),
+          });
+        }
+      }
+
+      const nextGeneratedId = (preferredId?: string): string => {
+        const cleanPref = cleanMasterBahanText(preferredId || '').slice(0, 64);
+        if (cleanPref && !usedIds.has(cleanPref)) {
+          usedIds.add(cleanPref);
+          const m = cleanPref.match(/^ING-(\d+)$/i);
+          if (m) {
+            const n = parseInt(m[1], 10);
+            if (n > maxIdNum) maxIdNum = n;
+          }
+          return cleanPref;
+        }
+        let candidate = '';
+        do {
+          maxIdNum += 1;
+          candidate = `ING-${String(maxIdNum).padStart(3, '0')}`;
+        } while (usedIds.has(candidate));
+        usedIds.add(candidate);
+        return candidate;
+      };
+
+      const seenInBatch = new Set<string>();
+      const rowsToInsert: any[][] = [];
+      const rowsToUpdate: any[][] = [];
+      let inserted = 0;
+      let updated = 0;
+      let skipped = 0;
+
+      for (const raw of items) {
+        const namaBahan = cleanMasterBahanText(raw.namaBahan).slice(0, 255);
+        const normKey = normalizeMasterBahanKey(namaBahan).slice(0, 255);
+        if (!namaBahan || !normKey) {
+          skipped += 1;
+          continue;
+        }
+
+        if (seenInBatch.has(normKey)) {
+          skipped += 1;
+          continue;
+        }
+        seenInBatch.add(normKey);
+
+        const satuanPembelian = (cleanMasterBahanText(raw.satuanPembelian) || 'Kg').slice(0, 60);
+        const existing = existingByNorm.get(normKey);
+
+        if (existing) {
+          if (duplicateMode === 'update') {
+            rowsToUpdate.push([
+              existing.id,
+              namaBahan,
+              normKey,
+              cleanMasterBahanText(raw.kategori || 'Bahan Baku').slice(0, 100) || 'Bahan Baku',
+              satuanPembelian,
+              cleanMasterBahanText(raw.satuanPerhitungan || 'gram').slice(0, 60) || 'gram',
+              Math.min(100, Math.max(1, Number(raw.bddDefault) || 100)),
+              Math.max(0, Number(raw.hargaDasarPerKg) || 0),
+              cleanMasterBahanText(raw.supplier || '').slice(0, 255),
+              cleanMasterBahanText(raw.lokasi || '').slice(0, 255),
+              cleanMasterBahanText(raw.keterangan || ''),
+              raw.statusAktif === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+              cleanMasterBahanText(raw.faktorKonversi || '1 kg = 1000 gram').slice(0, 120) || '1 kg = 1000 gram',
+            ]);
+            updated += 1;
+          } else {
+            skipped += 1;
+          }
+          continue;
+        }
+
+        const newId = nextGeneratedId(raw.id);
+        rowsToInsert.push([
+          newId,
+          namaBahan,
+          normKey,
+          cleanMasterBahanText(raw.kategori || 'Bahan Baku').slice(0, 100) || 'Bahan Baku',
+          satuanPembelian,
+          cleanMasterBahanText(raw.satuanPerhitungan || 'gram').slice(0, 60) || 'gram',
+          Math.min(100, Math.max(1, Number(raw.bddDefault) || 100)),
+          Math.max(0, Number(raw.hargaDasarPerKg) || 0),
+          cleanMasterBahanText(raw.supplier || '').slice(0, 255),
+          cleanMasterBahanText(raw.lokasi || '').slice(0, 255),
+          cleanMasterBahanText(raw.keterangan || ''),
+          raw.statusAktif === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+          cleanMasterBahanText(raw.faktorKonversi || '1 kg = 1000 gram').slice(0, 120) || '1 kg = 1000 gram',
+        ]);
+        inserted += 1;
+      }
+
+      const CHUNK_SIZE = 250;
+      const rowPlaceholder = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+      for (let i = 0; i < rowsToInsert.length; i += CHUNK_SIZE) {
+        const chunk = rowsToInsert.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => rowPlaceholder).join(', ');
+        await conn.query<ResultSetHeader>(
+          `INSERT IGNORE INTO master_bahan_pangan_mysql (
+            id, nama_bahan, nama_bahan_normalized, kategori, satuan_pembelian, satuan_perhitungan,
+            bdd_default, harga_dasar_per_kg, supplier, lokasi, keterangan, status_aktif, faktor_konversi
+          ) VALUES ${placeholders}`,
+          chunk.flat()
+        );
+      }
+
+      for (let i = 0; i < rowsToUpdate.length; i += CHUNK_SIZE) {
+        const chunk = rowsToUpdate.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => rowPlaceholder).join(', ');
+        await conn.query<ResultSetHeader>(
+          `INSERT INTO master_bahan_pangan_mysql (
+            id, nama_bahan, nama_bahan_normalized, kategori, satuan_pembelian, satuan_perhitungan,
+            bdd_default, harga_dasar_per_kg, supplier, lokasi, keterangan, status_aktif, faktor_konversi
+          ) VALUES ${placeholders}
+          ON DUPLICATE KEY UPDATE
+            nama_bahan = VALUES(nama_bahan),
+            satuan_pembelian = VALUES(satuan_pembelian)`,
+          chunk.flat()
+        );
+      }
+
+      const [finalRows] = await conn.query<RowDataPacket[]>(
+        'SELECT * FROM master_bahan_pangan_mysql ORDER BY created_at ASC, id ASC'
+      );
+
+      await conn.commit();
+      return {
+        inserted,
+        updated,
+        skipped,
+        items: sortMasterBahanList(finalRows.map(mapMasterBahanRow)),
+      };
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  },
+
+  async delete(id: string): Promise<boolean> {
+    const activePool = getMysqlPool();
+    if (!activePool) return false;
+    const [result] = await activePool.execute<ResultSetHeader>(
+      'DELETE FROM master_bahan_pangan_mysql WHERE id = ?',
+      [String(id).slice(0, 64)]
+    );
+    return result.affectedRows > 0;
+  },
+};
+
 
 
 

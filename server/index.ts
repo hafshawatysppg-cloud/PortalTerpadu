@@ -21,7 +21,13 @@ import settingRoutes from './routes/settings';
 import bbmRoutes from './routes/bbm';
 import tugasDivisiRoutes from './routes/tugasDivisi';
 import penerimaManfaatRoutes from './routes/penerimaManfaat';
-import nutritionPlansRoutes from './routes/nutritionPlans';
+import nutritionPlansRoutes, {
+  handleBulkMasterIngredients,
+  handleDeleteMasterIngredient,
+  handleGetMasterIngredients,
+  handleUpdateMasterIngredient,
+} from './routes/nutritionPlans';
+import { requireAuth } from './middleware/auth';
 import barangDatangRoutes from './routes/barangDatang';
 import menuHarianRoutes from './routes/menuHarian';
 import documentTemplateRoutes from './routes/documentTemplate';
@@ -306,6 +312,10 @@ async function startServer() {
   app.use('/api/v1/penerima-manfaat', penerimaManfaatRoutes);
   app.use('/api/v1/nutrition-plans', nutritionPlansRoutes);
   app.use('/api/nutrition', nutritionPlansRoutes);
+  app.get('/api/master-bahan', handleGetMasterIngredients);
+  app.post('/api/master-bahan/bulk', requireAuth, handleBulkMasterIngredients);
+  app.put('/api/master-bahan/:id', requireAuth, handleUpdateMasterIngredient);
+  app.delete('/api/master-bahan/:id', requireAuth, handleDeleteMasterIngredient);
   app.use('/api/v1/barang-datang', barangDatangRoutes);
   app.use('/api/v1/menu-harian', menuHarianRoutes);
   app.use('/api/v1/document-template', documentTemplateRoutes);

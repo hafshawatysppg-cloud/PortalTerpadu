@@ -1,36 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { MultiGroupIngredientItem, TargetCountConfig } from './nutritionData';
 import { MasterBahanPangan } from '../../types';
 import { 
   Plus, 
   Trash2, 
-  RotateCcw, 
-  Sparkles, 
   Layers, 
-  Info, 
   Calculator, 
   Check, 
-  ArrowRight,
-  ChevronDown,
-  Edit2,
-  CheckCircle,
   PackagePlus,
   ChefHat,
   RefreshCw,
   Users,
-  Radio,
   Coins,
-  DollarSign,
   TrendingUp,
   Calendar,
   CheckCircle2
 } from 'lucide-react';
 import { 
   getHargaDasarFromRab, 
-  syncHargaDasarToRab,
   getActiveRabFilterDate,
   getRabBahanBakuForDate,
   syncAllIngredientsWithRabDate,
+  syncHargaDasarToRab,
   PriceSyncSourceMode
 } from '../../utils/rabFoodCostHelper';
 import {
@@ -38,6 +29,20 @@ import {
   subscribeOperationalSlice,
   waitForOperationalHydration
 } from '../../lib/firestoreOperationalStore';
+import {
+  BahanTkpiItem,
+  DEFAULT_TKPI_BAHAN,
+  findBestTkpiMatch,
+  round1
+} from '../../utils/nutritionCalculator';
+import { fetchTkpiDatabase } from './TkpiManagerModal';
+import { IngredientAutocomplete, AutocompleteOption } from './IngredientAutocomplete';
+
+interface FoodCostOptionPayload {
+  master?: MasterBahanPangan;
+  tkpi?: BahanTkpiItem | null;
+  rabPrice: number;
+}
 
 interface MultiGroupWorksheetTableProps {
   ingredients: MultiGroupIngredientItem[];
@@ -82,18 +87,25 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
   tanggalPelaksanaan
 }) => {
   const [selectedGroupTab, setSelectedGroupTab] = useState<TargetGroupKey>('all');
-  const [manualEditIndices, setManualEditIndices] = useState<{ [key: number]: boolean }>({});
+  const [tkpiList, setTkpiList] = useState<BahanTkpiItem[]>(DEFAULT_TKPI_BAHAN);
 
   // Mode sinkronisasi sumber harga RAB: pelaksanaan atau filter RAB akuntan
   const [priceSyncMode, setPriceSyncMode] = useState<PriceSyncSourceMode>('pelaksanaan');
   const [syncNotification, setSyncNotification] = useState<string | null>(null);
   const [rabVersion, setRabVersion] = useState<number>(0);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    let active = true;
+    void fetchTkpiDatabase().then((list) => {
+      if (active && Array.isArray(list) && list.length > 0) {
+        setTkpiList(list);
+      }
+    });
     const unsubRab = subscribeOperationalSlice('rabBahanBaku', () => setRabVersion(v => v + 1));
     const unsubCfg = subscribeOperationalSlice('akuntanConfigs', () => setRabVersion(v => v + 1));
     void waitForOperationalHydration().then(() => setRabVersion(v => v + 1));
     return () => {
+      active = false;
       unsubRab();
       unsubCfg();
     };
@@ -106,7 +118,7 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
   const activeSyncMode: PriceSyncSourceMode = isReadOnly ? 'pelaksanaan' : priceSyncMode;
 
   // Tanggal acuan aktif untuk menarik data harga dari RAB
-  const effectivePriceDate = React.useMemo(() => {
+  const effectivePriceDate = useMemo(() => {
     if (activeSyncMode === 'filter_rab' && rabFilterDate) return rabFilterDate;
     return tanggalPelaksanaan || rabFilterDate || '2026-11-01';
   }, [activeSyncMode, rabFilterDate, tanggalPelaksanaan]);
@@ -122,7 +134,7 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
   };
 
   // Auto-sync harga dasar dari RAB Bahan Baku saat tanggal, daftar bahan, atau data RAB Akuntan berubah (berjalan meski menu terkunci)
-  React.useEffect(() => {
+  useEffect(() => {
     if (!effectivePriceDate || ingredients.length === 0) return;
     if (!isOperationalHydrated() && getRabBahanBakuForDate(effectivePriceDate).length === 0) return;
     const { updatedIngredients } = syncAllIngredientsWithRabDate(ingredients, effectivePriceDate);
@@ -132,16 +144,64 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
     }
   }, [effectivePriceDate, ingredients, rabVersion]);
 
-  // Group master bahan by kategori for easy selection
-  const masterByCategory = React.useMemo(() => {
-    const map: { [cat: string]: MasterBahanPangan[] } = {};
-    masterBahan.forEach(b => {
-      const cat = b.kategori || 'Lain-lain';
-      if (!map[cat]) map[cat] = [];
-      map[cat].push(b);
-    });
-    return map;
-  }, [masterBahan]);
+  // Build unified autocomplete options from Master Bahan + TKPI (enriched with Serat & RAB/Master price)
+  const autocompleteOptions = useMemo<AutocompleteOption<FoodCostOptionPayload>[]>(() => {
+    const seenNames = new Set<string>();
+    const options: AutocompleteOption<FoodCostOptionPayload>[] = [];
+
+    for (const b of masterBahan) {
+      const nameLower = b.namaBahan.trim().toLowerCase();
+      if (!nameLower || seenNames.has(nameLower)) continue;
+      seenNames.add(nameLower);
+
+      const rabPrice = getHargaDasarFromRab(b.namaBahan, effectivePriceDate);
+      const matchedTkpi = findBestTkpiMatch(b.namaBahan, tkpiList);
+      const metaParts = [
+        `Satuan: ${b.satuanPembelian || 'kg'}`,
+        `BDD ${b.bddDefault || 100}%`,
+        rabPrice > 0
+          ? `RAB Rp ${rabPrice.toLocaleString('id-ID')}`
+          : b.hargaDasarPerKg > 0
+          ? `Ref Rp ${b.hargaDasarPerKg.toLocaleString('id-ID')}`
+          : '',
+        matchedTkpi ? `Serat ${matchedTkpi.seratG}g · ${matchedTkpi.energiKkal} kkal` : '',
+      ].filter(Boolean);
+
+      options.push({
+        id: `master-${b.id}`,
+        label: b.namaBahan,
+        category: b.kategori || 'Master Bahan',
+        meta: metaParts.join(' · '),
+        searchText: `${b.kategori || ''} ${b.satuanPembelian || ''} ${matchedTkpi?.namaBahan || ''}`,
+        data: { master: b, tkpi: matchedTkpi, rabPrice },
+      });
+    }
+
+    for (const t of tkpiList) {
+      const nameLower = t.namaBahan.trim().toLowerCase();
+      if (!nameLower || seenNames.has(nameLower)) continue;
+      seenNames.add(nameLower);
+
+      const rabPrice = getHargaDasarFromRab(t.namaBahan, effectivePriceDate);
+      const metaParts = [
+        'Satuan: kg',
+        `BDD ${t.bddPersen}%`,
+        rabPrice > 0 ? `RAB Rp ${rabPrice.toLocaleString('id-ID')}` : '',
+        `Serat ${t.seratG}g · ${t.energiKkal} kkal · P ${t.proteinG}g`,
+      ].filter(Boolean);
+
+      options.push({
+        id: `tkpi-${t.id}`,
+        label: t.namaBahan,
+        category: `TKPI · ${t.kategori}`,
+        meta: metaParts.join(' · '),
+        searchText: `${t.kategori} tkpi serat`,
+        data: { tkpi: t, rabPrice },
+      });
+    }
+
+    return options;
+  }, [masterBahan, tkpiList, effectivePriceDate, rabVersion]);
 
   // Handle cell edits
   const handleUpdateItem = (index: number, field: keyof MultiGroupIngredientItem, value: any) => {
@@ -150,46 +210,103 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
     onChangeIngredients(updated);
   };
 
-  // Handle choosing ingredient from Master Dropdown
-  const handleSelectMasterIngredient = (index: number, selectedName: string) => {
-    if (selectedName === '__CUSTOM_MANUAL__') {
-      setManualEditIndices(prev => ({ ...prev, [index]: true }));
-      return;
-    }
+  // Handle choosing ingredient from Autocomplete Dropdown (auto-fill name, price/unit, BDD, and TKPI nutrition including Serat)
+  const handleSelectAutocompleteIngredient = (index: number, option: AutocompleteOption<FoodCostOptionPayload>) => {
+    const { master, tkpi, rabPrice } = option.data;
+    const selectedName = master?.namaBahan || tkpi?.namaBahan || option.label;
+    const resolvedTkpi = tkpi ?? findBestTkpiMatch(selectedName, tkpiList);
 
-    const matchedMaster = masterBahan.find(b => b.namaBahan.toLowerCase() === selectedName.toLowerCase());
     const updated = [...ingredients];
-    if (matchedMaster) {
-      // Sesuai aturan: Sambungkan data dengan RAB Bahan Baku. Jika belum terisi di RAB maka kosong (0)
+    updated[index] = {
+      ...updated[index],
+      bahanPangan: selectedName,
+      bddPercent: master?.bddDefault || resolvedTkpi?.bddPersen || updated[index].bddPercent || 100,
+      satuan: master?.satuanPembelian || updated[index].satuan || 'kg',
+      hargaPerKg: rabPrice > 0 ? rabPrice : 0,
+      tkpiId: resolvedTkpi?.id,
+      energiPer100g: resolvedTkpi ? Number(resolvedTkpi.energiKkal) || 0 : undefined,
+      proteinPer100g: resolvedTkpi ? Number(resolvedTkpi.proteinG) || 0 : undefined,
+      lemakPer100g: resolvedTkpi ? Number(resolvedTkpi.lemakG) || 0 : undefined,
+      karbohidratPer100g: resolvedTkpi ? Number(resolvedTkpi.karbohidratG) || 0 : undefined,
+      seratPer100g: resolvedTkpi ? Number(resolvedTkpi.seratG) || 0 : undefined,
+    };
+    onChangeIngredients(updated);
+  };
+
+  // Handle free-text typing or clearing ingredient safely without errors
+  const handleChangeIngredientName = (index: number, nextName: string) => {
+    const clean = nextName.trim();
+    const matchedMaster = clean
+      ? masterBahan.find(b => b.namaBahan.toLowerCase() === clean.toLowerCase())
+      : undefined;
+    const matchedTkpi = clean ? findBestTkpiMatch(clean, tkpiList) : null;
+    const isExactTkpi = Boolean(
+      matchedTkpi && matchedTkpi.namaBahan.toLowerCase() === clean.toLowerCase()
+    );
+
+    const updated = [...ingredients];
+    if (!clean) {
+      updated[index] = {
+        ...updated[index],
+        bahanPangan: '',
+        hargaPerKg: 0,
+        tkpiId: undefined,
+        energiPer100g: undefined,
+        proteinPer100g: undefined,
+        lemakPer100g: undefined,
+        karbohidratPer100g: undefined,
+        seratPer100g: undefined,
+      };
+    } else if (matchedMaster) {
       const rabPrice = getHargaDasarFromRab(matchedMaster.namaBahan, effectivePriceDate);
       updated[index] = {
         ...updated[index],
-        bahanPangan: matchedMaster.namaBahan,
-        bddPercent: matchedMaster.bddDefault || 100,
-        satuan: matchedMaster.satuanPembelian || 'Kg',
-        hargaPerKg: rabPrice || 0
+        bahanPangan: nextName,
+        bddPercent: matchedMaster.bddDefault || matchedTkpi?.bddPersen || updated[index].bddPercent || 100,
+        satuan: matchedMaster.satuanPembelian || updated[index].satuan || 'kg',
+        hargaPerKg: rabPrice > 0 ? rabPrice : 0,
+        tkpiId: matchedTkpi?.id,
+        energiPer100g: matchedTkpi ? Number(matchedTkpi.energiKkal) || 0 : undefined,
+        proteinPer100g: matchedTkpi ? Number(matchedTkpi.proteinG) || 0 : undefined,
+        lemakPer100g: matchedTkpi ? Number(matchedTkpi.lemakG) || 0 : undefined,
+        karbohidratPer100g: matchedTkpi ? Number(matchedTkpi.karbohidratG) || 0 : undefined,
+        seratPer100g: matchedTkpi ? Number(matchedTkpi.seratG) || 0 : undefined,
       };
-    } else {
-      const rabPrice = getHargaDasarFromRab(selectedName, effectivePriceDate);
+    } else if (isExactTkpi && matchedTkpi) {
+      const rabPrice = getHargaDasarFromRab(matchedTkpi.namaBahan, effectivePriceDate);
       updated[index] = {
         ...updated[index],
-        bahanPangan: selectedName,
-        hargaPerKg: rabPrice || 0
+        bahanPangan: nextName,
+        bddPercent: matchedTkpi.bddPersen || updated[index].bddPercent || 100,
+        hargaPerKg: rabPrice > 0 ? rabPrice : 0,
+        tkpiId: matchedTkpi.id,
+        energiPer100g: Number(matchedTkpi.energiKkal) || 0,
+        proteinPer100g: Number(matchedTkpi.proteinG) || 0,
+        lemakPer100g: Number(matchedTkpi.lemakG) || 0,
+        karbohidratPer100g: Number(matchedTkpi.karbohidratG) || 0,
+        seratPer100g: Number(matchedTkpi.seratG) || 0,
+      };
+    } else {
+      updated[index] = {
+        ...updated[index],
+        bahanPangan: nextName,
+        tkpiId: undefined,
+        energiPer100g: undefined,
+        proteinPer100g: undefined,
+        lemakPer100g: undefined,
+        karbohidratPer100g: undefined,
+        seratPer100g: undefined,
       };
     }
     onChangeIngredients(updated);
   };
 
-  const toggleManualInput = (index: number) => {
-    setManualEditIndices(prev => ({ ...prev, [index]: !prev[index] }));
-  };
-
   const handleAddRow = () => {
     const newNo = ingredients.length + 1;
-    // Pick the first available master item or placeholder
     const firstMaster = masterBahan.length > 0 ? masterBahan[0] : null;
-    const initialName = firstMaster ? firstMaster.namaBahan : 'Pilih Bahan Pangan';
-    const rabPrice = getHargaDasarFromRab(initialName, effectivePriceDate);
+    const initialName = firstMaster ? firstMaster.namaBahan : '';
+    const rabPrice = initialName ? getHargaDasarFromRab(initialName, effectivePriceDate) : 0;
+    const matchedTkpi = initialName ? findBestTkpiMatch(initialName, tkpiList) : null;
 
     const newItem: MultiGroupIngredientItem = {
       no: newNo,
@@ -198,10 +315,16 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
       porsiBesarNet: 50,
       balitaNet: 25,
       bumilBusuiNet: 50,
-      bddPercent: firstMaster?.bddDefault || 100,
-      satuan: firstMaster?.satuanPembelian || 'Kg',
+      bddPercent: firstMaster?.bddDefault || matchedTkpi?.bddPersen || 100,
+      satuan: firstMaster?.satuanPembelian || 'kg',
       pembulatan: 1,
-      hargaPerKg: rabPrice || 0 // Kosong jika di RAB Bahan Baku belum terisi
+      hargaPerKg: rabPrice || 0,
+      tkpiId: matchedTkpi?.id,
+      energiPer100g: matchedTkpi ? Number(matchedTkpi.energiKkal) || 0 : undefined,
+      proteinPer100g: matchedTkpi ? Number(matchedTkpi.proteinG) || 0 : undefined,
+      lemakPer100g: matchedTkpi ? Number(matchedTkpi.lemakG) || 0 : undefined,
+      karbohidratPer100g: matchedTkpi ? Number(matchedTkpi.karbohidratG) || 0 : undefined,
+      seratPer100g: matchedTkpi ? Number(matchedTkpi.seratG) || 0 : undefined,
     };
     onChangeIngredients([...ingredients, newItem]);
   };
@@ -256,8 +379,8 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
     }
   ];
 
-  // Kalkulasi Metrik Biaya Per Sasaran untuk informasi di bagian atas sesuai porsi masing-masing (Permintaan User #3)
-  const portionMetrics = React.useMemo(() => {
+  // Kalkulasi Metrik Biaya & Kandungan Gizi (termasuk Serat) Per Sasaran
+  const portionMetrics = useMemo(() => {
     let totalKgKecil = 0;
     let totalHargaKecil = 0;
     let totalKgBesar = 0;
@@ -267,9 +390,15 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
     let totalKgBumil = 0;
     let totalHargaBumil = 0;
 
+    const nutrition = {
+      porsiKecil: { energi: 0, protein: 0, serat: 0 },
+      porsiBesar: { energi: 0, protein: 0, serat: 0 },
+      balita: { energi: 0, protein: 0, serat: 0 },
+      bumilBusui: { energi: 0, protein: 0, serat: 0 },
+    };
+
     ingredients.forEach((item) => {
       const bdd = Number(item.bddPercent) || 100;
-      // Harga dasar tersinkronisasi sesuai tanggal aktif
       const hargaDasar = Number(item.hargaPerKg) || 0;
 
       // Porsi Kecil
@@ -295,6 +424,41 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
       const reqBumil = calcReqKg(grossBumil, targetCounts.bumilBusui);
       totalKgBumil += reqBumil;
       if (hargaDasar > 0) totalHargaBumil += Math.round(reqBumil * hargaDasar);
+
+      // Nutrition (TKPI per 100g net weight)
+      const matchedTkpi =
+        item.seratPer100g !== undefined
+          ? null
+          : item.tkpiId
+          ? tkpiList.find((t) => t.id === item.tkpiId) || null
+          : findBestTkpiMatch(item.bahanPangan, tkpiList);
+
+      const e100 = item.energiPer100g ?? (matchedTkpi ? Number(matchedTkpi.energiKkal) || 0 : 0);
+      const p100 = item.proteinPer100g ?? (matchedTkpi ? Number(matchedTkpi.proteinG) || 0 : 0);
+      const s100 = item.seratPer100g ?? (matchedTkpi ? Number(matchedTkpi.seratG) || 0 : 0);
+
+      if (e100 > 0 || p100 > 0 || s100 > 0) {
+        const fKecil = (Number(item.porsiKecilNet) || 0) / 100;
+        const fBesar = (Number(item.porsiBesarNet) || 0) / 100;
+        const fBalita = (Number(item.balitaNet) || 0) / 100;
+        const fBumil = (Number(item.bumilBusuiNet) || 0) / 100;
+
+        nutrition.porsiKecil.energi += e100 * fKecil;
+        nutrition.porsiKecil.protein += p100 * fKecil;
+        nutrition.porsiKecil.serat += s100 * fKecil;
+
+        nutrition.porsiBesar.energi += e100 * fBesar;
+        nutrition.porsiBesar.protein += p100 * fBesar;
+        nutrition.porsiBesar.serat += s100 * fBesar;
+
+        nutrition.balita.energi += e100 * fBalita;
+        nutrition.balita.protein += p100 * fBalita;
+        nutrition.balita.serat += s100 * fBalita;
+
+        nutrition.bumilBusui.energi += e100 * fBumil;
+        nutrition.bumilBusui.protein += p100 * fBumil;
+        nutrition.bumilBusui.serat += s100 * fBumil;
+      }
     });
 
     const perSasaranKecil = targetCounts.porsiKecil > 0 ? Math.round(totalHargaKecil / targetCounts.porsiKecil) : 0;
@@ -314,25 +478,37 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
         totalKg: Number(totalKgKecil.toFixed(2)),
         totalHarga: totalHargaKecil,
         perSasaran: perSasaranKecil,
-        count: targetCounts.porsiKecil
+        count: targetCounts.porsiKecil,
+        energi: round1(nutrition.porsiKecil.energi),
+        protein: round1(nutrition.porsiKecil.protein),
+        serat: round1(nutrition.porsiKecil.serat),
       },
       porsiBesar: {
         totalKg: Number(totalKgBesar.toFixed(2)),
         totalHarga: totalHargaBesar,
         perSasaran: perSasaranBesar,
-        count: targetCounts.porsiBesar
+        count: targetCounts.porsiBesar,
+        energi: round1(nutrition.porsiBesar.energi),
+        protein: round1(nutrition.porsiBesar.protein),
+        serat: round1(nutrition.porsiBesar.serat),
       },
       balita: {
         totalKg: Number(totalKgBalita.toFixed(2)),
         totalHarga: totalHargaBalita,
         perSasaran: perSasaranBalita,
-        count: targetCounts.balita
+        count: targetCounts.balita,
+        energi: round1(nutrition.balita.energi),
+        protein: round1(nutrition.balita.protein),
+        serat: round1(nutrition.balita.serat),
       },
       bumilBusui: {
         totalKg: Number(totalKgBumil.toFixed(2)),
         totalHarga: totalHargaBumil,
         perSasaran: perSasaranBumil,
-        count: targetCounts.bumilBusui
+        count: targetCounts.bumilBusui,
+        energi: round1(nutrition.bumilBusui.energi),
+        protein: round1(nutrition.bumilBusui.protein),
+        serat: round1(nutrition.bumilBusui.serat),
       },
       grandTotalKg: Number(grandTotalKg.toFixed(2)),
       grandTotalBufferKg,
@@ -341,85 +517,53 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
       totalSasaranSum,
       rataRataPerSasaran
     };
-  }, [ingredients, targetCounts, tanggalPelaksanaan]);
+  }, [ingredients, targetCounts, tanggalPelaksanaan, tkpiList]);
 
-  // Render Bahan Pangan Dropdown Cell
+  // Render Bahan Pangan Autocomplete Cell
   const renderBahanPanganCell = (item: MultiGroupIngredientItem, index: number) => {
+    const matchedTkpi =
+      item.seratPer100g !== undefined
+        ? null
+        : item.tkpiId
+        ? tkpiList.find((t) => t.id === item.tkpiId) || null
+        : item.bahanPangan
+        ? findBestTkpiMatch(item.bahanPangan, tkpiList)
+        : null;
+    const energi100 = item.energiPer100g ?? (matchedTkpi ? Number(matchedTkpi.energiKkal) || 0 : 0);
+    const serat100 = item.seratPer100g ?? (matchedTkpi ? Number(matchedTkpi.seratG) || 0 : 0);
+    const hasNutritionPreview = Boolean(item.bahanPangan && (energi100 > 0 || serat100 > 0));
+
     if (isReadOnly) {
       return (
-        <span className="font-semibold text-slate-900 dark:text-slate-100">
-          {item.bahanPangan}
-        </span>
-      );
-    }
-
-    const isManual = manualEditIndices[index];
-
-    if (isManual) {
-      return (
-        <div className="flex items-center gap-1">
-          <input
-            type="text"
-            value={item.bahanPangan}
-            placeholder="Ketik nama bahan manual..."
-            onChange={(e) => handleUpdateItem(index, 'bahanPangan', e.target.value)}
-            className="w-full bg-white dark:bg-slate-800 border border-emerald-500 rounded-lg px-2 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            autoFocus
-          />
-          <button
-            type="button"
-            onClick={() => toggleManualInput(index)}
-            className="p-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded border border-slate-300 dark:border-slate-700 shrink-0"
-            title="Kembali ke Dropdown Master"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-          </button>
+        <div>
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
+            {item.bahanPangan}
+          </span>
+          {hasNutritionPreview && (
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              {energi100} kkal · Serat {serat100}g / 100g
+            </div>
+          )}
         </div>
       );
     }
 
-    const isExistingInMaster = masterBahan.some(b => b.namaBahan.toLowerCase() === item.bahanPangan.toLowerCase());
-
     return (
-      <div className="flex items-center gap-1 min-w-[200px] max-w-[320px]">
-        <select
-          value={isExistingInMaster ? item.bahanPangan : item.bahanPangan}
-          onChange={(e) => handleSelectMasterIngredient(index, e.target.value)}
-          className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer truncate shadow-2xs"
-        >
-          {!isExistingInMaster && item.bahanPangan && (
-            <option value={item.bahanPangan}>
-              {item.bahanPangan} (Bahan Saat Ini)
-            </option>
-          )}
-
-          {Object.keys(masterByCategory).length > 0 ? (
-            (Object.entries(masterByCategory) as [string, MasterBahanPangan[]][]).map(([cat, list]) => (
-              <optgroup key={cat} label={`-- ${cat.toUpperCase()} --`}>
-                {list.map(b => (
-                  <option key={b.id} value={b.namaBahan}>
-                    {b.namaBahan} (BDD: {b.bddDefault}%, Satuan: {b.satuanPembelian})
-                  </option>
-                ))}
-              </optgroup>
-            ))
-          ) : (
-            <option value={item.bahanPangan}>{item.bahanPangan}</option>
-          )}
-
-          <option value="__CUSTOM_MANUAL__" className="text-emerald-600 font-bold">
-            + Ketik Nama Bahan Manual / Kustom...
-          </option>
-        </select>
-
-        <button
-          type="button"
-          onClick={() => toggleManualInput(index)}
-          className="p-1 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
-          title="Edit teks manual"
-        >
-          <Edit2 className="w-3 h-3" />
-        </button>
+      <div className="min-w-[215px] sm:min-w-[240px] max-w-[320px] space-y-1">
+        <IngredientAutocomplete<FoodCostOptionPayload>
+          value={item.bahanPangan}
+          options={autocompleteOptions}
+          onChange={(nextVal) => handleChangeIngredientName(index, nextVal)}
+          onSelect={(opt) => handleSelectAutocompleteIngredient(index, opt)}
+          onClear={() => handleChangeIngredientName(index, '')}
+          placeholder="Ketik nama bahan baku..."
+          ariaLabel={`Pilih atau ketik bahan baku baris ${item.no}`}
+        />
+        {hasNutritionPreview && (
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums px-0.5 truncate">
+            {energi100} kkal · Serat {serat100}g / 100g
+          </div>
+        )}
       </div>
     );
   };
@@ -578,6 +722,11 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                       <span className="text-[9px] font-normal text-teal-600 dark:text-teal-400">/PM</span>
                     </div>
                   </div>
+                  {(m.energi > 0 || m.serat > 0) && (
+                    <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                      Gizi/porsi: {m.energi} kkal · P {m.protein}g · Serat {m.serat}g
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
@@ -827,9 +976,13 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                         </span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-teal-100/80 dark:bg-teal-950/80 border border-teal-300 dark:border-teal-700">
-                        <span className="text-[10px] text-teal-800 dark:text-teal-300 font-bold block">Rumus Perhitungan:</span>
-                        <span className="font-extrabold text-[11px] text-teal-950 dark:text-teal-100 leading-tight block truncate" title={`Total Harga (${formatRupiah(m.totalHarga)}) ÷ ${m.count.toLocaleString('id-ID')} PM`}>
-                          {formatRupiah(m.totalHarga)} ÷ {m.count.toLocaleString('id-ID')} PM
+                        <span className="text-[10px] text-teal-800 dark:text-teal-300 font-bold block">
+                          {m.energi > 0 || m.serat > 0 ? 'Estimasi Gizi / Porsi:' : 'Rumus Perhitungan:'}
+                        </span>
+                        <span className="font-extrabold text-[11px] text-teal-950 dark:text-teal-100 leading-tight block truncate tabular-nums" title={`Total Harga (${formatRupiah(m.totalHarga)}) ÷ ${m.count.toLocaleString('id-ID')} PM`}>
+                          {m.energi > 0 || m.serat > 0
+                            ? `${m.energi} kkal · P ${m.protein}g · Serat ${m.serat}g`
+                            : `${formatRupiah(m.totalHarga)} ÷ ${m.count.toLocaleString('id-ID')} PM`}
                         </span>
                       </div>
                     </div>
@@ -1040,11 +1193,18 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                         <span className="text-[10px] font-normal text-slate-500"> / PM</span>
                       </div>
                     </div>
-                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-                      <span>Total Anggaran:</span>
-                      <span className="font-bold text-slate-700 dark:text-slate-300">
-                        {portionMetrics.porsiKecil.totalHarga > 0 ? formatRupiah(portionMetrics.porsiKecil.totalHarga) : '-'}
-                      </span>
+                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Total Anggaran:</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                          {portionMetrics.porsiKecil.totalHarga > 0 ? formatRupiah(portionMetrics.porsiKecil.totalHarga) : '-'}
+                        </span>
+                      </div>
+                      {(portionMetrics.porsiKecil.energi > 0 || portionMetrics.porsiKecil.serat > 0) && (
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                          Gizi/porsi: {portionMetrics.porsiKecil.energi} kkal · P {portionMetrics.porsiKecil.protein}g · Serat {portionMetrics.porsiKecil.serat}g
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1065,11 +1225,18 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                         <span className="text-[10px] font-normal text-slate-500"> / PM</span>
                       </div>
                     </div>
-                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-                      <span>Total Anggaran:</span>
-                      <span className="font-bold text-slate-700 dark:text-slate-300">
-                        {portionMetrics.porsiBesar.totalHarga > 0 ? formatRupiah(portionMetrics.porsiBesar.totalHarga) : '-'}
-                      </span>
+                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Total Anggaran:</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                          {portionMetrics.porsiBesar.totalHarga > 0 ? formatRupiah(portionMetrics.porsiBesar.totalHarga) : '-'}
+                        </span>
+                      </div>
+                      {(portionMetrics.porsiBesar.energi > 0 || portionMetrics.porsiBesar.serat > 0) && (
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                          Gizi/porsi: {portionMetrics.porsiBesar.energi} kkal · P {portionMetrics.porsiBesar.protein}g · Serat {portionMetrics.porsiBesar.serat}g
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1090,11 +1257,18 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                         <span className="text-[10px] font-normal text-slate-500"> / PM</span>
                       </div>
                     </div>
-                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-                      <span>Total Anggaran:</span>
-                      <span className="font-bold text-slate-700 dark:text-slate-300">
-                        {portionMetrics.balita.totalHarga > 0 ? formatRupiah(portionMetrics.balita.totalHarga) : '-'}
-                      </span>
+                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Total Anggaran:</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                          {portionMetrics.balita.totalHarga > 0 ? formatRupiah(portionMetrics.balita.totalHarga) : '-'}
+                        </span>
+                      </div>
+                      {(portionMetrics.balita.energi > 0 || portionMetrics.balita.serat > 0) && (
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                          Gizi/porsi: {portionMetrics.balita.energi} kkal · P {portionMetrics.balita.protein}g · Serat {portionMetrics.balita.serat}g
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1115,11 +1289,18 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                         <span className="text-[10px] font-normal text-slate-500"> / PM</span>
                       </div>
                     </div>
-                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 flex justify-between">
-                      <span>Total Anggaran:</span>
-                      <span className="font-bold text-slate-700 dark:text-slate-300">
-                        {portionMetrics.bumilBusui.totalHarga > 0 ? formatRupiah(portionMetrics.bumilBusui.totalHarga) : '-'}
-                      </span>
+                    <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Total Anggaran:</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                          {portionMetrics.bumilBusui.totalHarga > 0 ? formatRupiah(portionMetrics.bumilBusui.totalHarga) : '-'}
+                        </span>
+                      </div>
+                      {(portionMetrics.bumilBusui.energi > 0 || portionMetrics.bumilBusui.serat > 0) && (
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                          Gizi/porsi: {portionMetrics.bumilBusui.energi} kkal · P {portionMetrics.bumilBusui.protein}g · Serat {portionMetrics.bumilBusui.serat}g
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
