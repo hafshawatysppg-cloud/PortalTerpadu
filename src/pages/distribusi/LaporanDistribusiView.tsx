@@ -139,7 +139,7 @@ async function prepareCompressedDistributionPhoto(
   if (trimmed.startsWith('data:image/jpeg;base64,')) {
     const base64 = trimmed.split(',')[1] || '';
     const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
-    if (sizeKb <= 180) {
+    if (sizeKb <= 250) {
       return {
         dataUrl: trimmed,
         base64,
@@ -148,7 +148,32 @@ async function prepareCompressedDistributionPhoto(
       };
     }
   }
-  return compressImageUrlByMaxWidthToJpeg(trimmed, 800, 0.8);
+  try {
+    return await compressImageUrlByMaxWidthToJpeg(trimmed, 800, 0.8);
+  } catch {
+    // Pertahankan URL atau data gambar lama jika sumber eksternal tidak mengizinkan CORS canvas
+    return {
+      dataUrl: trimmed,
+      base64: trimmed.startsWith('data:') ? (trimmed.split(',')[1] || '') : '',
+      mimeType: 'image/jpeg',
+      sizeKb: 0,
+    };
+  }
+}
+
+function normalizeTimeForInput(raw?: string, fallback = ''): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/\./g, ':')
+    .replace(/\s*WIB$/i, '');
+  const match = cleaned.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return fallback;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return fallback;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 interface LaporanDistribusiViewProps {
@@ -314,6 +339,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   // --- EDIT LAPORAN DISTRIBUSI MODAL STATE ---
   const [editingReport, setEditingReport] = useState<DistributionReport | null>(null);
   const [isSavingReportEdit, setIsSavingReportEdit] = useState<boolean>(false);
+  const [editModalError, setEditModalError] = useState<string | null>(null);
   const [editDokPengirimanFile, setEditDokPengirimanFile] = useState<File | null>(null);
   const [editDokPenjemputanFile, setEditDokPenjemputanFile] = useState<File | null>(null);
   const [editReportFormData, setEditReportFormData] = useState({
@@ -1469,28 +1495,37 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   };
 
   const handleOpenEditReportModal = (rep: DistributionReport) => {
-    const matchedDriver = drivers.find(
-      (d) =>
-        (rep.driverId && d.id === rep.driverId) ||
-        d.nama.trim().toLowerCase() === String(rep.driverNama || '').trim().toLowerCase()
-    );
+    const repDriverNorm = String(rep.driverNama || '').trim().toLowerCase();
+    const matchedDriver = drivers.find((d) => {
+      if (rep.driverId && d.id === rep.driverId) return true;
+      const dName = String(d.nama || '').trim().toLowerCase();
+      return Boolean(
+        repDriverNorm &&
+          dName &&
+          (dName === repDriverNorm ||
+            dName.startsWith(`${repDriverNorm} (`) ||
+            repDriverNorm.startsWith(`${dName} (`))
+      );
+    });
+    const repInstansiNorm = String(rep.namaInstansi || (rep as any).sekolah || '').trim().toLowerCase();
     const matchedLocation = locations.find(
       (l) =>
         (rep.instansiId && l.id === rep.instansiId) ||
-        l.namaInstansi.trim().toLowerCase() === String(rep.namaInstansi || '').trim().toLowerCase()
+        (repInstansiNorm && l.namaInstansi.trim().toLowerCase() === repInstansiNorm)
     );
 
+    setEditModalError(null);
     setEditDokPengirimanFile(null);
     setEditDokPenjemputanFile(null);
     setEditReportFormData({
       tanggal: rep.tanggal || todayStr,
-      driverId: matchedDriver ? matchedDriver.id : rep.driverNama ? '__CUSTOM__' : '',
+      driverId: matchedDriver ? matchedDriver.id : '__CUSTOM__',
       driverNamaCustom: rep.driverNama || '',
       instansiId: matchedLocation ? matchedLocation.id : '__CUSTOM__',
-      namaInstansi: matchedLocation ? matchedLocation.namaInstansi : rep.namaInstansi || '',
+      namaInstansi: matchedLocation ? matchedLocation.namaInstansi : rep.namaInstansi || (rep as any).sekolah || '',
       jumlahPenerimaManfaat: Number(rep.jumlahPenerimaManfaat) || 0,
-      jamPengiriman: rep.jamPengiriman || '07:30',
-      jamPenjemputan: rep.jamPenjemputan || '11:30',
+      jamPengiriman: normalizeTimeForInput(rep.jamPengiriman, '07:30'),
+      jamPenjemputan: normalizeTimeForInput(rep.jamPenjemputan, ''),
       dokPengiriman: rep.dokPengiriman || '',
       dokPenjemputan: rep.dokPenjemputan || '',
       catatan: rep.catatan || '',
@@ -1506,6 +1541,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 15 * 1024 * 1024) {
+      setEditModalError('Ukuran foto maksimal 15MB.');
       showToast('Ukuran foto maksimal 15MB.', 'error');
       return;
     }
@@ -1518,16 +1554,20 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
 
     try {
       const compressed = await compressImageByMaxWidthToJpeg(file, 800, 0.8);
+      setEditModalError(null);
       setEditReportFormData((prev) => ({ ...prev, [field]: compressed.dataUrl }));
       showToast(`Foto berhasil dikompres (${compressed.sizeKb} KB).`, 'info');
     } catch (err: any) {
-      showToast(err?.message || 'Gagal memproses kompresi foto.', 'error');
+      const msg = err?.message || 'Gagal memproses kompresi foto.';
+      setEditModalError(msg);
+      showToast(msg, 'error');
     }
   };
 
   const handleSaveReportEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingReport) return;
+    setEditModalError(null);
 
     const selectedDriver =
       editReportFormData.driverId && editReportFormData.driverId !== '__CUSTOM__'
@@ -1538,15 +1578,21 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     const namaInstansi = editReportFormData.namaInstansi.trim();
 
     if (!editReportFormData.tanggal) {
-      showToast('Tanggal pengiriman wajib diisi.', 'error');
+      const msg = 'Tanggal pengiriman wajib diisi.';
+      setEditModalError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (!distributorNama) {
-      showToast('Silakan pilih Distributor / Driver.', 'error');
+      const msg = 'Silakan pilih atau isi nama Distributor / Driver.';
+      setEditModalError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (!namaInstansi) {
-      showToast('Nama Sekolah / Instansi wajib diisi.', 'error');
+      const msg = 'Nama Sekolah / Instansi wajib diisi.';
+      setEditModalError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -1557,8 +1603,8 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         prepareCompressedDistributionPhoto(editDokPenjemputanFile, editReportFormData.dokPenjemputan),
       ]);
 
-      const finalDokPengiriman = compressedPengiriman?.dataUrl || editReportFormData.dokPengiriman || '';
-      const finalDokPenjemputan = compressedPenjemputan?.dataUrl || editReportFormData.dokPenjemputan || '';
+      const finalDokPengiriman = compressedPengiriman?.dataUrl ?? editReportFormData.dokPengiriman ?? '';
+      const finalDokPenjemputan = compressedPenjemputan?.dataUrl ?? editReportFormData.dokPenjemputan ?? '';
 
       const driverKendaraan = selectedDriver
         ? [
@@ -1623,39 +1669,66 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
           setGateError(expiredMsg);
           showToast(expiredMsg, 'error');
         } else {
-          showToast(
-            json?.message || 'Sesi Admin Penuh tidak valid atau telah berakhir.',
-            'error'
-          );
+          const adminExpiredMsg =
+            json?.message || 'Sesi Admin Penuh tidak valid atau telah berakhir.';
+          setEditModalError(adminExpiredMsg);
+          showToast(adminExpiredMsg, 'error');
         }
         return;
       }
 
-      if (res.ok && json?.success && json?.data) {
+      const isSaved = res.ok && (json?.success === true || json?.status === 'success');
+      if (isSaved) {
         const updatedReport: DistributionReport = {
           ...editingReport,
-          ...json.data,
+          ...(json?.data || {}),
+          tanggal: json?.data?.tanggal || editReportFormData.tanggal,
+          driverId: json?.data?.driverId || payload.driverId,
+          driverNama: json?.data?.driverNama || distributorNama,
+          driverKendaraan: json?.data?.driverKendaraan || driverKendaraan,
+          instansiId: json?.data?.instansiId || payload.instansiId,
+          namaInstansi: json?.data?.namaInstansi || namaInstansi,
+          jumlahPenerimaManfaat: Number(json?.data?.jumlahPenerimaManfaat ?? payload.jumlahPenerimaManfaat) || 0,
+          jamPengiriman: json?.data?.jamPengiriman ?? editReportFormData.jamPengiriman,
+          jamPenjemputan: json?.data?.jamPenjemputan ?? editReportFormData.jamPenjemputan,
+          catatan: json?.data?.catatan ?? editReportFormData.catatan.trim(),
+          status: (json?.data?.status || editReportFormData.status) as 'Selesai' | 'Dalam Proses' | 'Dibatalkan',
           dokPengiriman: finalDokPengiriman,
           dokPenjemputan: finalDokPenjemputan,
         };
+        const targetId = String(editingReport.id);
         setReports((prev) =>
-          prev.map((r) => (r.id === editingReport.id ? updatedReport : r))
+          prev.map((r) => (String(r.id) === targetId ? updatedReport : r))
         );
         setSelectedReportDetail((prev) =>
-          prev && prev.id === editingReport.id ? updatedReport : prev
+          prev && String(prev.id) === targetId ? updatedReport : prev
+        );
+        setLastSavedResult((prev) =>
+          prev && String(prev.report.id) === targetId
+            ? {
+                ...prev,
+                report: updatedReport,
+                caption: getReportCaption(updatedReport),
+                fotoPengiriman: finalDokPengiriman,
+                fotoPenjemputan: finalDokPenjemputan,
+              }
+            : prev
         );
         setEditingReport(null);
+        setEditModalError(null);
         setEditDokPengirimanFile(null);
         setEditDokPenjemputanFile(null);
         showToast(`Laporan ${namaInstansi} berhasil diperbarui.`, 'success');
       } else {
-        showToast(
-          json?.message || json?.error || `Gagal memperbarui laporan (HTTP ${res.status}).`,
-          'error'
-        );
+        const errMsg =
+          json?.message || json?.error || `Gagal memperbarui laporan (HTTP ${res.status}).`;
+        setEditModalError(errMsg);
+        showToast(errMsg, 'error');
       }
     } catch (err: any) {
-      showToast(err?.message || 'Terjadi kesalahan saat memperbarui laporan distribusi.', 'error');
+      const errMsg = err?.message || 'Terjadi kesalahan saat memperbarui laporan distribusi.';
+      setEditModalError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setIsSavingReportEdit(false);
     }
@@ -1710,7 +1783,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     <div className="w-full h-full bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 print:h-auto print:overflow-visible">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className={`fixed top-16 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border ${
+        <div className={`fixed top-16 right-5 z-[70] flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border ${
           toastMessage.type === 'success'
             ? 'bg-emerald-600 text-white border-emerald-500'
             : toastMessage.type === 'error'
@@ -3791,7 +3864,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveReportEdit} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
+            <form noValidate onSubmit={handleSaveReportEdit} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
@@ -3800,11 +3873,11 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   <input
                     type="date"
                     value={editReportFormData.tanggal}
-                    onChange={(e) =>
-                      setEditReportFormData((prev) => ({ ...prev, tanggal: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setEditModalError(null);
+                      setEditReportFormData((prev) => ({ ...prev, tanggal: e.target.value }));
+                    }}
                     className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
-                    required
                   />
                 </div>
 
@@ -3817,22 +3890,21 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     onChange={(e) => {
                       const val = e.target.value;
                       const drv = drivers.find((d) => d.id === val);
+                      setEditModalError(null);
                       setEditReportFormData((prev) => ({
                         ...prev,
                         driverId: val,
-                        driverNamaCustom: drv ? drv.nama : prev.driverNamaCustom,
+                        driverNamaCustom: drv ? drv.nama : val === '__CUSTOM__' ? prev.driverNamaCustom : '',
                       }));
                     }}
                     className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
-                    required
                   >
                     <option value="">-- Pilih Distributor / Driver --</option>
-                    {editReportFormData.driverId === '__CUSTOM__' &&
-                      editReportFormData.driverNamaCustom && (
-                        <option value="__CUSTOM__">
-                          {editReportFormData.driverNamaCustom} (Data Tersimpan)
-                        </option>
-                      )}
+                    <option value="__CUSTOM__">
+                      {editReportFormData.driverNamaCustom
+                        ? `${editReportFormData.driverNamaCustom} (Tersimpan / Manual)`
+                        : 'Input Manual Nama Distributor'}
+                    </option>
                     {drivers
                       .filter((drv) => Boolean(drv.nama && drv.nama.trim()))
                       .map((drv) => (
@@ -3841,6 +3913,18 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                         </option>
                       ))}
                   </select>
+                  {editReportFormData.driverId === '__CUSTOM__' && (
+                    <input
+                      type="text"
+                      value={editReportFormData.driverNamaCustom}
+                      onChange={(e) => {
+                        setEditModalError(null);
+                        setEditReportFormData((prev) => ({ ...prev, driverNamaCustom: e.target.value }));
+                      }}
+                      placeholder="Masukkan nama distributor / driver..."
+                      className="mt-2 w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -3854,6 +3938,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                     onChange={(e) => {
                       const val = e.target.value;
                       const loc = locations.find((l) => l.id === val);
+                      setEditModalError(null);
                       if (loc) {
                         const { count } = getBeneficiaryCountForLocation(loc);
                         setEditReportFormData((prev) => ({
@@ -3870,20 +3955,30 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                       }
                     }}
                     className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
-                    required
                   >
-                    {editReportFormData.instansiId === '__CUSTOM__' &&
-                      editReportFormData.namaInstansi && (
-                        <option value="__CUSTOM__">
-                          {editReportFormData.namaInstansi}
-                        </option>
-                      )}
+                    <option value="__CUSTOM__">
+                      {editReportFormData.namaInstansi
+                        ? `${editReportFormData.namaInstansi} (Manual / Tersimpan)`
+                        : 'Input Manual Nama Sekolah / Instansi'}
+                    </option>
                     {locations.map((loc) => (
                       <option key={loc.id} value={loc.id}>
                         {loc.namaInstansi}
                       </option>
                     ))}
                   </select>
+                  {editReportFormData.instansiId === '__CUSTOM__' && (
+                    <input
+                      type="text"
+                      value={editReportFormData.namaInstansi}
+                      onChange={(e) => {
+                        setEditModalError(null);
+                        setEditReportFormData((prev) => ({ ...prev, namaInstansi: e.target.value }));
+                      }}
+                      placeholder="Masukkan nama sekolah / instansi..."
+                      className="mt-2 w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-medium"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -4054,10 +4149,20 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                 />
               </div>
 
+              {editModalError && (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{editModalError}</span>
+                </div>
+              )}
+
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditingReport(null)}
+                  onClick={() => {
+                    setEditModalError(null);
+                    setEditingReport(null);
+                  }}
                   className="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl font-semibold cursor-pointer"
                 >
                   Batal

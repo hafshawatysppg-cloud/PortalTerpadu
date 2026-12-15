@@ -2,7 +2,11 @@ import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { dbStore, JWT_SECRET } from '../services/store';
 import { DriverStaff, DistributionReport } from '../../src/types';
-import { syncSaveDoc, syncDeleteDoc } from '../services/syncService';
+import {
+  syncSaveDoc,
+  syncDeleteDoc,
+  getCollectionSnapshot,
+} from '../services/syncService';
 import {
   isMysqlConfigured,
   isValidPetugasCode,
@@ -767,20 +771,27 @@ async function handleCreateReport(req: DistribusiAuthRequest, res: Response): Pr
 
 async function handleUpdateReport(req: DistribusiAuthRequest, res: Response): Promise<void> {
   try {
-    const { id } = req.params;
-    const index = dbStore.distributionReports.findIndex(r => r.id === id);
+    const id = String(req.params.id || '').trim();
+    const index = dbStore.distributionReports.findIndex(r => String(r.id) === id);
     const mysqlExisting =
       index === -1 && isMysqlConfigured()
         ? await mysqlLaporanDistribusi.findById(id).catch(() => null)
         : null;
+    const snapshotList =
+      index === -1 && !mysqlExisting
+        ? getCollectionSnapshot('distributionReports') || []
+        : [];
+    const snapshotExisting = Array.isArray(snapshotList)
+      ? snapshotList.find((r: any) => String(r?.id) === id) || null
+      : null;
 
-    if (index === -1 && !mysqlExisting) {
+    if (index === -1 && !mysqlExisting && !snapshotExisting) {
       res.status(404).json({ success: false, message: 'Laporan distribusi tidak ditemukan.' });
       return;
     }
 
     const existing = (
-      index >= 0 ? dbStore.distributionReports[index] : mysqlExisting
+      index >= 0 ? dbStore.distributionReports[index] : mysqlExisting || snapshotExisting
     ) as DistributionReport;
     const body = req.body || {};
 
@@ -833,7 +844,7 @@ async function handleUpdateReport(req: DistribusiAuthRequest, res: Response): Pr
 
     const updated: DistributionReport = {
       ...existing,
-      id: existing.id || id,
+      id: String(existing.id || id),
       tanggal,
       driverId: String(body.driverId ?? existing.driverId ?? ''),
       driverNama: distributor,

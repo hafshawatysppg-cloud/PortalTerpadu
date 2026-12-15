@@ -174,6 +174,7 @@ export async function initMysqlTables(): Promise<{
         catatan TEXT NULL,
         foto_pengiriman MEDIUMTEXT NULL,
         foto_penjemputan MEDIUMTEXT NULL,
+        status VARCHAR(50) DEFAULT 'Selesai',
         telegram_status VARCHAR(100) DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_laporan_distribusi_tanggal (tanggal)
@@ -414,6 +415,7 @@ export async function initMysqlTables(): Promise<{
       { table: 'absensi_petugas', column: 'keterangan_izin', ddl: 'TEXT NULL' },
       { table: 'absensi_petugas', column: 'foto_bukti', ddl: 'MEDIUMTEXT NULL' },
       { table: 'laporan_distribusi_mysql', column: 'telegram_status', ddl: "VARCHAR(100) DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'status', ddl: "VARCHAR(50) DEFAULT 'Selesai'" },
       { table: 'laporan_distribusi_mysql', column: 'id_petugas', ddl: "VARCHAR(16) DEFAULT ''" },
       { table: 'laporan_distribusi_mysql', column: 'nama_petugas_pengisi', ddl: "VARCHAR(150) DEFAULT ''" },
       { table: 'laporan_distribusi_mysql', column: 'id_petugas_penginput', ddl: "VARCHAR(16) DEFAULT ''" },
@@ -1033,7 +1035,7 @@ export const mysqlLaporanDistribusi = {
         fotoPengiriman: r.foto_pengiriman || '',
         fotoPenjemputan: r.foto_penjemputan || '',
         catatan: r.catatan || '',
-        status: 'Selesai' as const,
+        status: (r.status || 'Selesai') as 'Selesai' | 'Dalam Proses' | 'Dibatalkan',
         telegramStatus: r.telegram_status || '',
         mysqlSaved: true,
         createdBy: resolvedNamaPetugas || r.armada || 'Petugas Distribusi',
@@ -1081,7 +1083,7 @@ export const mysqlLaporanDistribusi = {
       fotoPengiriman: r.foto_pengiriman || '',
       fotoPenjemputan: r.foto_penjemputan || '',
       catatan: r.catatan || '',
-      status: 'Selesai' as const,
+      status: (r.status || 'Selesai') as 'Selesai' | 'Dalam Proses' | 'Dibatalkan',
       telegramStatus: r.telegram_status || '',
       mysqlSaved: true,
       createdBy: resolvedNamaPetugas || r.armada || 'Petugas Distribusi',
@@ -1115,14 +1117,15 @@ export const mysqlLaporanDistribusi = {
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
     const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
+    const status = String(record.status || 'Selesai').trim().slice(0, 50) || 'Selesai';
     const telegramStatus = String(record.telegram_status ?? record.telegramStatus ?? '').trim().slice(0, 100);
 
     const [result] = await activePool.execute<ResultSetHeader>(
       `INSERT INTO laporan_distribusi_mysql (
         tanggal, id_petugas, nama_petugas_pengisi, id_petugas_penginput, nama_petugas_penginput,
         armada, sekolah, porsi, jam_kirim, jam_jemput,
-        catatan, foto_pengiriman, foto_penjemputan, telegram_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        catatan, foto_pengiriman, foto_penjemputan, status, telegram_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(record.tanggal || ''),
         idPetugas,
@@ -1137,6 +1140,7 @@ export const mysqlLaporanDistribusi = {
         String(record.catatan || ''),
         fotoPengiriman,
         fotoPenjemputan,
+        status,
         telegramStatus,
       ]
     );
@@ -1183,10 +1187,11 @@ export const mysqlLaporanDistribusi = {
     const porsi = Number(record.porsi ?? record.jumlahPenerimaManfaat) || 0;
     const jamKirim = String(record.jam_kirim || record.jamPengiriman || '').trim();
     const jamJemput = String(record.jam_jemput || record.jamPenjemputan || '').trim();
+    const status = String(record.status || 'Selesai').trim().slice(0, 50) || 'Selesai';
     const telegramStatus = String(record.telegram_status ?? record.telegramStatus ?? '').trim().slice(0, 100);
 
     if (Number.isInteger(numericId) && numericId > 0) {
-      await activePool.execute<ResultSetHeader>(
+      const [updateRes] = await activePool.execute<ResultSetHeader>(
         `UPDATE laporan_distribusi_mysql
          SET tanggal = ?,
              id_petugas = COALESCE(NULLIF(?, ''), id_petugas),
@@ -1195,6 +1200,7 @@ export const mysqlLaporanDistribusi = {
              nama_petugas_penginput = COALESCE(NULLIF(?, ''), nama_petugas_penginput),
              armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
              catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?,
+             status = ?,
              telegram_status = COALESCE(NULLIF(?, ''), telegram_status)
          WHERE id = ?`,
         [
@@ -1211,11 +1217,14 @@ export const mysqlLaporanDistribusi = {
           String(record.catatan || ''),
           fotoPengiriman,
           fotoPenjemputan,
+          status,
           telegramStatus,
           numericId,
         ]
       );
-      return true;
+      if (updateRes.affectedRows > 0) {
+        return true;
+      }
     }
 
     const insertedId = await mysqlLaporanDistribusi.insert(record);
