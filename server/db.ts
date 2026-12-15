@@ -81,7 +81,7 @@ export function getMysqlPool(): Pool | null {
       queueLimit: 0,
       enableKeepAlive: true,
       keepAliveInitialDelay: 10_000,
-      charset: 'utf8mb4',
+      charset: 'UTF8MB4_UNICODE_CI',
     });
     lastMysqlError = null;
     return pool;
@@ -367,6 +367,8 @@ export async function initMysqlTables(): Promise<{
       'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_nabati MEDIUMTEXT NULL',
       'ALTER TABLE suhu_ompreng_mysql MODIFY COLUMN image_url_sayuran MEDIUMTEXT NULL',
       'ALTER TABLE barang_datang_mysql MODIFY COLUMN image_url MEDIUMTEXT NULL',
+      'ALTER TABLE laporan_distribusi_mysql CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+      'ALTER TABLE daftar_petugas CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN tanggal VARCHAR(30) NOT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_pengiriman MEDIUMTEXT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_penjemputan MEDIUMTEXT NULL',
@@ -414,12 +416,12 @@ export async function initMysqlTables(): Promise<{
       { table: 'absensi_petugas', column: 'kategori_izin', ddl: 'VARCHAR(50) NULL' },
       { table: 'absensi_petugas', column: 'keterangan_izin', ddl: 'TEXT NULL' },
       { table: 'absensi_petugas', column: 'foto_bukti', ddl: 'MEDIUMTEXT NULL' },
-      { table: 'laporan_distribusi_mysql', column: 'telegram_status', ddl: "VARCHAR(100) DEFAULT ''" },
-      { table: 'laporan_distribusi_mysql', column: 'status', ddl: "VARCHAR(50) DEFAULT 'Selesai'" },
-      { table: 'laporan_distribusi_mysql', column: 'id_petugas', ddl: "VARCHAR(16) DEFAULT ''" },
-      { table: 'laporan_distribusi_mysql', column: 'nama_petugas_pengisi', ddl: "VARCHAR(150) DEFAULT ''" },
-      { table: 'laporan_distribusi_mysql', column: 'id_petugas_penginput', ddl: "VARCHAR(16) DEFAULT ''" },
-      { table: 'laporan_distribusi_mysql', column: 'nama_petugas_penginput', ddl: "VARCHAR(150) DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'telegram_status', ddl: "VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'status', ddl: "VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT 'Selesai'" },
+      { table: 'laporan_distribusi_mysql', column: 'id_petugas', ddl: "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'nama_petugas_pengisi', ddl: "VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'id_petugas_penginput', ddl: "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT ''" },
+      { table: 'laporan_distribusi_mysql', column: 'nama_petugas_penginput', ddl: "VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT ''" },
     ];
     for (const mig of columnMigrations) {
       try {
@@ -1190,25 +1192,29 @@ export const mysqlLaporanDistribusi = {
     const status = String(record.status || 'Selesai').trim().slice(0, 50) || 'Selesai';
     const telegramStatus = String(record.telegram_status ?? record.telegramStatus ?? '').trim().slice(0, 100);
 
+    const idPetugasParam = idPetugas || null;
+    const namaPetugasParam = namaPetugasPengisi || null;
+    const telegramStatusParam = telegramStatus || null;
+
     if (Number.isInteger(numericId) && numericId > 0) {
       const [updateRes] = await activePool.execute<ResultSetHeader>(
         `UPDATE laporan_distribusi_mysql
          SET tanggal = ?,
-             id_petugas = COALESCE(NULLIF(?, ''), id_petugas),
-             nama_petugas_pengisi = COALESCE(NULLIF(?, ''), nama_petugas_pengisi),
-             id_petugas_penginput = COALESCE(NULLIF(?, ''), id_petugas_penginput),
-             nama_petugas_penginput = COALESCE(NULLIF(?, ''), nama_petugas_penginput),
+             id_petugas = COALESCE(?, id_petugas),
+             nama_petugas_pengisi = COALESCE(?, nama_petugas_pengisi),
+             id_petugas_penginput = COALESCE(?, id_petugas_penginput),
+             nama_petugas_penginput = COALESCE(?, nama_petugas_penginput),
              armada = ?, sekolah = ?, porsi = ?, jam_kirim = ?, jam_jemput = ?,
              catatan = ?, foto_pengiriman = ?, foto_penjemputan = ?,
              status = ?,
-             telegram_status = COALESCE(NULLIF(?, ''), telegram_status)
+             telegram_status = COALESCE(?, telegram_status)
          WHERE id = ?`,
         [
           String(record.tanggal || ''),
-          idPetugas,
-          namaPetugasPengisi,
-          idPetugas,
-          namaPetugasPengisi,
+          idPetugasParam,
+          namaPetugasParam,
+          idPetugasParam,
+          namaPetugasParam,
           armada,
           sekolah,
           porsi,
@@ -1218,7 +1224,7 @@ export const mysqlLaporanDistribusi = {
           fotoPengiriman,
           fotoPenjemputan,
           status,
-          telegramStatus,
+          telegramStatusParam,
           numericId,
         ]
       );
@@ -1925,7 +1931,7 @@ export const mysqlDaftarPetugas = {
     const activePool = getMysqlPool();
     if (!activePool) return null;
     const [rows] = await activePool.execute<RowDataPacket[]>(
-      'SELECT * FROM daftar_petugas ORDER BY CAST(NULLIF(nomor, "") AS UNSIGNED) ASC, created_at ASC'
+      'SELECT * FROM daftar_petugas ORDER BY CASE WHEN nomor IS NULL OR CHAR_LENGTH(TRIM(nomor)) = 0 THEN 999999 ELSE CAST(nomor AS UNSIGNED) END ASC, created_at ASC'
     );
     return rows.map((r) => ({
       id: String(r.id),
