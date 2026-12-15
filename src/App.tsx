@@ -46,6 +46,10 @@ import { GiziView } from './pages/gizi/GiziView';
 import { AkuntanView } from './pages/akuntan/AkuntanView';
 import { FIRESTORE_UPGRADE_URL, subscribeFirebaseErrorToast } from './lib/firestoreHelper';
 import { canRoleAccessPath } from './utils/rolePermissions';
+import {
+  DEFAULT_DASHBOARD_BACKDROP,
+  resolveDashboardBackdropSrc,
+} from './utils/dashboardBackdrop';
 
 export const normalizeRoutePath = (rawPath: string): string => {
   if (!rawPath) return '/';
@@ -71,7 +75,7 @@ const mapMonitoringSuhuToGiziPath = (path: string): string => {
 };
 
 const PortalMain: React.FC = () => {
-  const { user, isAuthLoading, currentRolePermission } = useAuth();
+  const { user, isAuthLoading, currentRolePermission, settings } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -80,6 +84,7 @@ const PortalMain: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [firebaseErrorBanner, setFirebaseErrorBanner] = useState<string | null>(null);
+  const [failedBackdropUrl, setFailedBackdropUrl] = useState<string | null>(null);
 
   React.useEffect(() => {
     const unsub = subscribeFirebaseErrorToast((msg) => {
@@ -290,6 +295,13 @@ const PortalMain: React.FC = () => {
       currentPath.startsWith('/e-surat') ||
       currentPath.startsWith('/esurat'));
 
+  const isDashboardRoute = currentPath === '/' || currentPath === '/dashboard';
+  const resolvedBackdrop = resolveDashboardBackdropSrc(settings?.dashboardBackgroundUrl);
+  const effectiveBackdropSrc =
+    failedBackdropUrl && failedBackdropUrl === resolvedBackdrop.src
+      ? DEFAULT_DASHBOARD_BACKDROP
+      : resolvedBackdrop.src;
+
   return (
     <div className="w-full min-h-dvh h-dvh overflow-hidden print:w-auto print:h-auto print:overflow-visible bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">
       <Header
@@ -310,14 +322,36 @@ const PortalMain: React.FC = () => {
           onClose={handleCloseSidebar}
         />
 
-        <main
-          className={
-            isSplitViewRoute
-              ? 'flex-1 min-w-0 min-h-0 overflow-hidden print:overflow-visible print:h-auto'
-              : 'flex-1 min-w-0 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-28 md:pb-8 pb-safe-dock print:p-0 print:overflow-visible print:h-auto'
-          }
-        >
-          <div className={isSplitViewRoute ? 'w-full h-full print:h-auto' : 'w-full space-y-6'}>
+        <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print:overflow-visible print:h-auto">
+          {isDashboardRoute && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none select-none overflow-hidden z-0 bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950 print:hidden"
+            >
+              <img
+                key={effectiveBackdropSrc}
+                src={effectiveBackdropSrc}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (effectiveBackdropSrc !== DEFAULT_DASHBOARD_BACKDROP) {
+                    setFailedBackdropUrl(effectiveBackdropSrc);
+                  }
+                }}
+                className="w-full h-full object-cover object-center scale-[1.01]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-slate-900/45 via-slate-900/30 to-slate-950/55 dark:from-slate-950/80 dark:via-slate-950/72 dark:to-slate-950/88" />
+            </div>
+          )}
+
+          <main
+            className={
+              isSplitViewRoute
+                ? 'relative z-10 flex-1 min-w-0 min-h-0 overflow-hidden print:overflow-visible print:h-auto'
+                : 'relative z-10 flex-1 min-w-0 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-28 md:pb-8 pb-safe-dock print:p-0 print:overflow-visible print:h-auto'
+            }
+          >
+            <div className={isSplitViewRoute ? 'w-full h-full print:h-auto' : 'w-full space-y-6'}>
             {guardRoute(
               <Routes location={normalizedLocation}>
                 {/* Halaman Utama / Dashboard */}
@@ -534,8 +568,9 @@ const PortalMain: React.FC = () => {
                 <Route path="*" element={<DashboardView onNavigate={handleNavigate} />} />
               </Routes>
             )}
-          </div>
-        </main>
+            </div>
+          </main>
+        </div>
       </div>
 
       <MobileBottomDock

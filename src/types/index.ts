@@ -301,6 +301,7 @@ export interface PortalSettings {
   namaPortal: string;
   deskripsi: string;
   logoUrl: string;
+  dashboardBackgroundUrl?: string;
   theme: 'light' | 'dark' | 'system';
   primaryColor: string;
   smtpHost: string;

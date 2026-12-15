@@ -10,7 +10,6 @@ import {
   TrendingUp,
   FileSpreadsheet,
   Layers,
-  Sparkles,
   Search,
   Check,
   Plus,
@@ -19,7 +18,6 @@ import {
   Send,
   X,
   FileText,
-  Printer,
   Flame,
   RefreshCw,
   Boxes
@@ -295,29 +293,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="space-y-5">
 
       {/* Hero Greeting Banner (Full-Width) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-all print:hidden">
-        <div className="space-y-1 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-[11px] font-semibold rounded-md">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>SPPG Hafshawaty • {dateId} • {timeWib}</span>
+      <div className="bg-white/92 dark:bg-slate-900/90 backdrop-blur-md border border-white/70 dark:border-slate-700/80 rounded-2xl p-5 sm:p-6 shadow-lg space-y-3 transition-all print:hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/75 dark:border-slate-800">
+          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            <span>SPPG Hafshawaty</span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-slate-600 dark:text-slate-400 font-medium">Portal Layanan Terpadu</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Selamat Datang{user ? `, ${user.nama}` : ' di Portal Terpadu SPPG'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            Pantau menu harian, distribusi porsi penerima manfaat, monitoring suhu CCP, stok gudang, dan realisasi keuangan dalam satu layar penuh.
-          </p>
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums">
+            <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{dateId}</span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-100">{timeWib}</span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            onClick={() => window.print()}
-            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
-            title="Cetak format PDF / Berkas Fisik"
-          >
-            <Printer className="w-4 h-4 shrink-0" />
-            <span>Cetak Rekap Dashboard</span>
-          </button>
+        <div className="space-y-1.5">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
+            Selamat Datang{user ? `, ${user.nama}` : ' di Portal Terpadu SPPG'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-4xl">
+            Pantau menu harian, distribusi porsi penerima manfaat, monitoring suhu CCP, stok gudang, dan realisasi keuangan dalam satu layar penuh.
+          </p>
         </div>
       </div>
 

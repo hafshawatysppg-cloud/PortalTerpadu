@@ -37,6 +37,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     namaPortal: 'Portal Administrasi Terpadu',
     deskripsi: 'Single Entry Point Enterprise & Module Integration Gateway (e-Surat & Stock Opname)',
     logoUrl: '/badan-gizi-nasional-seeklogo.png',
+    dashboardBackgroundUrl: '',
     theme: 'light',
     primaryColor: '#2563EB',
     smtpHost: 'smtp.instansi.go.id',
