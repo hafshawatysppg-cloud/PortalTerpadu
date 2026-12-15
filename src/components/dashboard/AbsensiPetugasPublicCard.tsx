@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { safeParseJson } from '../../lib/safeJson';
 import { KategoriIzinPetugas } from '../../types';
+import { getLocalDateInputValue } from '../../utils/realtimeDate';
 
 interface AttendanceVerifyStatus {
   tanggal: string;
@@ -70,14 +71,7 @@ interface AttendanceReceipt {
   hasFotoBukti?: boolean;
 }
 
-function getWibTodayStr(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
+// WIB date helper centralized in src/utils/realtimeDate.ts
 
 function calculateHaversineMeters(
   lat1: number,
@@ -150,7 +144,7 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
 
   // 1b. Pengajuan Izin Form State (No 15m radius block, no mandatory face scan)
   const [kategoriIzin, setKategoriIzin] = useState<KategoriIzinPetugas>('SAKIT');
-  const [tanggalIzin, setTanggalIzin] = useState<string>(() => getWibTodayStr());
+  const [tanggalIzin, setTanggalIzin] = useState<string>(() => getLocalDateInputValue());
   const [keteranganIzin, setKeteranganIzin] = useState<string>('');
   const [fotoBukti, setFotoBukti] = useState<string | null>(null);
   const [fotoBuktiError, setFotoBuktiError] = useState<string | null>(null);
@@ -365,6 +359,7 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
     setSubmitError(null);
     if (nextMode === 'IZIN') {
       stopCamera();
+      setTanggalIzin(getLocalDateInputValue());
     } else if (verifiedOfficer && !capturedPhoto && cameraState !== 'active') {
       void startFrontCamera();
     }
@@ -579,7 +574,7 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
     setKeteranganIzin('');
     setFotoBukti(null);
     setFotoBuktiError(null);
-    setTanggalIzin(getWibTodayStr());
+    setTanggalIzin(getLocalDateInputValue());
     setSubmitError(null);
     setReceipt(null);
   };
@@ -631,7 +626,7 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
     setKeteranganIzin('');
     setFotoBukti(null);
     setFotoBuktiError(null);
-    setTanggalIzin(getWibTodayStr());
+    setTanggalIzin(getLocalDateInputValue());
     setSubmitError(null);
     setReceipt(null);
     setCameraError(null);
@@ -642,6 +637,7 @@ export const AbsensiPetugasPublicCard: React.FC = () => {
 
   const openPortalWithMode = (mode: 'ABSENSI' | 'IZIN') => {
     setPortalMode(mode);
+    setTanggalIzin(getLocalDateInputValue());
     setIsPortalOpen(true);
   };
 

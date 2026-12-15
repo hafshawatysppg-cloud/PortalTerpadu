@@ -3,6 +3,7 @@ import { Settings, Save, Download, Upload, ShieldAlert, Database, Server, GitBra
 import { PortalSettings } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { FirebaseSetupGuide } from '../../components/common/FirebaseSetupGuide';
+import { getLocalDateInputValue } from '../../utils/realtimeDate';
 
 export const PortalSettingsView: React.FC = () => {
   const { refreshSettings } = useAuth();
@@ -68,7 +69,7 @@ export const PortalSettingsView: React.FC = () => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `backup-portal-terpadu-${new Date().toISOString().split('T')[0]}.json`;
+        a.download = `backup-portal-terpadu-${getLocalDateInputValue()}.json`;
         a.click();
       }
     } catch (err) {

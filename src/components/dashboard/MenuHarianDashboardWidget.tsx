@@ -15,27 +15,30 @@ import {
   FileText,
   Edit3
 } from 'lucide-react';
+import {
+  formatDateInputIndo,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface MenuHarianDashboardWidgetProps {
   onNavigate?: (path: string) => void;
 }
 
 export const MenuHarianDashboardWidget: React.FC<MenuHarianDashboardWidgetProps> = ({ onNavigate }) => {
+  const { todayInput } = useRealtimeClock('', 30000);
   const [selectedOffset, setSelectedOffset] = useState<number>(0); // 0 = Hari Ini, 1 = Besok, 2 = Lusa
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [menuText, setMenuText] = useState<string>('');
   const [isPlanned, setIsPlanned] = useState<boolean>(false);
 
   const getFormattedDate = (offsetDays: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().split('T')[0];
+    return shiftDateInputValue(todayInput, offsetDays);
   };
 
   const getDisplayDate = (dateStr: string) => {
     if (!dateStr) return '';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return formatDateInputIndo(dateStr);
   };
 
   const targetDateStr = getFormattedDate(selectedOffset);

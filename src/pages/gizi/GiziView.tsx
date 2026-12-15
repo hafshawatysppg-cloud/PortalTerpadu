@@ -43,6 +43,12 @@ import {
 } from '../../types/masterMenu';
 import { exportMasterMenuToExcel, exportMasterMenuToPdf, printMasterMenuA4 } from '../../utils/giziExportHelper';
 import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  getRealtimeDateTimeInputWib,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
+import {
   createMasterMenuDoc,
   deleteMasterMenuDoc,
   getMasterMenusSnapshot,
@@ -84,10 +90,12 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
     });
   }, []);
 
+  useRealtimeClock(currentPath, 30000);
+
   // Master Menu Form State (5 columns by default)
   const [editingMenuId, setEditingMenuId] = useState<string | null>(null);
   const [menuTanggalPelaksanaan, setMenuTanggalPelaksanaan] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    () => getLocalDateInputValue()
   );
   const [formMenuItems, setFormMenuItems] = useState<string[]>(['', '', '', '', '']);
   const [deleteTargetMenu, setDeleteTargetMenu] = useState<MasterMenuRecord | null>(null);
@@ -98,22 +106,12 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
   }
 
   const formatDateIndo = (dateStr: string) => {
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
-    } catch {
-      return dateStr;
-    }
+    return formatDateInputIndo(dateStr);
   };
 
   const handleOpenAddMasterMenu = () => {
     setEditingMenuId(null);
-    setMenuTanggalPelaksanaan(new Date().toISOString().split('T')[0]);
+    setMenuTanggalPelaksanaan(getLocalDateInputValue());
     setFormMenuItems(['', '', '', '', '']); // exactly 5 columns
     setIsModalOpen(true);
   };
@@ -1004,7 +1002,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                 <button
                   type="button"
                   onClick={() => {
-                    const today = new Date().toISOString().split('T')[0];
+                    const today = getLocalDateInputValue();
                     setMasterStartDate(today);
                     setMasterEndDate(today);
                   }}
@@ -1072,7 +1070,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => setSelectedDateFilter(new Date().toISOString().split('T')[0])}
+                      onClick={() => setSelectedDateFilter(getLocalDateInputValue())}
                       className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs transition-colors cursor-pointer"
                     >
                       Hari Ini
@@ -1572,7 +1570,7 @@ export const GiziView: React.FC<GiziViewProps> = ({ currentPath, onNavigate }) =
                   </label>
                   <input
                     type="datetime-local"
-                    defaultValue={new Date().toISOString().slice(0, 16)}
+                    defaultValue={getRealtimeDateTimeInputWib()}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
                 </div>

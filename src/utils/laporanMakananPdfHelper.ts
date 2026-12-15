@@ -19,6 +19,7 @@ import {
   drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
+import { formatRealtimeDateId, getLocalDateInputValue } from './realtimeDate';
 
 export interface LaporanMakananSections {
   tabelPengolahan: boolean;
@@ -155,12 +156,7 @@ export const printLaporanMakananA4 = async ({
   });
 
   const periodeStr = formatPeriodeText(startDate, endDate);
-  const printDate = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const printDate = formatRealtimeDateId();
 
   const renderTemperatureTableHtml = (
     title: string,
@@ -443,12 +439,7 @@ export const exportLaporanMakananToPdf = async ({
   });
 
   const periodeStr = formatPeriodeText(startDate, endDate);
-  const printDate = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const printDate = formatRealtimeDateId();
 
   const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
     marginLeft: 12,
@@ -751,7 +742,7 @@ export const exportLaporanMakananToPdf = async ({
       ? `_mulai_${startDate}`
       : endDate
       ? `_sd_${endDate}`
-      : `_${new Date().toISOString().split('T')[0]}`;
+      : `_${getLocalDateInputValue()}`;
 
   doc.save(`Laporan_Suhu_Makanan_SPPG${suffix}.pdf`);
 };

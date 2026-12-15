@@ -186,7 +186,7 @@ export const MasterTemplateDokumenView: React.FC = () => {
               Versi: <span className="font-mono text-slate-800 dark:text-slate-200">{config.version}</span>
             </div>
             <div className="text-[10px] text-slate-400">
-              Update: {new Date(config.updatedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+              Update: {new Date(config.updatedAt).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </div>
           </div>
 

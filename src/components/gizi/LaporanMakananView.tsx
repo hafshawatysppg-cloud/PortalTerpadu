@@ -29,6 +29,7 @@ import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { PrintableReportShell } from '../document/PrintableReportShell';
 import { DocumentSignatures } from '../document/DocumentSignatures';
+import { getLocalDateInputValue, useRealtimeClock } from '../../utils/realtimeDate';
 
 interface LaporanMakananViewProps {
   currentPath: string;
@@ -65,8 +66,9 @@ const formatSuhu = (val: number | null | undefined): string => {
   return val.toFixed(1).replace('.', ',');
 };
 
-export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNavigate }) => {
+export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ currentPath, onNavigate }) => {
   const { config: docTemplateConfig } = useDocumentTemplate();
+  const realtimeClock = useRealtimeClock(currentPath, 30000);
   const [pengolahanRecords, setPengolahanRecords] = useState<DailySuhuPengolahanRecord[]>([]);
   const [omprengRecords, setOmprengRecords] = useState<DailySuhuOmprengRecord[]>([]);
 
@@ -524,7 +526,7 @@ export const LaporanMakananView: React.FC<LaporanMakananViewProps> = ({ onNaviga
             <button
               type="button"
               onClick={() => {
-                const today = new Date().toISOString().split('T')[0];
+                const today = realtimeClock.todayInput || getLocalDateInputValue();
                 setStartDate(today);
                 setEndDate(today);
               }}

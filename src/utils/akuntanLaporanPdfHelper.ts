@@ -26,6 +26,7 @@ import {
   drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
+import { formatDateInputIndo, formatRealtimeDateId } from './realtimeDate';
 
 export interface LaporanAkuntanSections {
   rabBahanBaku: boolean;
@@ -72,18 +73,12 @@ const escapeHtml = (str: string): string =>
 
 const formatTanggalIndo = (dateStr: string): string => {
   if (!dateStr) return '-';
-  try {
-    const d = new Date(`${dateStr}T00:00:00`);
-    if (isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
-  } catch {
-    return dateStr;
-  }
+  return formatDateInputIndo(dateStr, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
 };
 
 const loadImageAsBase64 = async (url: string): Promise<string> => {
@@ -190,12 +185,7 @@ export const printLaporanAkuntanA4 = async (params: LaporanAkuntanParams): Promi
   });
   const totals = computeTotals(params);
   const tglLabel = formatTanggalIndo(params.selectedDate);
-  const printedAt = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const printedAt = formatRealtimeDateId();
 
   const blocks: string[] = [];
 

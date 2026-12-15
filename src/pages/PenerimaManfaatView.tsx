@@ -72,6 +72,7 @@ import { useDocumentTemplate } from '../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { DocumentSignatures } from '../components/document/DocumentSignatures';
 import { PrintableReportShell } from '../components/document/PrintableReportShell';
+import { getLocalDateInputValue, useRealtimeClock } from '../utils/realtimeDate';
 
 interface PenerimaManfaatViewProps {
   currentPath?: string;
@@ -96,9 +97,11 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
     setActiveTab(getSubTabFromPath(currentPath));
   }, [currentPath]);
 
-  // Selected Date state (defaults to Today YYYY-MM-DD)
+  useRealtimeClock(currentPath, 30000);
+
+  // Selected Date state (defaults to Today WIB YYYY-MM-DD)
   const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    () => getLocalDateInputValue()
   );
 
   // States for Daily Beneficiaries
@@ -157,7 +160,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
   // States for "Buat Penerima Manfaat" Form Modal
   const [isBuatPenerimaModalOpen, setIsBuatPenerimaModalOpen] = useState<boolean>(false);
   const [buatPenerimaTanggal, setBuatPenerimaTanggal] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    () => getLocalDateInputValue()
   );
   const [buatPenerimaStatusDoc, setBuatPenerimaStatusDoc] = useState<'FINAL' | 'DRAFT'>('FINAL');
   const [buatPenerimaCatatan, setBuatPenerimaCatatan] = useState<string>('');
@@ -1319,7 +1322,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
 
   // Open "Buat Penerima Manfaat" Modal with Auto-Fill from Pengaturan Kelompok
   const handleOpenBuatPenerimaModal = () => {
-    const targetDate = selectedDate || new Date().toISOString().split('T')[0];
+    const targetDate = selectedDate || getLocalDateInputValue();
     const initialList = buildSyncedLembagaList(targetDate);
     setBuatPenerimaTanggal(targetDate);
     setBuatPenerimaStatusDoc(
@@ -2982,7 +2985,7 @@ export const PenerimaManfaatView: React.FC<PenerimaManfaatViewProps> = ({ curren
                 <button
                   type="button"
                   onClick={async () => {
-                    const targetDate = selectedDate || historyStartDate || new Date().toISOString().split('T')[0];
+                    const targetDate = selectedDate || historyStartDate || getLocalDateInputValue();
                     const recsForDate = historyRecords.filter(r => r.tanggal === targetDate);
                     const targetRecs = recsForDate.length > 0 ? recsForDate : historyRecords;
                     if (targetRecs.length === 0) {

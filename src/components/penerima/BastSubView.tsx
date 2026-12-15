@@ -35,6 +35,7 @@ import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { resolveDivisiDistribusiName } from '../../utils/divisiDistribusiHelper';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { resolveLetterheadLogoUrl } from '../../utils/akuntanDocGenerator';
+import { getLocalDateInputValue, shiftDateInputValue } from '../../utils/realtimeDate';
 
 interface BastSubViewProps {
   initialDate?: string;
@@ -56,7 +57,7 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
 }) => {
   const { config: docTemplateConfig } = useDocumentTemplate();
   const [selectedDate, setSelectedDate] = useState<string>(
-    initialDate || new Date().toISOString().split('T')[0]
+    () => initialDate || getLocalDateInputValue()
   );
   const [bastList, setBastList] = useState<BastDocument[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -481,9 +482,7 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
 
   // Quick Date Navigation
   const changeDateByDays = (delta: number) => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + delta);
-    setSelectedDate(d.toISOString().split('T')[0]);
+    setSelectedDate((prev) => shiftDateInputValue(prev || getLocalDateInputValue(), delta));
   };
 
   return (
@@ -523,7 +522,7 @@ export const BastSubView: React.FC<BastSubViewProps> = ({
 
           <button
             onClick={() => {
-              setSelectedDate(new Date().toISOString().split('T')[0]);
+              setSelectedDate(getLocalDateInputValue());
               setDateRangeFilter('single');
             }}
             className="px-3.5 py-2 text-xs font-semibold rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all"

@@ -5,6 +5,7 @@ import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { PrintableReportShell } from '../../components/document/PrintableReportShell';
 import { KonfirmasiPesananTab } from '../../components/supplier/KonfirmasiPesananTab';
+import { formatDateInputIndo, shiftDateInputValue } from '../../utils/realtimeDate';
 
 interface PortalSupplierViewProps {
   currentPath?: string;
@@ -201,33 +202,13 @@ export const PortalSupplierView: React.FC<PortalSupplierViewProps> = ({ currentP
   // Format date helper
   const formatDateIndo = (dStr: string) => {
     if (!dStr) return '';
-    try {
-      const d = new Date(dStr);
-      return d.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
-    } catch {
-      return dStr;
-    }
+    return formatDateInputIndo(dStr, { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
   };
 
   // Helper untuk menghitung tanggal target tiba (H-1 sebelum tanggal menu/pemesanan)
   const computeTargetArrivalDate = (menuDateStr: string): string => {
     if (!menuDateStr) return '';
-    try {
-      const parts = menuDateStr.split('-');
-      if (parts.length === 3) {
-        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        d.setDate(d.getDate() - 1);
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-      }
-      const d = new Date(menuDateStr);
-      d.setDate(d.getDate() - 1);
-      return d.toISOString().split('T')[0];
-    } catch {
-      return menuDateStr;
-    }
+    return shiftDateInputValue(menuDateStr, -1);
   };
 
   // Group raw orders by date to form Unified Day Groups (Combining Bahan Baku & Operasional)

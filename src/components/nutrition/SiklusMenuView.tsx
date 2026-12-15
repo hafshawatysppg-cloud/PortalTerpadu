@@ -34,6 +34,11 @@ import {
   SiklusMenuPrintEntry
 } from '../../utils/giziExportHelper';
 import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
+import {
   getSiklusCyclesSnapshot,
   saveSiklusMenuCycleDoc,
   subscribeOperationalSlice
@@ -133,10 +138,11 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   onDateFilterChange
 }) => {
   const { config: docTemplateConfig } = useDocumentTemplate();
-  // Date state: prioritize active date filter if provided, otherwise default to '2026-10-26'
+  useRealtimeClock(currentPath, 30000);
+  // Date state: prioritize active date filter if provided, otherwise default to today's WIB date
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     if (activeDateFilter) return activeDateFilter;
-    return '2026-10-26';
+    return getLocalDateInputValue();
   });
 
   // Keep in sync with prop if changed from outer GiziView
@@ -317,17 +323,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   };
 
   const formatDateIndo = (dateStr: string) => {
-    try {
-      const d = new Date(dateStr + 'T00:00:00');
-      return d.toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
-    } catch {
-      return dateStr;
-    }
+    return formatDateInputIndo(dateStr);
   };
 
   // Add ingredient row under a dish:

@@ -18,6 +18,7 @@ import {
   loadImageAsPngDataUrl,
   createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
+import { getLocalDateInputValue, getRealtimeTimestampWib } from '../../utils/realtimeDate';
 
 const isMasterStokGeneratedMovement = (m: StockMovement): boolean => {
   const ref = String(m?.referensiNota || '').toUpperCase();
@@ -254,7 +255,7 @@ export const HistoryBarangKeluarView: React.FC = () => {
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Riwayat_Barang_Keluar');
-    XLSX.writeFile(workbook, `History_Barang_Keluar_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(workbook, `History_Barang_Keluar_${getLocalDateInputValue()}.xlsx`);
   };
 
   const exportPDF = async () => {
@@ -278,7 +279,7 @@ export const HistoryBarangKeluarView: React.FC = () => {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(51, 65, 85);
-    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${new Date().toLocaleString('id-ID')} | Total Barang: ${groupedRows.length} Jenis (${filtered.length} Transaksi)`, 14, titleY + 5.5);
+    doc.text(`Periode Tanggal: ${periodLabel} | Dicetak pada: ${getRealtimeTimestampWib()} | Total Barang: ${groupedRows.length} Jenis (${filtered.length} Transaksi)`, 14, titleY + 5.5);
 
     const tableColumn = ['No', 'Tgl Barang Keluar', 'Nama Barang', 'Satuan', 'Jumlah Keluar', 'Harga Satuan (Rp)', 'Total Nilai (Rp)', 'Sisa Stock', 'Petugas'];
     const tableRows = groupedRows.map((g, idx) => [

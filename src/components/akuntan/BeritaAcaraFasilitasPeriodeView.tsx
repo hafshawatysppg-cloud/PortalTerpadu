@@ -34,6 +34,7 @@ import {
   resolveKepalaSppgName,
   resolvePengawasKeuanganName
 } from '../../utils/divisiDistribusiHelper';
+import { getLocalDateInputValue } from '../../utils/realtimeDate';
 import {
   resolveContactLineFromTemplate,
   resolveFullAddressFromTemplate,
@@ -122,7 +123,7 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
   onToast
 }) => {
   const { config: docTemplateConfig } = useDocumentTemplate();
-  const initialRefDate = defaultDate || new Date().toISOString().split('T')[0];
+  const initialRefDate = defaultDate || getLocalDateInputValue();
 
   const readNumberingFromSnapshot = useCallback((): SlipGajiNumberingConfig => {
     const snap = getAkuntanConfigsSnapshot();
@@ -663,7 +664,7 @@ export const BeritaAcaraFasilitasPeriodeView: React.FC<BeritaAcaraFasilitasPerio
   );
 
   const handleApplyPreset = (preset: 'today' | 'week' | 'month') => {
-    const ref = defaultDate || new Date().toISOString().split('T')[0];
+    const ref = defaultDate || getLocalDateInputValue();
     if (preset === 'today') {
       setStartDate(ref);
       setEndDate(ref);

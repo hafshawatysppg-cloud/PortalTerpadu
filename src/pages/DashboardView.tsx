@@ -45,6 +45,11 @@ import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../components/document/DocumentSignatures';
 import { PrintableReportShell } from '../components/document/PrintableReportShell';
 import { FirebaseSetupGuide } from '../components/common/FirebaseSetupGuide';
+import {
+  formatRealtimeDateId,
+  getRealtimeDateTimeInputWib,
+  useRealtimeClock,
+} from '../utils/realtimeDate';
 
 interface DashboardViewProps {
   onNavigate: (path: string) => void;
@@ -72,6 +77,7 @@ const DASHBOARD_TOOLTIP_STYLE: React.CSSProperties = {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const { user } = useAuth();
+  const { now, todayInput, dateId, timeWib } = useRealtimeClock('/', 30000);
   const [recentLogs, setRecentLogs] = useState<any[]>([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -240,7 +246,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       nama: author,
       kategori: newKategori,
       pesan: newPesan.trim(),
-      tanggal: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      tanggal: getRealtimeDateTimeInputWib(now).replace('T', ' '),
       status: 'Ditinjau'
     };
     setFeedbacks([newItem, ...feedbacks]);
@@ -274,8 +280,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <GlobalReportHeader
               title="LAPORAN EKSEKUTIF OPERASIONAL & INVENTARISASI TERPADU"
               subTitle="Ringkasan Kinerja Harian, Distribusi Penerima Manfaat, Logistik, dan Status Persediaan"
-              documentNumber={`LAP-EKS/${new Date().getFullYear()}/${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${new Date().getDate().toString().padStart(2, '0')}`}
-              documentDate={new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              documentNumber={`LAP-EKS/${todayInput.replace(/-/g, '/')}`}
+              documentDate={formatRealtimeDateId(now)}
               metadata={[
                 { label: 'Sifat Dokumen', value: 'Laporan Resmi Operasional (Arsip Fisik)' },
                 { label: 'Pencetak / Pemohon', value: user?.nama || 'Petugas Administrasi Portal' },
@@ -293,7 +299,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="space-y-1 max-w-3xl">
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-[11px] font-semibold rounded-md">
             <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>SPPG Hafshawaty • Badan Gizi Nasional RI</span>
+            <span>SPPG Hafshawaty • {dateId} • {timeWib}</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Selamat Datang{user ? `, ${user.nama}` : ' di Portal Terpadu SPPG'}

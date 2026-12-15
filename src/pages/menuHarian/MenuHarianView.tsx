@@ -72,6 +72,7 @@ import {
   sumSasaranDistribusi
 } from '../../utils/menuHarianReportHelper';
 import { PamfletGenerator } from '../../components/PamfletGenerator';
+import { getLocalDateInputValue, useRealtimeClock } from '../../utils/realtimeDate';
 
 const LAST_IDENTITY_STORAGE_KEY = 'sppg_menu_harian_last_identity';
 
@@ -202,7 +203,8 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
 }) => {
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const { todayInput: todayStr } = useRealtimeClock(currentPath, 30000);
+  const prevTodayRef = useRef<string>(todayStr);
 
   // Realtime sync from Firestore
   const { data: realtimeMenus } = useFirestoreRealtime<MenuHarianRecord>('menuHarian');
@@ -211,7 +213,17 @@ export const MenuHarianView: React.FC<MenuHarianViewProps> = ({
   // Form State — Top: Tanggal Operasional -> Nama Menu & Kandungan Gizi (Porsi Besar & Porsi Kecil) -> Bottom: Upload Foto Menu
   const [editingId, setEditingId] = useState<string | null>(null);
   const [availableSiklusDates, setAvailableSiklusDates] = useState<AvailableSiklusDate[]>(() => getAllAvailableSiklusDates());
-  const [tanggalOperasional, setTanggalOperasional] = useState<string>(todayStr);
+  const [tanggalOperasional, setTanggalOperasional] = useState<string>(() => getLocalDateInputValue());
+
+  useEffect(() => {
+    const prevToday = prevTodayRef.current;
+    if (todayStr !== prevToday) {
+      prevTodayRef.current = todayStr;
+      if (!editingId) {
+        setTanggalOperasional((prev) => (prev === prevToday ? todayStr : prev));
+      }
+    }
+  }, [todayStr, editingId]);
   const [syncInfo, setSyncInfo] = useState<SyncedSiklusData | null>(null);
   const [masterDishSync, setMasterDishSync] = useState<{
     found: boolean;

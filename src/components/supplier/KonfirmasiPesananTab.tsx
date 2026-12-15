@@ -97,6 +97,7 @@ function formatDateIndoShort(dStr: string): string {
         : new Date(dStr);
     if (Number.isNaN(date.getTime())) return dStr;
     return date.toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
       weekday: 'short',
       day: '2-digit',
       month: 'short',

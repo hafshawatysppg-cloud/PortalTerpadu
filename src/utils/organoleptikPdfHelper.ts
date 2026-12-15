@@ -15,6 +15,7 @@ import {
   resolveGiziReportSigners
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
+import { getLocalDateInputValue } from './realtimeDate';
 
 export interface OrganoleptikPrintRow {
   no: number;
@@ -734,6 +735,6 @@ export const downloadOrganoleptikPdf = async (data: OrganoleptikPrintData): Prom
   doc.setFont('times', 'bold');
   doc.text(formatParenSignerName(kepala.nama), centerX, kNameY, { align: 'center' });
 
-  const fileDate = data.tanggalPemeriksaan || new Date().toISOString().split('T')[0];
+  const fileDate = data.tanggalPemeriksaan || getLocalDateInputValue();
   doc.save(`Checklist_Uji_Organoleptik_${fileDate}.pdf`);
 };

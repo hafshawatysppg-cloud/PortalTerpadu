@@ -34,6 +34,7 @@ import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { PrintableReportShell } from '../document/PrintableReportShell';
 import { DocumentSignatures } from '../document/DocumentSignatures';
+import { formatDateInputIndo } from '../../utils/realtimeDate';
 
 interface CetakLaporanAkuntanViewProps {
   selectedDate: string;
@@ -101,17 +102,12 @@ export const CetakLaporanAkuntanView: React.FC<CetakLaporanAkuntanViewProps> = (
 
   const formattedDate = useMemo(() => {
     if (!selectedDate) return '-';
-    try {
-      const d = new Date(`${selectedDate}T00:00:00`);
-      return d.toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
-    } catch {
-      return selectedDate;
-    }
+    return formatDateInputIndo(selectedDate, {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
   }, [selectedDate]);
 
   const paguBb = beneficiaryInfo.porsiBesar * 10000 + beneficiaryInfo.porsiKecil * 8000;

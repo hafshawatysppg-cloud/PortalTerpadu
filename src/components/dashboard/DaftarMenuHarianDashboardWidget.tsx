@@ -27,6 +27,7 @@ import {
   sumHargaItems,
   sumSasaranDistribusi
 } from '../../utils/menuHarianReportHelper';
+import { useRealtimeClock } from '../../utils/realtimeDate';
 
 interface DaftarMenuHarianDashboardWidgetProps {
   onNavigate?: (path: string) => void;
@@ -148,7 +149,7 @@ export const DaftarMenuHarianDashboardWidget: React.FC<DaftarMenuHarianDashboard
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const { todayInput: todayStr } = useRealtimeClock('', 30000);
 
   const handleCopyReport = async (rec: MenuHarianRecord) => {
     const text = buildMenuHarianReportText(rec);

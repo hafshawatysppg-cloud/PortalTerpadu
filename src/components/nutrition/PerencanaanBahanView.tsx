@@ -48,6 +48,11 @@ import {
   ArrowUpAZ,
   ArrowDownZA
 } from 'lucide-react';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 import { useAuth } from '../../context/AuthContext';
 
 import { 
@@ -130,11 +135,11 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
   };
 
   // Active Plan Form State (Calculator & Worksheet) - Synchronized with saved plans & daily beneficiaries
-  const defaultDateStr = '2026-11-01';
+  const { todayInput: defaultDateStr } = useRealtimeClock(currentPath, 30000);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
-  const [tanggalPerencanaan, setTanggalPerencanaan] = useState<string>(defaultDateStr);
-  const [tanggalPelaksanaan, setTanggalPelaksanaan] = useState<string>(defaultDateStr);
-  const [menuName, setMenuName] = useState<string>(() => getMasterMenuForDate(defaultDateStr));
+  const [tanggalPerencanaan, setTanggalPerencanaan] = useState<string>(() => getLocalDateInputValue());
+  const [tanggalPelaksanaan, setTanggalPelaksanaan] = useState<string>(() => getLocalDateInputValue());
+  const [menuName, setMenuName] = useState<string>(() => getMasterMenuForDate(getLocalDateInputValue()));
   const [periode, setPeriode] = useState<'Harian' | 'Mingguan' | 'Bulanan'>('Harian');
   const [keterangan, setKeterangan] = useState<string>('Standar Menu SPPG Probolinggo Krejengan Temenggungan (Yayasan Hafshawaty)');
   const [nutritionistName, setNutritionistName] = useState<string>('Fitria, S. ST');
@@ -213,17 +218,7 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
   // Helper date formatter Indonesian
   const formatDateIndo = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr);
-      return date.toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
-    } catch {
-      return dateStr;
-    }
+    return formatDateInputIndo(dateStr);
   };
 
   // Fetch Master Data & Plans
@@ -581,7 +576,10 @@ export const PerencanaanBahanView: React.FC<PerencanaanBahanViewProps> = ({ curr
 
   // Buat Form Perencanaan Menu Baru (Data Kosong Siap Diisi)
   const handleCreateNewMenu = () => {
+    const liveToday = defaultDateStr || getLocalDateInputValue();
     setSelectedPlanId(null);
+    setTanggalPerencanaan(liveToday);
+    setTanggalPelaksanaan(liveToday);
     setHasPlanningActivity(true);
     setMenuName('');
     setIngredients([]);

@@ -35,6 +35,7 @@ import {
   resolveKepalaSppgName,
   resolvePengawasKeuanganName
 } from '../../utils/divisiDistribusiHelper';
+import { getLocalDateInputValue } from '../../utils/realtimeDate';
 import {
   SlipGajiRelawanData,
   downloadAllSlipGajiOfficialPdf,
@@ -129,7 +130,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
     if (!raw) return 'Probolinggo';
     return raw.replace(/^Kab\.?\s+/i, '').trim() || 'Probolinggo';
   }, [docTemplateConfig.profile?.kabupaten]);
-  const initialRefDate = defaultDate || new Date().toISOString().split('T')[0];
+  const initialRefDate = defaultDate || getLocalDateInputValue();
 
   const [startDate, setStartDate] = useState<string>(() => getMondayOfWeek(initialRefDate));
   const [endDate, setEndDate] = useState<string>(() => initialRefDate);
@@ -846,7 +847,7 @@ export const SlipGajiRelawanView: React.FC<SlipGajiRelawanViewProps> = ({
   );
 
   const handleApplyPreset = (preset: 'today' | 'week' | 'month') => {
-    const ref = defaultDate || new Date().toISOString().split('T')[0];
+    const ref = defaultDate || getLocalDateInputValue();
     if (preset === 'today') {
       setStartDate(ref);
       setEndDate(ref);

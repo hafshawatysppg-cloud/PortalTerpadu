@@ -10,6 +10,7 @@ import {
   UserCheck,
   LogIn,
   Database,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NotificationDropdown } from '../common/NotificationDropdown';
@@ -18,6 +19,7 @@ import { FirebaseSetupGuide } from '../common/FirebaseSetupGuide';
 import { isSafeImageSrc } from '../../utils/imageCompression';
 import { canRoleAccessPath } from '../../utils/rolePermissions';
 import { InstallPwaPrompt } from '../InstallPwaPrompt';
+import { useRealtimeClock } from '../../utils/realtimeDate';
 
 const logoImg = '/badan-gizi-nasional-seeklogo.png';
 
@@ -170,6 +172,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [showFirebaseGuide, setShowFirebaseGuide] = useState(false);
   const [mysqlStatus, setMysqlStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
+  const { shortDateId, timeWib, timestampWib } = useRealtimeClock(currentPath, 30000);
 
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
   const visibleTopItems = React.useMemo(() => {
@@ -295,6 +298,18 @@ export const Header: React.FC<HeaderProps> = ({
                 Ctrl+K
               </kbd>
             </button>
+
+            {/* Live Real-Time WIB Date & Time Indicator */}
+            <div
+              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700/80 whitespace-nowrap shrink-0 tabular-nums"
+              title={`Waktu Real-Time Server Lokal: ${timestampWib}`}
+            >
+              <Clock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="hidden 2xl:inline text-slate-600 dark:text-slate-300">
+                {shortDateId} •
+              </span>
+              <span>{timeWib}</span>
+            </div>
 
             {/* Live Database Connection Status (MySQL Hostinger) */}
             <div

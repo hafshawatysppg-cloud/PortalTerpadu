@@ -33,11 +33,15 @@ import {
   resolveOfficialReportSigners,
   drawOfficialThreeColumnSignaturePdf
 } from '../../utils/divisiDistribusiHelper';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  getRealtimeMonthStartInputValue,
+  shiftDateInputValue,
+  useRealtimeClock
+} from '../../utils/realtimeDate';
 
 type QuickRange = 'Hari Ini' | 'Kemarin' | '7 Hari' | 'Bulan Ini' | 'Custom';
-
-const getLocalDateStr = (d: Date = new Date()): string =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const isMasterStokGeneratedMovement = (m: StockMovement): boolean => {
   const ref = String(m?.referensiNota || '').toUpperCase();
@@ -53,14 +57,15 @@ const isMasterStokGeneratedMovement = (m: StockMovement): boolean => {
 
 export const StockLaporanView: React.FC = () => {
   const { config: docTemplateConfig } = useDocumentTemplate();
+  const realtimeClock = useRealtimeClock('stock-laporan', 30000);
   const [barangList, setBarangList] = useState<MasterBarang[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filter States
-  const todayStr = useMemo(() => getLocalDateStr(new Date()), []);
-  const [startDate, setStartDate] = useState<string>(todayStr);
-  const [endDate, setEndDate] = useState<string>(todayStr);
+  const todayStr = realtimeClock.todayInput;
+  const [startDate, setStartDate] = useState<string>(() => getLocalDateInputValue());
+  const [endDate, setEndDate] = useState<string>(() => getLocalDateInputValue());
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedKategori, setSelectedKategori] = useState<string>('Semua Kategori');
   const [quickRange, setQuickRange] = useState<QuickRange>('Hari Ini');
@@ -106,26 +111,21 @@ export const StockLaporanView: React.FC = () => {
   // Quick Date Range Handler
   const handleQuickRange = (range: QuickRange) => {
     setQuickRange(range);
-    const now = new Date();
+    const currentToday = getLocalDateInputValue();
 
     if (range === 'Hari Ini') {
-      setStartDate(todayStr);
-      setEndDate(todayStr);
+      setStartDate(currentToday);
+      setEndDate(currentToday);
     } else if (range === 'Kemarin') {
-      const yesterday = new Date(now);
-      yesterday.setDate(now.getDate() - 1);
-      const yStr = getLocalDateStr(yesterday);
+      const yStr = shiftDateInputValue(currentToday, -1);
       setStartDate(yStr);
       setEndDate(yStr);
     } else if (range === '7 Hari') {
-      const sevenDaysAgo = new Date(now);
-      sevenDaysAgo.setDate(now.getDate() - 6);
-      setStartDate(getLocalDateStr(sevenDaysAgo));
-      setEndDate(todayStr);
+      setStartDate(shiftDateInputValue(currentToday, -6));
+      setEndDate(currentToday);
     } else if (range === 'Bulan Ini') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-      setStartDate(getLocalDateStr(firstDay));
-      setEndDate(todayStr);
+      setStartDate(getRealtimeMonthStartInputValue());
+      setEndDate(currentToday);
     }
   };
 
@@ -361,17 +361,10 @@ export const StockLaporanView: React.FC = () => {
     setCustomPrices(prev => ({ ...prev, [barangId]: isNaN(cleanNum) ? '' : cleanNum }));
   };
 
-  // Date Label Formatter (timezone-safe for YYYY-MM-DD)
+  // Date Label Formatter (timezone-safe WIB for YYYY-MM-DD)
   const formatHariTanggal = (dStr: string) => {
     if (!dStr) return '';
-    const parts = dStr.split('-').map(Number);
-    if (parts.length === 3 && !parts.some(isNaN)) {
-      const d = new Date(parts[0], parts[1] - 1, parts[2]);
-      return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    }
-    const d = new Date(dStr);
-    if (isNaN(d.getTime())) return dStr;
-    return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return formatDateInputIndo(dStr, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   };
 
   const periodHariLabel = useMemo(() => {

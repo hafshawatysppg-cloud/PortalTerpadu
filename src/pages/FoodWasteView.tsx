@@ -29,6 +29,7 @@ import { useAuth } from '../context/AuthContext';
 import { GlobalReportHeader } from '../components/document/GlobalReportHeader';
 import { GlobalReportFooter } from '../components/document/GlobalReportFooter';
 import { PrintableReportShell } from '../components/document/PrintableReportShell';
+import { getLocalDateInputValue, useRealtimeClock } from '../utils/realtimeDate';
 
 interface FoodWasteViewProps {
   currentPath?: string;
@@ -120,17 +121,18 @@ const SAMPLE_IMAGE_ITEMS: Omit<FoodWasteItem, 'id'>[] = [
 
 export const FoodWasteView: React.FC<FoodWasteViewProps> = ({ currentPath, onNavigate }) => {
   const { user } = useAuth();
+  useRealtimeClock(currentPath, 30000);
   
   // Tabs: 'form' | 'rekap'
   const [activeTab, setActiveTab] = useState<'form' | 'rekap'>('form');
 
   // Form Fields
-  const [tanggal, setTanggal] = useState<string>('2026-08-06');
+  const [tanggal, setTanggal] = useState<string>(() => getLocalDateInputValue());
   const [sppgName, setSppgName] = useState<string>('SPPG PROBOLINGGO KREJENGAN TEMENGGUNGAN');
   const [penerimaManfaatTotal, setPenerimaManfaatTotal] = useState<number>(2808);
   const [petugas, setPetugas] = useState<string>('Ahli Gizi SPPG');
   const [catatanEvaluasi, setCatatanEvaluasi] = useState<string>('');
-  const [recordId, setRecordId] = useState<string | null>('FW-20260806-001');
+  const [recordId, setRecordId] = useState<string | null>(null);
 
   // Items State
   const [items, setItems] = useState<FoodWasteItem[]>(() => {

@@ -21,6 +21,7 @@ import {
   drawOfficialTwoColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { MasterDocumentTemplateConfig } from '../types/documentTemplate';
+import { formatDateInputIndo, formatRealtimeDateId, getLocalDateInputValue } from './realtimeDate';
 
 export interface DateRangeFilterInfo {
   dateFilter?: string;
@@ -40,21 +41,15 @@ export interface SiklusMenuPrintEntry {
   sasaranBesar?: TargetGroupKey;
 }
 
-// Helper formatting dates in Indonesian
+// Helper formatting dates in Indonesian (Asia/Jakarta safe)
 export const formatIndonesianDate = (dateStr: string): string => {
-  try {
-    const normalized = dateStr.includes('T') ? dateStr : `${dateStr}T00:00:00`;
-    const d = new Date(normalized);
-    if (isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
-  } catch {
-    return dateStr;
-  }
+  if (!dateStr) return dateStr;
+  return formatDateInputIndo(dateStr, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
 };
 
 export const formatPeriodeLabel = (filterInfo?: DateRangeFilterInfo): string => {
@@ -79,7 +74,7 @@ const getFileSuffix = (filterInfo?: DateRangeFilterInfo): string => {
   if (filterInfo?.startDate) return `_mulai_${filterInfo.startDate}`;
   if (filterInfo?.endDate) return `_sd_${filterInfo.endDate}`;
   if (filterInfo?.dateFilter) return `_${filterInfo.dateFilter}`;
-  return `_${new Date().toISOString().split('T')[0]}`;
+  return `_${getLocalDateInputValue()}`;
 };
 
 const loadImageAsBase64 = async (url: string): Promise<string> => {
@@ -172,7 +167,7 @@ export const exportMasterMenuToExcel = (
   excelRows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
   excelRows.push(['LAPORAN DAFTAR MASTER MENU & RESEP STANDAR']);
   excelRows.push([
-    `Tanggal Ekspor: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })} | Total Menu: ${sortedRecords.length} Jadwal`
+    `Tanggal Ekspor: ${formatRealtimeDateId()} | Total Menu: ${sortedRecords.length} Jadwal`
   ]);
   excelRows.push([`Periode Tanggal: ${formatPeriodeLabel(filterInfo)}`]);
   if (filterInfo?.searchTerm) {
@@ -200,13 +195,7 @@ export const exportMasterMenuToExcel = (
   ]);
 
   sortedRecords.forEach((rec, idx) => {
-    let dayName = '-';
-    try {
-      const d = new Date(`${rec.tanggalPelaksanaan}T00:00:00`);
-      dayName = d.toLocaleDateString('id-ID', { weekday: 'long' });
-    } catch {
-      dayName = '-';
-    }
+    const dayName = formatDateInputIndo(rec.tanggalPelaksanaan, { weekday: 'long' });
 
     const m1 = rec.menuItems[0] || '-';
     const m2 = rec.menuItems[1] || '-';
@@ -300,24 +289,13 @@ export const exportMasterMenuToPdf = async (
 
   doc.setFont('times', 'normal');
   doc.setFontSize(9);
-  const printDate = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const printDate = formatRealtimeDateId();
   doc.text(`Periode Tanggal : ${formatPeriodeLabel(filterInfo)}`, 14, titleY + 6.5);
   doc.text(`Total Jadwal Menu : ${sortedRecords.length} Hari  |  Dicetak : ${printDate}`, 14, titleY + 11);
 
   const tableHead = [['No', 'Tanggal Pelaksanaan', 'Hari', 'Susunan Komponen Menu Masakan']];
   const tableBody = sortedRecords.map((rec, idx) => {
-    let day = '-';
-    try {
-      const d = new Date(`${rec.tanggalPelaksanaan}T00:00:00`);
-      day = d.toLocaleDateString('id-ID', { weekday: 'long' });
-    } catch {
-      day = '-';
-    }
+    const day = formatDateInputIndo(rec.tanggalPelaksanaan, { weekday: 'long' });
     const formattedDate = formatIndonesianDate(rec.tanggalPelaksanaan);
     const menuList = rec.menuItems.map((m, i) => `${i + 1}. ${m}`).join('\n');
 
@@ -396,21 +374,11 @@ export const printMasterMenuA4 = async (
     a.tanggalPelaksanaan.localeCompare(b.tanggalPelaksanaan)
   );
 
-  const printDate = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const printDate = formatRealtimeDateId();
 
   const rowsHtml = sortedRecords
     .map((rec, idx) => {
-      let day = '-';
-      try {
-        day = new Date(`${rec.tanggalPelaksanaan}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long' });
-      } catch {
-        day = '-';
-      }
+      const day = formatDateInputIndo(rec.tanggalPelaksanaan, { weekday: 'long' });
       const listHtml = rec.menuItems
         .map((m, i) => `<div>${i + 1}. ${escapeHtml(m)}</div>`)
         .join('');

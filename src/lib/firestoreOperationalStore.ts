@@ -5,6 +5,7 @@ import {
   sanitizeForFirestore
 } from './firestoreHelper';
 import { safeParseJson } from './safeJson';
+import { getLocalDateInputValue } from '../utils/realtimeDate';
 import { MasterMenuRecord, initialMasterMenuRecords } from '../types/masterMenu';
 import type { SiklusIngredientRow, SiklusMenuData } from '../components/nutrition/SiklusMenuView';
 import type {
@@ -89,7 +90,7 @@ export interface AkuntanConfigState {
 }
 
 const DEFAULT_AKUNTAN_CONFIG: AkuntanConfigState = {
-  selectedDate: '2026-11-01',
+  selectedDate: getLocalDateInputValue(),
   rabBbLocked: false,
   rabOpLocked: false,
   opLainnyaLocked: false,

@@ -22,6 +22,11 @@ import {
 } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { getRecordDemografiCounts } from '../../utils/demografiHelper';
+import {
+  formatDateInputIndo,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface PenerimaManfaatDashboardWidgetProps {
   onNavigate?: (path: string) => void;
@@ -63,6 +68,7 @@ const safeFetchJson = async (url: string, signal?: AbortSignal) => {
 };
 
 export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWidgetProps> = ({ onNavigate }) => {
+  const { todayInput: liveToday } = useRealtimeClock('', 30000);
   const [selectedTab, setSelectedTab] = useState<'today' | 'upcoming'>('today');
   const [selectedUpcomingOffset, setSelectedUpcomingOffset] = useState<number>(1); // 1 = Besok, 2 = H+2, 3 = H+3
 
@@ -86,15 +92,12 @@ export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWi
   });
 
   const getFormattedDate = useCallback((offsetDays: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().split('T')[0];
-  }, []);
+    return shiftDateInputValue(liveToday, offsetDays);
+  }, [liveToday]);
 
   const getDisplayDate = (dateStr: string) => {
     if (!dateStr) return '';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+    return formatDateInputIndo(dateStr, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
   };
 
   const todayStr = useMemo(() => getFormattedDate(0), [getFormattedDate]);
@@ -311,9 +314,8 @@ export const PenerimaManfaatDashboardWidget: React.FC<PenerimaManfaatDashboardWi
           <span className="text-xs font-semibold text-slate-500 shrink-0">Pilih Tanggal:</span>
           {[1, 2, 3, 4, 5].map((offset) => {
             const dateStr = getFormattedDate(offset);
-            const d = new Date(dateStr);
-            const dayName = offset === 1 ? 'Besok' : d.toLocaleDateString('id-ID', { weekday: 'short' });
-            const dateFormatted = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+            const dayName = offset === 1 ? 'Besok' : formatDateInputIndo(dateStr, { weekday: 'short' });
+            const dateFormatted = formatDateInputIndo(dateStr, { day: 'numeric', month: 'short' });
 
             return (
               <button

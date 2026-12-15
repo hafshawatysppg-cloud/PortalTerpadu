@@ -8,6 +8,7 @@ import { GlobalReportHeader } from '../../components/document/GlobalReportHeader
 import { GlobalReportFooter } from '../../components/document/GlobalReportFooter';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
 import { PrintableReportShell } from '../../components/document/PrintableReportShell';
+import { formatRealtimeDateId, getLocalDateInputValue } from '../../utils/realtimeDate';
 
 export const StockOpnamePhysicalView: React.FC = () => {
   const [sessions, setSessions] = useState<StockOpnameSession[]>([]);
@@ -161,8 +162,8 @@ export const StockOpnamePhysicalView: React.FC = () => {
             <GlobalReportHeader
               title="BERITA ACARA AUDIT STOCK OPNAME FISIK & REKONSILIASI PERSEDIAAN"
               subTitle="Hasil Penghitungan Fisik Inventaris Gudang, Kalkulasi Selisih (Variance Gap), & Penyesuaian Saldo Sistem"
-              documentNumber={`BA-SOP/${new Date().getFullYear()}/${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${new Date().getDate().toString().padStart(2, '0')}`}
-              documentDate={new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              documentNumber={`BA-SOP/${getLocalDateInputValue().replace(/-/g, '/')}`}
+              documentDate={formatRealtimeDateId()}
               metadata={[
                 { label: 'Gudang Objek Audit', value: gudangList.find(g => g.id === selectedGudangId)?.nama || 'Gudang Central Operasional' },
                 { label: 'Tim Auditor / Petugas', value: petugas },

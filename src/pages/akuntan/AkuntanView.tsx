@@ -92,6 +92,12 @@ import { BeritaAcaraFasilitasPeriodeView } from '../../components/akuntan/Berita
 import { calculateDailyRecordsPortion } from '../../utils/portionHelper';
 import { INITIAL_PDF_INGREDIENTS } from '../../components/nutrition/nutritionData';
 import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
+import {
   deleteAkuntanItemDoc,
   getAkuntanConfigsSnapshot,
   getBarangDatangSnapshot,
@@ -192,9 +198,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
     []
   );
 
+  useRealtimeClock(currentPath, 30000);
+
   // Tanggal aktif terintegrasi dengan Penerima Manfaat & Food Cost (sumber tunggal Firestore)
   const [selectedDate, setSelectedDate] = useState<string>(() => {
-    return getAkuntanConfigsSnapshot().selectedDate || '2026-11-01';
+    return getAkuntanConfigsSnapshot().selectedDate || getLocalDateInputValue();
   });
   const [isLoadingBeneficiary, setIsLoadingBeneficiary] = useState<boolean>(false);
   const [beneficiaryInfo, setBeneficiaryInfo] = useState<{
@@ -211,11 +219,11 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
 
   // State Rentang Tanggal Rekap Insentif Fasilitas (sinkron dengan data Penerima Manfaat)
   const [rekapFasilitasStartDate, setRekapFasilitasStartDate] = useState<string>(() => {
-    const init = getAkuntanConfigsSnapshot().selectedDate || '2026-11-01';
+    const init = getAkuntanConfigsSnapshot().selectedDate || getLocalDateInputValue();
     return `${init.slice(0, 7)}-01`;
   });
   const [rekapFasilitasEndDate, setRekapFasilitasEndDate] = useState<string>(() => {
-    return getAkuntanConfigsSnapshot().selectedDate || '2026-11-01';
+    return getAkuntanConfigsSnapshot().selectedDate || getLocalDateInputValue();
   });
   const [rekapFasilitasPeriodeData, setRekapFasilitasPeriodeData] =
     useState<RekapFasilitasPeriodeSummaryDoc | null>(null);
@@ -345,7 +353,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   const [rabOperasionalBarang, setRabOperasionalBarang] = useState<RabOperasionalBarangItem[]>(() => {
     const cfg = getAkuntanConfigsSnapshot();
     if (!cfg.rabOpBarangConfigured) return [];
-    const target = cfg.selectedDate || '2026-11-01';
+    const target = cfg.selectedDate || getLocalDateInputValue();
     return getRabOpBarangSnapshot().filter((it) => {
       const m = String(it.periode || '').match(/\d{4}-\d{2}-\d{2}/);
       return m ? m[0] === target : false;
@@ -541,7 +549,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   // Gaji Karyawan Dapur
   const [gajiKaryawan, setGajiKaryawan] = useState<GajiKaryawanRecord[]>(() => {
     const cfg = getAkuntanConfigsSnapshot();
-    const dateKey = cfg.selectedDate || '2026-11-01';
+    const dateKey = cfg.selectedDate || getLocalDateInputValue();
     const saved = cfg.rekapGajiHarianMap?.[dateKey];
     if (Boolean(cfg.gajiKaryawanLockedMap?.[dateKey]) && saved) {
       return saved.records || [];
@@ -1080,7 +1088,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
   const [operasionalLainnya, setOperasionalLainnya] = useState<OperasionalLainnyaItem[]>(() => {
     const cfg = getAkuntanConfigsSnapshot();
     if (!cfg.opLainnyaConfigured) return [];
-    const target = cfg.selectedDate || '2026-11-01';
+    const target = cfg.selectedDate || getLocalDateInputValue();
     return normalizeOpLainnya(
       getOpLainnyaSnapshot().filter((it) => it.tanggalTransaksi === target)
     );
@@ -2219,7 +2227,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
       satuan: 'Bulan',
       biayaSatuan: 0,
       jumlahBiaya: 0,
-      tanggalTransaksi: selectedDate || new Date().toISOString().split('T')[0],
+      tanggalTransaksi: selectedDate || getLocalDateInputValue(),
       penanggungJawab: 'Staf Administrasi SPPG',
       buktiNota: `NOTA-${Date.now().toString().slice(-4)}`,
       keterangan: 'Pengeluaran operasional dapur'
@@ -4515,12 +4523,7 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
                             <div className="flex items-center gap-2">
                               <Calendar className="w-4 h-4 text-teal-600" />
                               <span>
-                                {new Date(row.tanggal + 'T00:00:00').toLocaleDateString('id-ID', {
-                                  weekday: 'long',
-                                  day: 'numeric',
-                                  month: 'long',
-                                  year: 'numeric'
-                                })}
+                                {formatDateInputIndo(row.tanggal)}
                               </span>
                               {row.tanggal === selectedDate && (
                                 <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-600 text-white">
@@ -6143,15 +6146,12 @@ export const AkuntanView: React.FC<AkuntanViewProps> = ({ currentPath, onNavigat
             const rangeJumlahHari = Number(rekapFasilitasPeriodeData?.jumlahHari || 0);
 
             const applyRangePreset = (preset: 'today' | 'week' | 'month') => {
-              const base = selectedDate || new Date().toISOString().split('T')[0];
+              const base = selectedDate || getLocalDateInputValue();
               if (preset === 'today') {
                 setRekapFasilitasStartDate(base);
                 setRekapFasilitasEndDate(base);
               } else if (preset === 'week') {
-                const parts = base.split('-').map(Number);
-                const d = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
-                d.setUTCDate(d.getUTCDate() - 6);
-                setRekapFasilitasStartDate(d.toISOString().split('T')[0]);
+                setRekapFasilitasStartDate(shiftDateInputValue(base, -6));
                 setRekapFasilitasEndDate(base);
               } else {
                 setRekapFasilitasStartDate(`${base.slice(0, 7)}-01`);

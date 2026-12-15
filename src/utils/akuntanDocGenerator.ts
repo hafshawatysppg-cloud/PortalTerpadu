@@ -21,6 +21,11 @@ import {
   drawOfficialThreeColumnSignaturePdf
 } from './divisiDistribusiHelper';
 import { safeParseJson } from '../lib/safeJson';
+import {
+  formatDateInputIndo,
+  formatRealtimeDateId,
+  getLocalDateInputValue
+} from './realtimeDate';
 
 /**
  * Konversi angka rupiah ke kalimat teks Indonesia (Terbilang)
@@ -279,7 +284,7 @@ export function generateSlipGajiExcel(
 
   rows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
   rows.push([`REKAPITULASI PEMBAYARAN GAJI: ${sheetTitle.toUpperCase()}`]);
-  rows.push([`Tanggal Export: ${new Date().toLocaleDateString('id-ID')}`]);
+  rows.push([`Tanggal Export: ${formatRealtimeDateId()}`]);
   rows.push([]);
 
   rows.push([
@@ -347,7 +352,7 @@ const escapeHtml = (value: unknown): string =>
 
 const formatTanggalIndo = (dateStr?: string): string => {
   if (!dateStr) {
-    return new Date().toLocaleDateString('id-ID', {
+    return formatDateInputIndo(getLocalDateInputValue(), {
       day: 'numeric',
       month: 'long',
       year: 'numeric'
@@ -355,14 +360,11 @@ const formatTanggalIndo = (dateStr?: string): string => {
   }
   const isoMatch = String(dateStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
-    const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
-    }
+    return formatDateInputIndo(isoMatch[0], {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
   }
   return dateStr;
 };
@@ -1611,7 +1613,7 @@ export function generateKwitansiExcel(records: InsentifPicRecord[], title: strin
 
   rows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
   rows.push([`REKAPITULASI KWITANSI PEMBAYARAN INSENTIF PIC: ${title.toUpperCase()}`]);
-  rows.push([`Tanggal Export: ${new Date().toLocaleDateString('id-ID')}`]);
+  rows.push([`Tanggal Export: ${formatRealtimeDateId()}`]);
   rows.push([]);
 
   rows.push([
@@ -2760,7 +2762,7 @@ export function generateBeritaAcaraFasilitasExcel(
     dailyRows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
     dailyRows.push(['REKAPITULASI HARIAN INSENTIF & SEWA FASILITAS (SINKRON PENERIMA MANFAAT)']);
     dailyRows.push([`Periode: ${rangeOptions?.startDate} s/d ${rangeOptions?.endDate} (${dailySummary.jumlahHari} Hari Aktif)`]);
-    dailyRows.push([`Tanggal Export: ${new Date().toLocaleDateString('id-ID')}`]);
+    dailyRows.push([`Tanggal Export: ${formatRealtimeDateId()}`]);
     dailyRows.push([]);
     dailyRows.push([
       'No',
@@ -2819,7 +2821,7 @@ export function generateBeritaAcaraFasilitasExcel(
 
   rows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
   rows.push(['REKAPITULASI BERITA ACARA & INSENTIF FASILITAS PENDUKUNG']);
-  rows.push([`Tanggal Export: ${new Date().toLocaleDateString('id-ID')}`]);
+  rows.push([`Tanggal Export: ${formatRealtimeDateId()}`]);
   rows.push([]);
 
   rows.push([
@@ -2881,7 +2883,7 @@ export function generateBeritaAcaraFasilitasExcel(
   const suffix =
     hasRange && rangeOptions?.startDate && rangeOptions?.endDate
       ? `${rangeOptions.startDate}_sd_${rangeOptions.endDate}`
-      : new Date().toISOString().split('T')[0];
+      : getLocalDateInputValue();
   XLSX.writeFile(wb, `Rekap_Insentif_Fasilitas_${suffix}.xlsx`);
 }
 
@@ -2893,7 +2895,7 @@ export function exportTableToExcel(data: any[], headers: string[], fileName: str
   const rows: any[] = [];
   rows.push(['BADAN GIZI NASIONAL - SATUAN PELAYANAN PROGRAM GIZI (SPPG)']);
   rows.push([`LAPORAN KEUANGAN: ${sheetName.toUpperCase()}`]);
-  rows.push([`Tanggal Export: ${new Date().toLocaleDateString('id-ID')}`]);
+  rows.push([`Tanggal Export: ${formatRealtimeDateId()}`]);
   rows.push([]);
   rows.push(headers);
 

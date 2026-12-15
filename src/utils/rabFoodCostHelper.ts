@@ -10,6 +10,7 @@ import {
   updateNutritionPlanPriceInFirestore
 } from '../lib/firestoreOperationalStore';
 import { OperationType, notifyFirestoreFailure } from '../lib/firestoreHelper';
+import { getLocalDateInputValue } from './realtimeDate';
 
 export const getCleanIngredientKey = (name: string): string => {
   if (!name) return '';
@@ -21,9 +22,9 @@ export const getCleanIngredientKey = (name: string): string => {
  */
 export const getActiveRabFilterDate = (): string => {
   try {
-    return getAkuntanConfigsSnapshot().selectedDate || '2026-11-01';
+    return getAkuntanConfigsSnapshot().selectedDate || getLocalDateInputValue();
   } catch {
-    return '2026-11-01';
+    return getLocalDateInputValue();
   }
 };
 

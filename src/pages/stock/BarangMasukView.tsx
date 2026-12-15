@@ -8,6 +8,11 @@ import {
 import { MasterBarang } from '../../types';
 import { useFirestoreRealtime } from '../../lib/useFirestoreRealtime';
 import { DAFTAR_SATUAN_BARANG } from '../../constants/satuanBarang';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  shiftDateInputValue
+} from '../../utils/realtimeDate';
 
 interface RowData {
   id: string;
@@ -29,18 +34,12 @@ const KATEGORI_OPTIONS = [
   'Bahan Baku', 'Operasional'
 ];
 
-const getLocalDateString = (offsetDays = 0): string => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+const getLocalDateString = (offsetDays = 0): string =>
+  shiftDateInputValue(getLocalDateInputValue(), offsetDays);
 
 const formatIndoDate = (dateStr: string): string => {
   if (!dateStr) return '-';
-  const parts = dateStr.split('-').map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
-  const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return formatDateInputIndo(dateStr, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 };
 
 export const BarangMasukView: React.FC = () => {

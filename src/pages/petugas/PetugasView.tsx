@@ -69,6 +69,12 @@ import {
 import { GlobalReportHeader } from '../../components/document/GlobalReportHeader';
 import { DocumentSignatures } from '../../components/document/DocumentSignatures';
 import { PrintableReportShell } from '../../components/document/PrintableReportShell';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface PetugasViewProps {
   currentPath?: string;
@@ -85,20 +91,9 @@ function formatRupiah(val: number): string {
   }).format(val || 0);
 }
 
-// Format Hari & Tanggal Indonesia
+// Format Hari & Tanggal Indonesia (aman dari pergeseran UTC)
 function formatHariTanggalIndo(dateStr: string): string {
-  if (!dateStr) return '';
-  try {
-    const d = new Date(dateStr + 'T00:00:00');
-    return d.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
-  } catch {
-    return dateStr;
-  }
+  return formatDateInputIndo(dateStr);
 }
 
 function isSafeImageSrc(src?: string): boolean {
@@ -188,13 +183,8 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
   const [filterStatus, setFilterStatus] = useState<string>('Semua');
 
   // Date & Filters for Rekap Absensi & Riwayat Absensi (WIB / Asia/Jakarta)
-  const todayStr = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-  const [selectedTanggal, setSelectedTanggal] = useState<string>(todayStr);
+  const { todayInput: todayStr } = useRealtimeClock(`${currentPath}:${activeTab}`, 30000);
+  const [selectedTanggal, setSelectedTanggal] = useState<string>(() => getLocalDateInputValue());
   const [searchRiwayat, setSearchRiwayat] = useState<string>('');
   const [filterRiwayatBulan, setFilterRiwayatBulan] = useState<string>('Semua');
 
@@ -1410,9 +1400,7 @@ export const PetugasView: React.FC<PetugasViewProps> = ({ currentPath = '/petuga
 
   // Date Navigation (Prev Day / Next Day)
   const handleDateShift = (deltaDays: number) => {
-    const current = new Date(selectedTanggal + 'T00:00:00');
-    current.setDate(current.getDate() + deltaDays);
-    setSelectedTanggal(current.toISOString().split('T')[0]);
+    setSelectedTanggal((prev) => shiftDateInputValue(prev || getLocalDateInputValue(), deltaDays));
   };
 
   const availableRiwayatMonths = useMemo(() => {

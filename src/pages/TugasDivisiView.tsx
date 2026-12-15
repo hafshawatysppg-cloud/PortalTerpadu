@@ -54,6 +54,13 @@ import {
   subscribeOperationalSlice,
   updateMasterMenuDoc
 } from '../lib/firestoreOperationalStore';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  getRealtimeTimestampWib,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../utils/realtimeDate';
 
 interface TugasDivisiViewProps {
   onNavigate?: (path: string) => void;
@@ -74,9 +81,9 @@ export const TugasDivisiView: React.FC<TugasDivisiViewProps> = ({ currentPath = 
 
   const [activeTab, setActiveTab] = useState<'hari-ini' | 'riwayat' | 'template' | 'laporan' | 'whatsapp'>(getInitialTab());
 
-  // Date state (defaults to today)
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  // Date state (defaults to today's WIB date)
+  const { todayInput: todayStr } = useRealtimeClock(currentPath, 30000);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateInputValue());
 
   // Core Data States
   const [records, setRecords] = useState<DivisiTaskRecord[]>([]);
@@ -404,19 +411,11 @@ export const TugasDivisiView: React.FC<TugasDivisiViewProps> = ({ currentPath = 
 
   // Date Navigation Helpers
   const goToPrevDate = () => {
-    const d = new Date(selectedDate);
-    if (!isNaN(d.getTime())) {
-      d.setDate(d.getDate() - 1);
-      setSelectedDate(d.toISOString().split('T')[0]);
-    }
+    setSelectedDate((prev) => shiftDateInputValue(prev || getLocalDateInputValue(), -1));
   };
 
   const goToNextDate = () => {
-    const d = new Date(selectedDate);
-    if (!isNaN(d.getTime())) {
-      d.setDate(d.getDate() + 1);
-      setSelectedDate(d.toISOString().split('T')[0]);
-    }
+    setSelectedDate((prev) => shiftDateInputValue(prev || getLocalDateInputValue(), 1));
   };
 
   // Fetch Tasks for Selected Date
@@ -814,19 +813,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
                 </div>
                 <div className="hidden lg:block pl-3 border-l border-slate-200 dark:border-slate-800">
                   <span className="text-xs font-bold text-blue-600 dark:text-blue-400 block">
-                    {(() => {
-                      try {
-                        if (!selectedDate) return '';
-                        const parts = selectedDate.split('-');
-                        if (parts.length === 3) {
-                          const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-                          return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-                        }
-                        return selectedDate;
-                      } catch (e) {
-                        return selectedDate;
-                      }
-                    })()}
+                    {selectedDate ? formatDateInputIndo(selectedDate) : ''}
                   </span>
                   <span className="text-[10px] text-slate-400 block font-medium">
                     {selectedDate === todayStr ? '● Tanggal Hari Ini' : '○ Tanggal Terpilih'}
@@ -1602,7 +1589,7 @@ ${record.keterangan ? `${record.keterangan}\n` : ''}${taskListFormatted}`;
                       <div className="text-[10px] text-slate-500 space-y-0.5">
                         <p className="font-bold text-slate-800">Verifikasi Terverifikasi Digital</p>
                         <p>ID: {pdfPrintRecord.id}</p>
-                        <p>Dicetak: {new Date().toLocaleString('id-ID')}</p>
+                        <p>Dicetak: {getRealtimeTimestampWib()}</p>
                       </div>
                     </div>
                   </div>

@@ -9,6 +9,12 @@ import {
   getRabOpBarangSnapshot,
   subscribeOperationalSlice
 } from '../../lib/firestoreOperationalStore';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface PurchaseOrderViewProps {
   currentPath?: string;
@@ -35,8 +41,8 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0); // 0..4 for Day 1..Day 5
 
   // Dates selection for 5-Day Period
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [startDate, setStartDate] = useState<string>(todayStr);
+  const { todayInput: todayStr } = useRealtimeClock(currentPath, 30000);
+  const [startDate, setStartDate] = useState<string>(() => getLocalDateInputValue());
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [availableRABList, setAvailableRABList] = useState<RABPlan[]>([]);
 
@@ -358,37 +364,13 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
   // Format Indo Date
   const formatDateIndo = (dateStr?: string) => {
     if (!dateStr) return '-';
-    try {
-      const parts = dateStr.split('-');
-      if (parts.length === 3) {
-        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        return d.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
-      }
-      return dateStr;
-    } catch {
-      return dateStr;
-    }
+    return formatDateInputIndo(dateStr, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
   };
 
   // Helper untuk menghitung tanggal target tiba (H-1 sebelum tanggal menu/pemesanan)
   const computeTargetArrivalDate = (menuDateStr?: string): string => {
     if (!menuDateStr) return '';
-    try {
-      const parts = menuDateStr.split('-');
-      if (parts.length === 3) {
-        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        d.setDate(d.getDate() - 1);
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-      }
-      const d = new Date(menuDateStr);
-      d.setDate(d.getDate() - 1);
-      return d.toISOString().split('T')[0];
-    } catch {
-      return menuDateStr;
-    }
+    return shiftDateInputValue(menuDateStr, -1);
   };
 
   // Generate WhatsApp Message Text
@@ -816,9 +798,7 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                 <button
                   type="button"
                   onClick={() => {
-                    const d = new Date(startDate);
-                    d.setDate(d.getDate() - 1);
-                    const prev = d.toISOString().split('T')[0];
+                    const prev = shiftDateInputValue(startDate || getLocalDateInputValue(), -1);
                     setStartDate(prev);
                     runPOAggregation(prev);
                   }}
@@ -831,7 +811,7 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                 <button
                   type="button"
                   onClick={() => {
-                    const today = new Date().toISOString().split('T')[0];
+                    const today = todayStr || getLocalDateInputValue();
                     setStartDate(today);
                     runPOAggregation(today);
                   }}
@@ -843,9 +823,7 @@ export const PurchaseOrderView: React.FC<PurchaseOrderViewProps> = ({ currentPat
                 <button
                   type="button"
                   onClick={() => {
-                    const d = new Date(startDate);
-                    d.setDate(d.getDate() + 1);
-                    const next = d.toISOString().split('T')[0];
+                    const next = shiftDateInputValue(startDate || getLocalDateInputValue(), 1);
                     setStartDate(next);
                     runPOAggregation(next);
                   }}

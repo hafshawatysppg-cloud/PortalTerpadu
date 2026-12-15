@@ -23,8 +23,10 @@ import {
   Settings,
   ChevronRight,
   LogOut,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useRealtimeClock } from '../../utils/realtimeDate';
 
 interface MobileBottomDockProps {
   currentPath: string;
@@ -193,6 +195,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const { timestampWib } = useRealtimeClock(`${currentPath}:${isMoreOpen}`, 30000);
 
   const visibleCoreDockItems = React.useMemo(
     () => (user ? CORE_DOCK_ITEMS.filter((item) => checkAccess(item.path)) : CORE_DOCK_ITEMS),
@@ -270,8 +273,9 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Semua Modul Portal SPPG
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Pilih modul operasional untuk membuka workspace
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1 mt-0.5 tabular-nums">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>{timestampWib}</span>
                 </p>
               </div>
               <button

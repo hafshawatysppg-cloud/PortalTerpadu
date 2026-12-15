@@ -54,6 +54,12 @@ import {
 import { buildDistribusiCaption } from '../../utils/distribusiShareHelper';
 import { MasterDetailLayout } from '../../components/layout/MasterDetailLayout';
 import { useAuth } from '../../context/AuthContext';
+import {
+  formatRealtimeDateId,
+  getLocalDateInputValue,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 function createLocalSamplePhoto(
   type: 'pengiriman' | 'penjemputan',
@@ -107,7 +113,7 @@ function createLocalSamplePhoto(
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '24px sans-serif';
   ctx.fillText(`Sasaran: ${(instansi || 'Sekolah / Instansi SPPG').slice(0, 42)}`, 84, 255);
-  ctx.fillText(`Tanggal: ${tanggal || new Date().toISOString().split('T')[0]}`, 84, 298);
+  ctx.fillText(`Tanggal: ${tanggal || getLocalDateInputValue()}`, 84, 298);
 
   ctx.fillStyle = isDelivery ? '#2563eb' : '#0d9488';
   ctx.fillRect(84, 345, 290, 48);
@@ -226,7 +232,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     setActiveTab(targetTab);
     if (targetTab === 'data') setDetailMode('table');
     else if (targetTab === 'driver') setDetailMode('driver');
-    else setDetailMode('form');
+    else {
+      setDetailMode('form');
+      setFormData((prev) => ({ ...prev, tanggal: getLocalDateInputValue() }));
+    }
     if (onNavigate) {
       onNavigate(`/laporan-distribusi/${targetTab}`);
     }
@@ -247,9 +256,10 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
   };
 
   // --- FORM DISTRIBUSI STATE ---
-  const todayStr = new Date().toISOString().split('T')[0];
+  const { todayInput: todayStr } = useRealtimeClock(`${currentPath}:${activeTab}`, 30000);
+  const lastAutoSyncTodayRef = useRef<string>(todayStr);
   const [formData, setFormData] = useState({
-    tanggal: todayStr,
+    tanggal: getLocalDateInputValue(),
     driverId: '',
     instansiId: '',
     namaInstansi: '',
@@ -1175,7 +1185,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
         showToast(noticeText, 'success');
 
         setFormData({
-          tanggal: todayStr,
+          tanggal: getLocalDateInputValue(),
           driverId: formData.driverId || drivers[0]?.id || '',
           instansiId: '',
           namaInstansi: '',
@@ -1211,24 +1221,28 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
     }
   };
 
+  // Keep new-form date synced on menu switch or midnight rollover
+  useEffect(() => {
+    const prevToday = lastAutoSyncTodayRef.current;
+    if (todayStr !== prevToday) {
+      lastAutoSyncTodayRef.current = todayStr;
+      setFormData((prev) => (prev.tanggal === prevToday ? { ...prev, tanggal: todayStr } : prev));
+    }
+  }, [todayStr]);
+
   // Date Presets Handler for Data Distribusi
   const handlePresetChange = (preset: 'today' | 'week' | 'month' | 'all') => {
     setFilterPreset(preset);
-    const now = new Date();
+    const liveToday = getLocalDateInputValue();
     if (preset === 'today') {
-      const dateStr = now.toISOString().split('T')[0];
-      setFilterStartDate(dateStr);
-      setFilterEndDate(dateStr);
+      setFilterStartDate(liveToday);
+      setFilterEndDate(liveToday);
     } else if (preset === 'week') {
-      const weekAgo = new Date(now);
-      weekAgo.setDate(now.getDate() - 7);
-      setFilterStartDate(weekAgo.toISOString().split('T')[0]);
-      setFilterEndDate(now.toISOString().split('T')[0]);
+      setFilterStartDate(shiftDateInputValue(liveToday, -7));
+      setFilterEndDate(liveToday);
     } else if (preset === 'month') {
-      const monthAgo = new Date(now);
-      monthAgo.setDate(now.getDate() - 30);
-      setFilterStartDate(monthAgo.toISOString().split('T')[0]);
-      setFilterEndDate(now.toISOString().split('T')[0]);
+      setFilterStartDate(shiftDateInputValue(liveToday, -30));
+      setFilterEndDate(liveToday);
     } else {
       setFilterStartDate('');
       setFilterEndDate('');
@@ -3591,7 +3605,7 @@ export const LaporanDistribusiView: React.FC<LaporanDistribusiViewProps> = ({
                   <div>
                     <p><span className="font-bold">Nomor Dokumen:</span> DIST/SPPG/{(filterStartDate || todayStr).replace(/-/g, '')}/001</p>
                     <p><span className="font-bold">Armada / Distributor:</span> {selectedDistributorFilter || 'Semua Armada / Distributor'}</p>
-                    <p><span className="font-bold">Tanggal Cetak:</span> {new Date().toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                    <p><span className="font-bold">Tanggal Cetak:</span> {formatRealtimeDateId()}</p>
                   </div>
                   <div className="sm:text-right print:text-right">
                     <p><span className="font-bold">Total Porsi Terdistribusi:</span> {totalPorsiTerdistribusi} Porsi</p>

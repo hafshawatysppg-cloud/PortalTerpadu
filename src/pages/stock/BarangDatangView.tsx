@@ -44,6 +44,11 @@ import {
 } from '../../lib/firestoreOperationalStore';
 import type { RabBahanBakuItem, RabOperasionalBarangItem } from '../../types/akuntan';
 import {
+  getLocalDateInputValue,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
+import {
   compressImageToJpeg,
   isSafeImageSrc,
 } from '../../utils/imageCompression';
@@ -203,8 +208,8 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
   // Form State
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const [tanggalInput, setTanggalInput] = useState<string>(todayStr);
+  const { todayInput: todayStr } = useRealtimeClock('', 30000);
+  const [tanggalInput, setTanggalInput] = useState<string>(() => getLocalDateInputValue());
   const [namaBarang, setNamaBarang] = useState<string>('');
   const [isManualNamaBarang, setIsManualNamaBarang] = useState<boolean>(false);
   const [jumlahMasuk, setJumlahMasuk] = useState<string>('');
@@ -2368,9 +2373,7 @@ export const BarangDatangView: React.FC<BarangDatangViewProps> = ({ currentPath,
               <button
                 type="button"
                 onClick={() => {
-                  const yesterday = new Date();
-                  yesterday.setDate(yesterday.getDate() - 1);
-                  setFilterTanggal(yesterday.toISOString().split('T')[0]);
+                  setFilterTanggal(shiftDateInputValue(getLocalDateInputValue(), -1));
                   setFilterRentangMulai('');
                   setFilterRentangSelesai('');
                 }}

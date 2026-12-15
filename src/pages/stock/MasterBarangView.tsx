@@ -15,6 +15,7 @@ import {
   loadImageAsPngDataUrl,
   createPdfRepeatingKopController
 } from '../../utils/akuntanDocGenerator';
+import { getLocalDateInputValue, getRealtimeTimestampWib } from '../../utils/realtimeDate';
 
 export const MasterBarangView: React.FC = () => {
   const { config: docTemplateConfig } = useDocumentTemplate();
@@ -305,14 +306,8 @@ export const MasterBarangView: React.FC = () => {
     );
 
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    const todayStr = new Date().toISOString().split('T')[0];
-    const printedAt = new Date().toLocaleString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    const todayStr = getLocalDateInputValue();
+    const printedAt = getRealtimeTimestampWib();
 
     const kopCtrl = createPdfRepeatingKopController(doc, config, logoDataUrl, {
       marginLeft: 14,

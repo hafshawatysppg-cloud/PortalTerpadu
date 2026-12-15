@@ -38,6 +38,13 @@ import {
   isSafeImageSrc,
 } from '../../utils/imageCompression';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
+import {
+  formatRealtimeTimeWib,
+  getLocalDateInputValue,
+  getRealtimeMonthEndInputValue,
+  getRealtimeMonthStartInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 import { PrintableReportShell } from '../document/PrintableReportShell';
 import { GlobalReportFooter } from '../document/GlobalReportFooter';
 import { DocumentSignatures } from '../document/DocumentSignatures';
@@ -288,8 +295,10 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
   const defaultPetugas = user?.nama || user?.username || 'Abdus Salam';
   const defaultPetugasRole = user?.role || 'Petugas Packing & Distribusi SPPG';
 
+  useRealtimeClock(currentPath, 30000);
+
   const [formTanggal, setFormTanggal] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
+    return getLocalDateInputValue();
   });
   const [activeFormSesi, setActiveFormSesi] = useState<SesiKey>('sesi1');
 
@@ -333,7 +342,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Selected date for Dokumentasi View
-  const [selectedDokumentasiTanggal, setSelectedDokumentasiTanggal] = useState<string>('2026-10-26');
+  const [selectedDokumentasiTanggal, setSelectedDokumentasiTanggal] = useState<string>(() => getLocalDateInputValue());
   const [docStartDate, setDocStartDate] = useState<string>('');
   const [docEndDate, setDocEndDate] = useState<string>('');
   const [docKategoriFilter, setDocKategoriFilter] = useState<'ALL' | 'makananPokok' | 'proteinHewani' | 'proteinNabati' | 'sayuran'>('ALL');
@@ -511,7 +520,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
           fotoUrl: resolvedSayuranFoto,
           namaMenu: sayuranNama || ''
         },
-        waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
+        waktu: formatRealtimeTimeWib()
       };
 
       const emptySesi: SesiGroupData = {
@@ -1479,7 +1488,7 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
               <button
                 type="button"
                 onClick={() => {
-                  const today = new Date().toISOString().split('T')[0];
+                  const today = getLocalDateInputValue();
                   setStartDate(today);
                   setEndDate(today);
                 }}
@@ -1490,12 +1499,12 @@ export const SuhuMasukOmprengView: React.FC<SuhuMasukOmprengViewProps> = ({ curr
               <button
                 type="button"
                 onClick={() => {
-                  setStartDate('2026-10-01');
-                  setEndDate('2026-10-31');
+                  setStartDate(getRealtimeMonthStartInputValue());
+                  setEndDate(getRealtimeMonthEndInputValue());
                 }}
                 className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[11px]"
               >
-                Oktober 2026
+                Bulan Ini
               </button>
               {(startDate || endDate || searchQuery) && (
                 <button

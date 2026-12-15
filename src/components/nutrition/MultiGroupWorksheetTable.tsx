@@ -25,6 +25,7 @@ import {
   syncHargaDasarToRab,
   PriceSyncSourceMode
 } from '../../utils/rabFoodCostHelper';
+import { getLocalDateInputValue } from '../../utils/realtimeDate';
 import {
   isOperationalHydrated,
   subscribeOperationalSlice,
@@ -122,7 +123,7 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
   // Tanggal acuan aktif untuk menarik data harga dari RAB
   const effectivePriceDate = useMemo(() => {
     if (activeSyncMode === 'filter_rab' && rabFilterDate) return rabFilterDate;
-    return tanggalPelaksanaan || rabFilterDate || '2026-11-01';
+    return tanggalPelaksanaan || rabFilterDate || getLocalDateInputValue();
   }, [activeSyncMode, rabFilterDate, tanggalPelaksanaan]);
 
   // Handler sinkronisasi ulang seluruh harga dasar dari RAB untuk tanggal terpilih

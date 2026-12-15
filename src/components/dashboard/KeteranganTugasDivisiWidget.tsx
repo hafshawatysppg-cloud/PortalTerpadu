@@ -20,14 +20,19 @@ import {
   CheckSquare
 } from 'lucide-react';
 import { DivisiTaskRecord } from '../../types';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface KeteranganTugasDivisiWidgetProps {
   onNavigate?: (path: string) => void;
 }
 
 export const KeteranganTugasDivisiWidget: React.FC<KeteranganTugasDivisiWidgetProps> = ({ onNavigate }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const { todayInput: todayStr } = useRealtimeClock('', 30000);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateInputValue());
   const [records, setRecords] = useState<DivisiTaskRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -64,8 +69,7 @@ export const KeteranganTugasDivisiWidget: React.FC<KeteranganTugasDivisiWidgetPr
 
   const formatDisplayDate = (dateStr: string) => {
     if (!dateStr) return '';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return formatDateInputIndo(dateStr);
   };
 
   return (

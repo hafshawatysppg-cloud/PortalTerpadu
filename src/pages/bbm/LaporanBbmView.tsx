@@ -1,4 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import {
+  getLocalDateInputValue,
+  getRealtimeYearString,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 import { 
   Fuel, 
   Car, 
@@ -71,10 +76,13 @@ export const LaporanBbmView: React.FC = () => {
   const [summary, setSummary] = useState<BbmDashboardSummary | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const { todayInput: liveToday } = useRealtimeClock('', 30000);
+  const currentYearStr = getRealtimeYearString();
+
   // Filters State
   const [filterTanggal, setFilterTanggal] = useState<string>('');
   const [filterBulan, setFilterBulan] = useState<string>('');
-  const [filterTahun, setFilterTahun] = useState<string>('2026');
+  const [filterTahun, setFilterTahun] = useState<string>(() => getRealtimeYearString());
   const [filterKendaraan, setFilterKendaraan] = useState<string>('');
   const [filterJenisBbm, setFilterJenisBbm] = useState<string>('');
   const [filterStatusPemakaian, setFilterStatusPemakaian] = useState<string>('');
@@ -89,7 +97,7 @@ export const LaporanBbmView: React.FC = () => {
 
   // New BBM Form State
   const [formData, setFormData] = useState({
-    tanggalPembelian: new Date().toISOString().split('T')[0],
+    tanggalPembelian: getLocalDateInputValue(),
     kendaraanId: '',
     jenisBbm: 'Pertamax' as JenisBbm,
     kmAwal: 0,
@@ -117,7 +125,7 @@ export const LaporanBbmView: React.FC = () => {
     setIsLoading(true);
     try {
       // 1. Fetch Dashboard Analytics
-      const dashRes = await fetch(`/api/v1/bbm/dashboard?tahun=${filterTahun || '2026'}&bulan=${filterBulan || ''}`);
+      const dashRes = await fetch(`/api/v1/bbm/dashboard?tahun=${filterTahun || currentYearStr}&bulan=${filterBulan || ''}`);
       const dashData = await dashRes.json();
       if (dashData.success) {
         setSummary(dashData.data);
@@ -270,7 +278,7 @@ export const LaporanBbmView: React.FC = () => {
         setIsAddModalOpen(false);
         // Reset form
         setFormData({
-          tanggalPembelian: new Date().toISOString().split('T')[0],
+          tanggalPembelian: getLocalDateInputValue(),
           kendaraanId: '',
           jenisBbm: 'Pertamax',
           kmAwal: 0,
@@ -415,7 +423,7 @@ export const LaporanBbmView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `Laporan_BBM_Kendaraan_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `Laporan_BBM_Kendaraan_${liveToday || getLocalDateInputValue()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -425,7 +433,7 @@ export const LaporanBbmView: React.FC = () => {
   const handleResetFilters = () => {
     setFilterTanggal('');
     setFilterBulan('');
-    setFilterTahun('2026');
+    setFilterTahun(getRealtimeYearString());
     setFilterKendaraan('');
     setFilterJenisBbm('');
     setFilterStatusPemakaian('');
@@ -453,7 +461,10 @@ export const LaporanBbmView: React.FC = () => {
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
             <button
-              onClick={() => setIsAddModalOpen(true)}
+              onClick={() => {
+                setFormData(prev => ({ ...prev, tanggalPembelian: getLocalDateInputValue() }));
+                setIsAddModalOpen(true);
+              }}
               className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs rounded-xl shadow-md transition flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Tambah Transaksi BBM
@@ -1531,7 +1542,7 @@ export const LaporanBbmView: React.FC = () => {
                 <GlobalReportHeader
                   documentTypeId="bbm-laporan"
                   metadata={[
-                    { label: 'Periode Laporan', value: `Tahun ${filterTahun || '2026'} ${filterBulan ? `Bulan ${filterBulan}` : ''}` },
+                    { label: 'Periode Laporan', value: `Tahun ${filterTahun || currentYearStr} ${filterBulan ? `Bulan ${filterBulan}` : ''}` },
                     { label: 'Klasifikasi', value: 'Dokumen Resmi Logistik BBM' }
                   ]}
                   className="mb-4"

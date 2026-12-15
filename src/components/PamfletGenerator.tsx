@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { MenuHarianHargaItem, MenuHarianRecord } from '../types';
 import { getAuthHeaders } from '../lib/authHeaders';
+import { getLocalDateInputValue } from '../utils/realtimeDate';
 import {
   DEFAULT_MENU_HARIAN_IDENTITY,
   copyTextToClipboard,
@@ -574,7 +575,7 @@ export const PamfletGenerator: React.FC<PamfletGeneratorProps> = ({
   onSavedToMenuHarian,
   onShowToast,
 }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateInputValue();
 
   const sortedRecords = useMemo(
     () =>

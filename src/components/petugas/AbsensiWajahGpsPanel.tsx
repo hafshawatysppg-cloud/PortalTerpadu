@@ -33,6 +33,11 @@ import { ConfirmModal } from '../common/ConfirmModal';
 import { GlobalReportHeader } from '../document/GlobalReportHeader';
 import { DocumentSignatures } from '../document/DocumentSignatures';
 import { PrintableReportShell } from '../document/PrintableReportShell';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface AbsensiWajahGpsPanelProps {
   onNotify?: (type: 'success' | 'error', text: string) => void;
@@ -55,28 +60,9 @@ interface PreviewPhotoPayload {
   keteranganIzin?: string | null;
 }
 
-function getWibTodayStr(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
-
 function formatTanggalIndo(dateStr: string): string {
   if (!dateStr || dateStr === 'ALL') return 'Semua Tanggal';
-  try {
-    const d = new Date(`${dateStr}T00:00:00`);
-    return d.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-  } catch {
-    return dateStr;
-  }
+  return formatDateInputIndo(dateStr);
 }
 
 function isSafeImageSrc(src?: string): boolean {
@@ -94,7 +80,7 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({
   onNotify,
   divisiList: externalDivisiList,
 }) => {
-  const todayStr = getWibTodayStr();
+  const { todayInput: todayStr } = useRealtimeClock('', 30000);
 
   // Lokasi SPPG Settings
   const [lokasi, setLokasi] = useState<PengaturanLokasiSppg>({
@@ -121,7 +107,7 @@ export const AbsensiWajahGpsPanel: React.FC<AbsensiWajahGpsPanelProps> = ({
   const [rekapItems, setRekapItems] = useState<AbsensiWajahRekapItem[]>([]);
   const [records, setRecords] = useState<AbsensiWajahRecord[]>([]);
   const [loadingRecords, setLoadingRecords] = useState<boolean>(true);
-  const [filterTanggal, setFilterTanggal] = useState<string>(todayStr);
+  const [filterTanggal, setFilterTanggal] = useState<string>(() => getLocalDateInputValue());
   const [showAllDates, setShowAllDates] = useState<boolean>(false);
   const [filterJenis, setFilterJenis] = useState<'Semua' | 'MASUK' | 'PULANG' | 'IZIN'>('Semua');
   const [filterKelengkapan, setFilterKelengkapan] = useState<'Semua' | 'Lengkap' | 'Belum Pulang' | 'Izin'>('Semua');

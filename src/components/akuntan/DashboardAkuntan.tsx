@@ -58,6 +58,12 @@ import {
 } from '../../types/akuntan';
 import { formatRupiah, exportTableToExcel } from '../../utils/akuntanDocGenerator';
 import { calculateDailyRecordsPortion } from '../../utils/portionHelper';
+import {
+  formatDateInputIndo,
+  getLocalDateInputValue,
+  shiftDateInputValue,
+  useRealtimeClock,
+} from '../../utils/realtimeDate';
 
 interface DashboardAkuntanProps {
   rabBahanBaku: RabBahanBakuItem[];
@@ -161,7 +167,8 @@ export const DashboardAkuntan: React.FC<DashboardAkuntanProps> = ({
   onRefreshData
 }) => {
   // Filter Tanggal State (Menggantikan filter bulan sesuai instruksi user)
-  const [selectedDate, setSelectedDate] = useState<string>('2026-11-01');
+  const { todayInput: liveToday } = useRealtimeClock('', 30000);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateInputValue());
   const [activeChartTab, setActiveChartTab] = useState<'semua' | 'bahanBaku' | 'operasional' | 'komparasiTigaBagian'>('semua');
   const [isLoadingBeneficiary, setIsLoadingBeneficiary] = useState<boolean>(false);
   const [isEditingPm, setIsEditingPm] = useState<boolean>(false);
@@ -247,22 +254,11 @@ export const DashboardAkuntan: React.FC<DashboardAkuntanProps> = ({
 
   // Stepper tanggal (+1 hari / -1 hari)
   const handleStepDate = (days: number) => {
-    try {
-      const d = new Date(selectedDate);
-      d.setDate(d.getDate() + days);
-      setSelectedDate(d.toISOString().split('T')[0]);
-    } catch {
-      // fallback
-    }
+    setSelectedDate((prev) => shiftDateInputValue(prev || getLocalDateInputValue(), days));
   };
 
   const formattedDisplayDate = useMemo(() => {
-    try {
-      const d = new Date(selectedDate);
-      return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    } catch {
-      return selectedDate;
-    }
+    return formatDateInputIndo(selectedDate);
   }, [selectedDate]);
 
   // =========================================================================
@@ -401,18 +397,23 @@ export const DashboardAkuntan: React.FC<DashboardAkuntanProps> = ({
     return operationalBreakdownData.reduce((acc, c) => acc + c.nominal, 0);
   }, [operationalBreakdownData]);
 
-  // Chart 4 Data: Daily Cumulative Trend
+  // Chart 4 Data: Daily Cumulative Trend (7 hari terakhir hingga tanggal terpilih)
   const dailyTrendData = useMemo(() => {
-    return [
-      { tanggal: '26 Okt', paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: 26850000 },
-      { tanggal: '27 Okt', paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: 27120000 },
-      { tanggal: '28 Okt', paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: 26900000 },
-      { tanggal: '29 Okt', paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: 27300000 },
-      { tanggal: '30 Okt', paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: 27050000 },
-      { tanggal: '31 Okt', paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: 26980000 },
-      { tanggal: '01 Nov', paguMaksimal: paguKeseluruhanHarian, rabBahanBaku: totalRabBahanBakuHarian, realisasiRiil: grandTotalRealisasi }
-    ];
-  }, [paguKeseluruhanHarian, totalRabBahanBakuHarian, grandTotalRealisasi]);
+    const base = selectedDate || getLocalDateInputValue();
+    return [-6, -5, -4, -3, -2, -1].map((offset, idx) => {
+      const dStr = shiftDateInputValue(base, offset);
+      const label = formatDateInputIndo(dStr, { day: '2-digit', month: 'short' });
+      const sampleReal = [26850000, 27120000, 26900000, 27300000, 27050000, 26980000][idx];
+      return { tanggal: label, paguMaksimal: 42616000, rabBahanBaku: 28036000, realisasiRiil: sampleReal };
+    }).concat([
+      {
+        tanggal: formatDateInputIndo(base, { day: '2-digit', month: 'short' }),
+        paguMaksimal: paguKeseluruhanHarian,
+        rabBahanBaku: totalRabBahanBakuHarian,
+        realisasiRiil: grandTotalRealisasi
+      }
+    ]);
+  }, [selectedDate, paguKeseluruhanHarian, totalRabBahanBakuHarian, grandTotalRealisasi]);
 
   return (
     <div className="space-y-6">
@@ -539,10 +540,10 @@ export const DashboardAkuntan: React.FC<DashboardAkuntanProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Pintasan Tanggal:</span>
             {[
-              { label: 'Hari Ini (01 Nov)', date: '2026-11-01' },
-              { label: 'Besok (02 Nov)', date: '2026-11-02' },
-              { label: '29 Okt 2026', date: '2026-10-29' },
-              { label: '26 Okt 2026 (Demo Ref)', date: '2026-10-26' }
+              { label: 'Hari Ini', date: liveToday },
+              { label: 'Besok', date: shiftDateInputValue(liveToday, 1) },
+              { label: 'Kemarin', date: shiftDateInputValue(liveToday, -1) },
+              { label: '7 Hari Lalu', date: shiftDateInputValue(liveToday, -7) }
             ].map(p => (
               <button
                 key={p.date}
