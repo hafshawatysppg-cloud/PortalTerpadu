@@ -14,7 +14,8 @@ import {
   Coins,
   TrendingUp,
   Calendar,
-  CheckCircle2
+  CheckCircle2,
+  ChevronDown
 } from 'lucide-react';
 import { 
   getHargaDasarFromRab, 
@@ -87,6 +88,7 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
   tanggalPelaksanaan
 }) => {
   const [selectedGroupTab, setSelectedGroupTab] = useState<TargetGroupKey>('all');
+  const [showTargetConfigDetails, setShowTargetConfigDetails] = useState<boolean>(false);
   const [tkpiList, setTkpiList] = useState<BahanTkpiItem[]>(DEFAULT_TKPI_BAHAN);
 
   // Mode sinkronisasi sumber harga RAB: pelaksanaan atau filter RAB akuntan
@@ -572,7 +574,7 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
     <div className="space-y-4">
       {/* Target Counts Quick Editor */}
       <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
+        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-3 ${showTargetConfigDetails ? 'mb-3' : 'mb-0'}`}>
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-xl">
               <Calculator className="w-5 h-5" />
@@ -624,10 +626,27 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
                 </div>
               );
             })()}
+            <button
+              type="button"
+              onClick={() => setShowTargetConfigDetails((prev) => !prev)}
+              aria-expanded={showTargetConfigDetails}
+              aria-label={showTargetConfigDetails ? 'Sembunyikan informasi sasaran' : 'Tampilkan informasi sasaran'}
+              title={showTargetConfigDetails ? 'Sembunyikan informasi sasaran' : 'Tampilkan informasi sasaran'}
+              className="min-h-[36px] px-2.5 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
+            >
+              <span>{showTargetConfigDetails ? 'Sembunyikan' : 'Tampilkan'}</span>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-600 dark:text-slate-300 transition-transform duration-200 ${
+                  showTargetConfigDetails ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
           </div>
         </div>
 
-        {/* Live Beneficiary Breakdown Info Bar */}
+        {showTargetConfigDetails && (
+          <>
+            {/* Live Beneficiary Breakdown Info Bar */}
         {(() => {
           const totalSasaranSum = targetCounts.porsiKecil + targetCounts.porsiBesar + targetCounts.balita + targetCounts.bumilBusui;
           const riilTotal = beneficiaryLiveInfo?.totalPenerima || totalSasaranSum;
@@ -753,6 +772,8 @@ export const MultiGroupWorksheetTable: React.FC<MultiGroupWorksheetTableProps> =
             );
           })}
         </div>
+          </>
+        )}
       </div>
 
       {/* Control Panel: Sinkronisasi Harga Dasar dengan Tanggal Pembuatan / Filter Tanggal RAB */}
