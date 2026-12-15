@@ -23,7 +23,8 @@ import {
   FileText,
   Camera,
   Image as ImageIcon,
-  RefreshCw
+  RefreshCw,
+  Upload
 } from 'lucide-react';
 import { MasterMenuRecord } from '../../types/masterMenu';
 import {
@@ -54,6 +55,7 @@ import {
   round1,
 } from '../../utils/nutritionCalculator';
 import { TkpiManagerModal, fetchTkpiDatabase } from './TkpiManagerModal';
+import { BulkTkpiImportModal, TkpiImportSummary } from './BulkTkpiImportModal';
 import { useDocumentTemplate } from '../../contexts/DocumentTemplateContext';
 import { IngredientAutocomplete, AutocompleteOption } from './IngredientAutocomplete';
 
@@ -162,6 +164,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
   // TKPI Database state & modal
   const [tkpiList, setTkpiList] = useState<BahanTkpiItem[]>(DEFAULT_TKPI_BAHAN);
   const [isTkpiModalOpen, setIsTkpiModalOpen] = useState(false);
+  const [isTkpiImportModalOpen, setIsTkpiImportModalOpen] = useState(false);
   const [sasaranKecil, setSasaranKecil] = useState<TargetGroupKey>('SD 1-3');
   const [sasaranBesar, setSasaranBesar] = useState<TargetGroupKey>('SMP/SMA');
 
@@ -575,12 +578,25 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
     return tkpiList.map((item) => ({
       id: item.id,
       label: item.namaBahan,
-      category: item.kategori,
+      category: item.kodeTkpi ? `${item.kodeTkpi} · ${item.kategori}` : item.kategori,
       meta: `BDD ${item.bddPersen}% · ${item.energiKkal} kkal · P ${item.proteinG}g · Serat ${item.seratG}g / 100g`,
-      searchText: `${item.kategori} serat ${item.seratG}`,
+      searchText: `${item.kategori} ${item.kodeTkpi || ''} ${item.kelompokPangan || ''} serat ${item.seratG}`,
       data: item,
     }));
   }, [tkpiList]);
+
+  const handleTkpiBulkImportSuccess = (summary: TkpiImportSummary) => {
+    void fetchTkpiDatabase().then((list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        setTkpiList(list);
+      }
+    });
+    triggerToast(
+      `Import Database TKPI selesai: ${summary.inserted.toLocaleString('id-ID')} baru, ${summary.updated.toLocaleString('id-ID')} diperbarui${
+        summary.skipped > 0 ? `, ${summary.skipped.toLocaleString('id-ID')} dilewati` : ''
+      }.`
+    );
+  };
 
   const handleSelectTkpiForRow = (rowId: string, tkpi: BahanTkpiItem) => {
     if (isLocked) return;
@@ -1547,7 +1563,7 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               </button>
             </div>
 
-            {/* Database Bahan TKPI & Hitung Otomatis */}
+            {/* Database Bahan TKPI & Import Excel TKPI */}
             <button
               type="button"
               onClick={() => setIsTkpiModalOpen(true)}
@@ -1555,7 +1571,17 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
               title="Kelola Master Bahan Baku Gizi (TKPI per 100g BDD)"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Database TKPI ({tkpiList.length})</span>
+              <span>Database TKPI ({tkpiList.length.toLocaleString('id-ID')})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsTkpiImportModalOpen(true)}
+              className="px-3.5 py-2 rounded-2xl text-xs font-bold bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-all cursor-pointer flex items-center gap-1.5"
+              title="Import massal Database TKPI dari Excel / CSV (A–AA tanpa batas baris)"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import Excel TKPI</span>
             </button>
 
             {!isLocked && (
@@ -1859,6 +1885,18 @@ export const SiklusMenuView: React.FC<SiklusMenuViewProps> = ({
         onClose={() => setIsTkpiModalOpen(false)}
         tkpiList={tkpiList}
         onTkpiListChange={setTkpiList}
+        onOpenBulkImport={() => {
+          setIsTkpiModalOpen(false);
+          setIsTkpiImportModalOpen(true);
+        }}
+      />
+
+      {/* Modal: Import Excel Database TKPI (A-AA, Tak Terbatas) */}
+      <BulkTkpiImportModal
+        isOpen={isTkpiImportModalOpen}
+        onClose={() => setIsTkpiImportModalOpen(false)}
+        existingTkpi={tkpiList}
+        onImportSuccess={handleTkpiBulkImportSuccess}
       />
 
       {/* Modal: Tambah Kolom Nutrisi Baru */}

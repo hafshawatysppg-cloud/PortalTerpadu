@@ -9,6 +9,9 @@ import {
   Save,
   CheckCircle2,
   AlertCircle,
+  Upload,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   BahanTkpiItem,
@@ -39,16 +42,21 @@ interface TkpiManagerModalProps {
   onClose: () => void;
   tkpiList: BahanTkpiItem[];
   onTkpiListChange: (nextList: BahanTkpiItem[]) => void;
+  onOpenBulkImport?: () => void;
 }
+
+const TKPI_PAGE_SIZE = 50;
 
 export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
   isOpen,
   onClose,
   tkpiList,
   onTkpiListChange,
+  onOpenBulkImport,
 }) => {
   const [search, setSearch] = useState('');
   const [filterKategori, setFilterKategori] = useState<string>('Semua');
+  const [currentPage, setCurrentPage] = useState(1);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [namaBahan, setNamaBahan] = useState('');
   const [kategori, setKategori] = useState<TkpiCategory>('Karbohidrat');
@@ -66,6 +74,10 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
       setFeedback(null);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, filterKategori, tkpiList.length]);
 
   if (!isOpen) return null;
 
@@ -176,16 +188,27 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
 
   const filtered = tkpiList.filter((item) => {
     const matchKat = filterKategori === 'Semua' || item.kategori === filterKategori;
+    const q = search.trim().toLowerCase();
     const matchSearch =
-      !search.trim() || item.namaBahan.toLowerCase().includes(search.trim().toLowerCase());
+      !q ||
+      item.namaBahan.toLowerCase().includes(q) ||
+      String(item.kodeTkpi || '').toLowerCase().includes(q) ||
+      String(item.kelompokPangan || '').toLowerCase().includes(q);
     return matchKat && matchSearch;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / TKPI_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = filtered.slice(
+    (safePage - 1) * TKPI_PAGE_SIZE,
+    safePage * TKPI_PAGE_SIZE
+  );
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-5xl w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0 gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-2xl border border-emerald-200 dark:border-emerald-800 shrink-0">
               <Database className="w-5 h-5" />
@@ -195,17 +218,29 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
                 Master Bahan Baku Gizi (Standar TKPI per 100g BDD)
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Nilai gizi per 100 gram Berat Dapat Dimakan (BDD) digunakan otomatis pada Master Menu &amp; Siklus Menu.
+                {tkpiList.length.toLocaleString('id-ID')} bahan tersimpan · Digunakan otomatis pada Master Menu &amp; Siklus Menu.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenBulkImport && (
+              <button
+                type="button"
+                onClick={onOpenBulkImport}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Import Excel TKPI</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {feedback && (
@@ -426,10 +461,17 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
-              {filtered.map((item) => (
+              {paginatedRows.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   <td className="py-2 px-3 font-bold text-slate-900 dark:text-slate-100">
-                    {item.namaBahan}
+                    <div>{item.namaBahan}</div>
+                    {(item.kodeTkpi || item.kelompokPangan) && (
+                      <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
+                        {item.kodeTkpi ? <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">{item.kodeTkpi}</span> : null}
+                        {item.kodeTkpi && item.kelompokPangan ? ' · ' : ''}
+                        {item.kelompokPangan || ''}
+                      </div>
+                    )}
                   </td>
                   <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{item.kategori}</td>
                   <td className="py-2 px-2 text-right font-semibold">{item.bddPersen}%</td>
@@ -474,6 +516,43 @@ export const TkpiManagerModal: React.FC<TkpiManagerModalProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Controls */}
+        {filtered.length > TKPI_PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-600 dark:text-slate-400 shrink-0">
+            <span className="tabular-nums">
+              Menampilkan {((safePage - 1) * TKPI_PAGE_SIZE + 1).toLocaleString('id-ID')}–
+              {Math.min(safePage * TKPI_PAGE_SIZE, filtered.length).toLocaleString('id-ID')} dari{' '}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {filtered.length.toLocaleString('id-ID')}
+              </strong>{' '}
+              bahan
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Sebelumnya</span>
+              </button>
+              <span className="px-2 font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                <span>Berikutnya</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

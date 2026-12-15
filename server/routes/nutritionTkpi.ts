@@ -1,10 +1,12 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'node:crypto';
 import {
   DEFAULT_TKPI_SEED_ROWS,
   isMysqlConfigured,
   mysqlBahanTkpi,
   mysqlMasterMenu,
   mysqlSiklusMenu,
+  parseTkpiNumberServer,
   sanitizeMysqlImageUrl,
 } from '../db';
 import { requireAuth } from '../middleware/auth';
@@ -16,14 +18,98 @@ import {
 import { syncMasterMenuToOrganoleptik } from '../services/organoleptikSyncService';
 
 // In-memory fallback stores for local development without MySQL
-let tkpiMemoryStore = [...DEFAULT_TKPI_SEED_ROWS];
+let tkpiMemoryStore: Array<Record<string, any>> = [...DEFAULT_TKPI_SEED_ROWS];
 let masterMenuMemoryStore: Record<string, any>[] = [];
 let siklusMenuMemoryStore: Record<string, any>[] = [];
 
-function toSafeNumber(val: unknown, fallback = 0, min = 0, max = 10000): number {
-  const n = Number(val);
+const ALLOWED_TKPI_CATEGORIES = [
+  'Karbohidrat',
+  'Lauk Hewani',
+  'Lauk Nabati',
+  'Sayur',
+  'Buah',
+  'Bumbu & Minyak',
+] as const;
+
+function mapKelompokToTkpiCategory(
+  kelompokPangan: string,
+  explicitKategori?: unknown,
+  namaBahan?: string
+): string {
+  const exp = String(explicitKategori || '').trim();
+  if ((ALLOWED_TKPI_CATEGORIES as readonly string[]).includes(exp)) {
+    return exp;
+  }
+  const haystack = `${kelompokPangan} ${exp} ${namaBahan || ''}`.toLowerCase();
+  if (/(sayur|daun|bayam|kangkung|wortel|buncis|brokoli|kubis|sawi|tomat|terong|labu)/.test(haystack)) {
+    return 'Sayur';
+  }
+  if (/(buah|pisang|pepaya|jeruk|apel|mangga|semangka|melon|nanas|anggur|jambu)/.test(haystack)) {
+    return 'Buah';
+  }
+  if (/(daging|ikan|telur|susu|unggas|ayam|sapi|kambing|udang|kerang|cumi|hewani|keju|yogurt)/.test(haystack)) {
+    return 'Lauk Hewani';
+  }
+  if (/(kacang|biji|polong|nabati|tempe|tahu|kedelai|oncom|tauco)/.test(haystack)) {
+    return 'Lauk Nabati';
+  }
+  if (/(minyak|lemak|gula|bumbu|rempah|sirup|madu|kecap|saus|garam|mentega|margarin|minuman|teh|kopi)/.test(haystack)) {
+    return 'Bumbu & Minyak';
+  }
+  if (/(serealia|umbi|pati|beras|nasi|jagung|terigu|tepung|roti|mie|bihun|singkong|ubi|kentang|sagu)/.test(haystack)) {
+    return 'Karbohidrat';
+  }
+  return 'Karbohidrat';
+}
+
+function toSafeNumber(val: unknown, fallback = 0, min = 0, max = 1000000): number {
+  const n = parseTkpiNumberServer(val, fallback);
   if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n * 100) / 100));
+  return Math.max(min, Math.min(max, Math.round(n * 1000) / 1000));
+}
+
+function normalizeTkpiPayloadItem(body: Record<string, any>, existingId?: string) {
+  const kelompokPangan = String(body.kelompok_pangan ?? body.kelompokPangan ?? '').trim().slice(0, 255);
+  const jenis = String(body.jenis ?? '').trim().slice(0, 100);
+  const kodeTkpi = String(body.kode_tkpi ?? body.kodeTkpi ?? body.kode ?? '').trim().slice(0, 64);
+  const namaBahan = String(body.nama_bahan ?? body.namaBahan ?? '').trim().slice(0, 255);
+  const sumber = String(body.sumber ?? '').trim().slice(0, 120);
+  const kategori = mapKelompokToTkpiCategory(kelompokPangan, body.kategori, namaBahan);
+
+  const rawBdd = toSafeNumber(body.bdd_persen ?? body.bddPersen ?? 100, 100, 1, 100);
+  const bddPersen = rawBdd >= 1 && rawBdd <= 100 ? rawBdd : 100;
+
+  return {
+    ...(existingId ? { id: existingId.slice(0, 64) } : body.id ? { id: String(body.id).slice(0, 64) } : {}),
+    kelompokPangan,
+    jenis,
+    kodeTkpi,
+    namaBahan,
+    sumber,
+    kategori,
+    bddPersen,
+    airG: toSafeNumber(body.air_g ?? body.airG, 0),
+    energiKkal: toSafeNumber(body.energi_kkal ?? body.energiKkal, 0),
+    proteinG: toSafeNumber(body.protein_g ?? body.proteinG, 0),
+    lemakG: toSafeNumber(body.lemak_g ?? body.lemakG, 0),
+    karbohidratG: toSafeNumber(body.karbohidrat_g ?? body.karbohidratG ?? body.kh_g, 0),
+    seratG: toSafeNumber(body.serat_g ?? body.seratG ?? body.serat, 0),
+    abuG: toSafeNumber(body.abu_g ?? body.abuG, 0),
+    kalsiumMg: toSafeNumber(body.kalsium_mg ?? body.kalsiumMg, 0),
+    fosforMg: toSafeNumber(body.fosfor_mg ?? body.fosforMg, 0),
+    besiMg: toSafeNumber(body.besi_mg ?? body.besiMg, 0),
+    natriumMg: toSafeNumber(body.natrium_mg ?? body.natriumMg, 0),
+    kaliumMg: toSafeNumber(body.kalium_mg ?? body.kaliumMg, 0),
+    tembagaMg: toSafeNumber(body.tembaga_mg ?? body.tembagaMg, 0),
+    sengMg: toSafeNumber(body.seng_mg ?? body.sengMg, 0),
+    retinolMcg: toSafeNumber(body.retinol_mcg ?? body.retinolMcg, 0),
+    bKarotenMcg: toSafeNumber(body.b_karoten_mcg ?? body.bKarotenMcg, 0),
+    karotenTotalMcg: toSafeNumber(body.karoten_total_mcg ?? body.karotenTotalMcg, 0),
+    thiaminMg: toSafeNumber(body.thiamin_mg ?? body.thiaminMg, 0),
+    riboflavinMg: toSafeNumber(body.riboflavin_mg ?? body.riboflavinMg, 0),
+    niasinMg: toSafeNumber(body.niasin_mg ?? body.niasinMg, 0),
+    vitCMg: toSafeNumber(body.vit_c_mg ?? body.vitCMg, 0),
+  };
 }
 
 // ============================================================================
@@ -50,8 +136,14 @@ bahanTkpiRouter.get('/', async (req: Request, res: Response): Promise<void> => {
     }
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();
-      list = list.filter((i) => i.namaBahan.toLowerCase().includes(q));
+      list = list.filter(
+        (i) =>
+          String(i.namaBahan || '').toLowerCase().includes(q) ||
+          String(i.kodeTkpi || '').toLowerCase().includes(q) ||
+          String(i.kelompokPangan || '').toLowerCase().includes(q)
+      );
     }
+    list.sort((a, b) => String(a.namaBahan || '').localeCompare(String(b.namaBahan || ''), 'id'));
     res.json({ success: true, source: 'memory', count: list.length, data: list });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err?.message || 'Gagal memuat database bahan TKPI' });
@@ -67,30 +159,8 @@ bahanTkpiRouter.post('/', requireAuth, async (req: Request, res: Response): Prom
       return;
     }
 
-    const allowedCategories = [
-      'Karbohidrat',
-      'Lauk Hewani',
-      'Lauk Nabati',
-      'Sayur',
-      'Buah',
-      'Bumbu & Minyak',
-    ];
-    const kategori = allowedCategories.includes(String(body.kategori))
-      ? String(body.kategori)
-      : 'Karbohidrat';
-
     const id = String(body.id || `tkpi-${Date.now()}`).slice(0, 64);
-    const record = {
-      id,
-      namaBahan: namaBahan.slice(0, 255),
-      kategori,
-      bddPersen: toSafeNumber(body.bddPersen ?? body.bdd_persen, 100, 1, 100),
-      energiKkal: toSafeNumber(body.energiKkal ?? body.energi_kkal, 0),
-      proteinG: toSafeNumber(body.proteinG ?? body.protein_g, 0),
-      lemakG: toSafeNumber(body.lemakG ?? body.lemak_g, 0),
-      karbohidratG: toSafeNumber(body.karbohidratG ?? body.karbohidrat_g, 0),
-      seratG: toSafeNumber(body.seratG ?? body.serat_g ?? body.serat, 0),
-    };
+    const record = normalizeTkpiPayloadItem(body, id);
 
     if (isMysqlConfigured()) {
       await mysqlBahanTkpi.upsert(record);
@@ -109,6 +179,116 @@ bahanTkpiRouter.post('/', requireAuth, async (req: Request, res: Response): Prom
   }
 });
 
+export const handleImportTkpiBatch = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const body = req.body || {};
+    const rawItems = Array.isArray(body) ? body : body.items;
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'Daftar data TKPI pada batch tidak boleh kosong.',
+      });
+      return;
+    }
+
+    const duplicateMode: 'skip' | 'update' = body.duplicateMode === 'skip' ? 'skip' : 'update';
+
+    const normalizedItems = rawItems
+      .map((row: Record<string, any>) => normalizeTkpiPayloadItem(row || {}))
+      .filter((item) => item.namaBahan.length > 0);
+
+    if (normalizedItems.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'Tidak ada baris valid dengan kolom Nama Bahan yang terisi.',
+      });
+      return;
+    }
+
+    let inserted = 0;
+    let updated = 0;
+    let skipped = rawItems.length - normalizedItems.length;
+
+    if (isMysqlConfigured()) {
+      const mysqlRes = await mysqlBahanTkpi.importBatch(normalizedItems, duplicateMode);
+      inserted += mysqlRes.inserted;
+      updated += mysqlRes.updated;
+      skipped += mysqlRes.skipped;
+    } else {
+      const usedIds = new Set(tkpiMemoryStore.map((i) => String(i.id)));
+      const idxByKode = new Map<string, number>();
+      const idxByNameGroup = new Map<string, number>();
+
+      tkpiMemoryStore.forEach((item, idx) => {
+        const k = String(item.kodeTkpi || '').trim().toLowerCase();
+        if (k && !idxByKode.has(k)) idxByKode.set(k, idx);
+        const ng = `${String(item.namaBahan || '').trim().toLowerCase()}||${String(item.kelompokPangan || '').trim().toLowerCase()}`;
+        if (!idxByNameGroup.has(ng)) idxByNameGroup.set(ng, idx);
+      });
+
+      const seenBatch = new Set<string>();
+      for (const item of normalizedItems) {
+        const kodeNorm = item.kodeTkpi.toLowerCase();
+        const ngKey = `${item.namaBahan.toLowerCase()}||${item.kelompokPangan.toLowerCase()}`;
+        const batchKey = kodeNorm ? `k:${kodeNorm}` : `ng:${ngKey}`;
+        if (seenBatch.has(batchKey)) {
+          skipped += 1;
+          continue;
+        }
+        seenBatch.add(batchKey);
+
+        const existingIdx =
+          (kodeNorm ? idxByKode.get(kodeNorm) : undefined) ?? idxByNameGroup.get(ngKey);
+
+        if (existingIdx !== undefined) {
+          if (duplicateMode === 'skip') {
+            skipped += 1;
+            continue;
+          }
+          tkpiMemoryStore[existingIdx] = {
+            ...tkpiMemoryStore[existingIdx],
+            ...item,
+            id: tkpiMemoryStore[existingIdx].id,
+          };
+          updated += 1;
+        } else {
+          const baseSlug = kodeNorm
+            ? `tkpi-${kodeNorm.replace(/[^a-z0-9_-]/g, '')}`
+            : `tkpi-${crypto.createHash('sha1').update(ngKey).digest('hex').slice(0, 14)}`;
+          let candidateId = baseSlug.slice(0, 64);
+          let suffix = 1;
+          while (usedIds.has(candidateId)) {
+            candidateId = `${baseSlug.slice(0, 56)}-${suffix}`;
+            suffix += 1;
+          }
+          usedIds.add(candidateId);
+          const created = { ...item, id: candidateId };
+          const newIdx = tkpiMemoryStore.length;
+          tkpiMemoryStore.push(created);
+          if (kodeNorm) idxByKode.set(kodeNorm, newIdx);
+          idxByNameGroup.set(ngKey, newIdx);
+          inserted += 1;
+        }
+      }
+    }
+
+    res.json({
+      success: true,
+      inserted,
+      updated,
+      skipped,
+      processed: normalizedItems.length,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Gagal mengimpor batch database TKPI ke MySQL',
+    });
+  }
+};
+
+bahanTkpiRouter.post('/import-batch', requireAuth, handleImportTkpiBatch);
+
 bahanTkpiRouter.put('/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id || '').trim();
@@ -123,29 +303,7 @@ bahanTkpiRouter.put('/:id', requireAuth, async (req: Request, res: Response): Pr
       return;
     }
 
-    const allowedCategories = [
-      'Karbohidrat',
-      'Lauk Hewani',
-      'Lauk Nabati',
-      'Sayur',
-      'Buah',
-      'Bumbu & Minyak',
-    ];
-    const kategori = allowedCategories.includes(String(body.kategori))
-      ? String(body.kategori)
-      : 'Karbohidrat';
-
-    const record = {
-      id: id.slice(0, 64),
-      namaBahan: namaBahan.slice(0, 255),
-      kategori,
-      bddPersen: toSafeNumber(body.bddPersen ?? body.bdd_persen, 100, 1, 100),
-      energiKkal: toSafeNumber(body.energiKkal ?? body.energi_kkal, 0),
-      proteinG: toSafeNumber(body.proteinG ?? body.protein_g, 0),
-      lemakG: toSafeNumber(body.lemakG ?? body.lemak_g, 0),
-      karbohidratG: toSafeNumber(body.karbohidratG ?? body.karbohidrat_g, 0),
-      seratG: toSafeNumber(body.seratG ?? body.serat_g ?? body.serat, 0),
-    };
+    const record = normalizeTkpiPayloadItem(body, id);
 
     if (isMysqlConfigured()) {
       await mysqlBahanTkpi.upsert(record);

@@ -227,18 +227,40 @@ export async function initMysqlTables(): Promise<{
     await activePool.execute(`
       CREATE TABLE IF NOT EXISTS master_bahan_tkpi (
         id VARCHAR(64) PRIMARY KEY,
+        kelompok_pangan VARCHAR(255) NOT NULL DEFAULT '',
+        jenis VARCHAR(100) NOT NULL DEFAULT '',
+        kode_tkpi VARCHAR(64) NOT NULL DEFAULT '',
         nama_bahan VARCHAR(255) NOT NULL,
+        sumber VARCHAR(120) NOT NULL DEFAULT '',
         kategori VARCHAR(60) NOT NULL DEFAULT 'Karbohidrat',
         bdd_persen DECIMAL(6,2) NOT NULL DEFAULT 100.00,
-        energi_kkal DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-        protein_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-        lemak_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-        karbohidrat_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-        serat_g DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        air_g DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        energi_kkal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        protein_g DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        lemak_g DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        karbohidrat_g DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        serat_g DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        abu_g DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        kalsium_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        fosfor_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        besi_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        natrium_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        kalium_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        tembaga_mg DECIMAL(12,3) NOT NULL DEFAULT 0.000,
+        seng_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        retinol_mcg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        b_karoten_mcg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        karoten_total_mcg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        thiamin_mg DECIMAL(12,3) NOT NULL DEFAULT 0.000,
+        riboflavin_mg DECIMAL(12,3) NOT NULL DEFAULT 0.000,
+        niasin_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        vit_c_mg DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_tkpi_nama (nama_bahan),
-        INDEX idx_tkpi_kategori (kategori)
+        INDEX idx_tkpi_kategori (kategori),
+        INDEX idx_tkpi_kode (kode_tkpi),
+        INDEX idx_tkpi_kelompok (kelompok_pangan)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
@@ -392,6 +414,7 @@ export async function initMysqlTables(): Promise<{
       'ALTER TABLE laporan_distribusi_mysql CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE daftar_petugas CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE master_bahan_pangan_mysql CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+      'ALTER TABLE master_bahan_tkpi CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN tanggal VARCHAR(30) NOT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_pengiriman MEDIUMTEXT NULL',
       'ALTER TABLE laporan_distribusi_mysql MODIFY COLUMN foto_penjemputan MEDIUMTEXT NULL',
@@ -410,7 +433,27 @@ export async function initMysqlTables(): Promise<{
 
     // Safely ensure serat and nutrition columns exist on legacy tables (compatible with MySQL 5.7/8.0 & MariaDB)
     const columnMigrations: Array<{ table: string; column: string; ddl: string }> = [
-      { table: 'master_bahan_tkpi', column: 'serat_g', ddl: 'DECIMAL(10,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'kelompok_pangan', ddl: "VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''" },
+      { table: 'master_bahan_tkpi', column: 'jenis', ddl: "VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''" },
+      { table: 'master_bahan_tkpi', column: 'kode_tkpi', ddl: "VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''" },
+      { table: 'master_bahan_tkpi', column: 'sumber', ddl: "VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''" },
+      { table: 'master_bahan_tkpi', column: 'air_g', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'serat_g', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'abu_g', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'kalsium_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'fosfor_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'besi_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'natrium_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'kalium_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'tembaga_mg', ddl: 'DECIMAL(12,3) NOT NULL DEFAULT 0.000' },
+      { table: 'master_bahan_tkpi', column: 'seng_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'retinol_mcg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'b_karoten_mcg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'karoten_total_mcg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'thiamin_mg', ddl: 'DECIMAL(12,3) NOT NULL DEFAULT 0.000' },
+      { table: 'master_bahan_tkpi', column: 'riboflavin_mg', ddl: 'DECIMAL(12,3) NOT NULL DEFAULT 0.000' },
+      { table: 'master_bahan_tkpi', column: 'niasin_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
+      { table: 'master_bahan_tkpi', column: 'vit_c_mg', ddl: 'DECIMAL(12,2) NOT NULL DEFAULT 0.00' },
       { table: 'master_menu_mysql', column: 'serat', ddl: 'DECIMAL(10,2) DEFAULT 0' },
       { table: 'master_menu_mysql', column: 'sasaran_akg', ddl: "VARCHAR(40) DEFAULT 'SD 4-6'" },
       { table: 'master_menu_mysql', column: 'komponen_bahan', ddl: 'JSON NULL' },
@@ -1540,6 +1583,125 @@ export const DEFAULT_TKPI_SEED_ROWS = [
   { id: 'tkpi-bawang-merah', namaBahan: 'Bawang Merah', kategori: 'Bumbu & Minyak', bddPersen: 90, energiKkal: 46.0, proteinG: 1.5, lemakG: 0.3, karbohidratG: 9.2, seratG: 1.7 },
 ];
 
+export function parseTkpiNumberServer(val: unknown, fallback = 0): number {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : fallback;
+  }
+  const raw = String(val).trim();
+  if (!raw) return fallback;
+  const lower = raw.toLowerCase();
+  if (lower === '-' || lower === '—' || lower === 'na' || lower === 'n/a' || lower === 'tr' || lower === 'trace' || lower === 'null' || lower === 'undefined') {
+    return fallback;
+  }
+  let cleaned = raw.replace(/\s+/g, '').replace(/[^0-9.,+-]/g, '');
+  if (!cleaned || cleaned === '-' || cleaned === '+' || cleaned === '.' || cleaned === ',') {
+    return fallback;
+  }
+
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastComma > lastDot) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (lastComma !== -1) {
+    const commaCount = (cleaned.match(/,/g) || []).length;
+    if (commaCount === 1) {
+      cleaned = cleaned.replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (lastDot !== -1) {
+    const dotCount = (cleaned.match(/\./g) || []).length;
+    if (dotCount > 1) {
+      cleaned = cleaned.replace(/\./g, '');
+    }
+  }
+
+  if (cleaned.endsWith('.')) {
+    cleaned = cleaned.slice(0, -1);
+  }
+  if (!cleaned || cleaned === '-' || cleaned === '+') return fallback;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Math.max(0, num) : fallback;
+}
+
+export function mapTkpiRowFromMysql(r: RowDataPacket) {
+  return {
+    id: r.id,
+    kelompokPangan: r.kelompok_pangan || '',
+    jenis: r.jenis || '',
+    kodeTkpi: r.kode_tkpi || '',
+    namaBahan: r.nama_bahan,
+    sumber: r.sumber || '',
+    kategori: r.kategori || 'Karbohidrat',
+    bddPersen: Number(r.bdd_persen) || 100,
+    airG: Number(r.air_g) || 0,
+    energiKkal: Number(r.energi_kkal) || 0,
+    proteinG: Number(r.protein_g) || 0,
+    lemakG: Number(r.lemak_g) || 0,
+    karbohidratG: Number(r.karbohidrat_g) || 0,
+    seratG: Number(r.serat_g) || 0,
+    abuG: Number(r.abu_g) || 0,
+    kalsiumMg: Number(r.kalsium_mg) || 0,
+    fosforMg: Number(r.fosfor_mg) || 0,
+    besiMg: Number(r.besi_mg) || 0,
+    natriumMg: Number(r.natrium_mg) || 0,
+    kaliumMg: Number(r.kalium_mg) || 0,
+    tembagaMg: Number(r.tembaga_mg) || 0,
+    sengMg: Number(r.seng_mg) || 0,
+    retinolMcg: Number(r.retinol_mcg) || 0,
+    bKarotenMcg: Number(r.b_karoten_mcg) || 0,
+    karotenTotalMcg: Number(r.karoten_total_mcg) || 0,
+    thiaminMg: Number(r.thiamin_mg) || 0,
+    riboflavinMg: Number(r.riboflavin_mg) || 0,
+    niasinMg: Number(r.niasin_mg) || 0,
+    vitCMg: Number(r.vit_c_mg) || 0,
+  };
+}
+
+function buildTkpiTuple(record: Record<string, any>) {
+  const round2 = (v: unknown, fb = 0) => Math.round(parseTkpiNumberServer(v, fb) * 100) / 100;
+  const round3 = (v: unknown, fb = 0) => Math.round(parseTkpiNumberServer(v, fb) * 1000) / 1000;
+  const bddRaw = round2(record.bddPersen ?? record.bdd_persen ?? 100, 100);
+  const safeBdd = bddRaw >= 1 && bddRaw <= 100 ? bddRaw : bddRaw > 100 ? 100 : 100;
+
+  return [
+    String(record.id).slice(0, 64),
+    String(record.kelompokPangan ?? record.kelompok_pangan ?? '').trim().slice(0, 255),
+    String(record.jenis ?? '').trim().slice(0, 100),
+    String(record.kodeTkpi ?? record.kode_tkpi ?? '').trim().slice(0, 64),
+    String(record.namaBahan ?? record.nama_bahan ?? '').trim().slice(0, 255),
+    String(record.sumber ?? '').trim().slice(0, 120),
+    String(record.kategori || 'Karbohidrat').trim().slice(0, 60),
+    safeBdd,
+    round2(record.airG ?? record.air_g),
+    round2(record.energiKkal ?? record.energi_kkal),
+    round2(record.proteinG ?? record.protein_g),
+    round2(record.lemakG ?? record.lemak_g),
+    round2(record.karbohidratG ?? record.karbohidrat_g),
+    round2(record.seratG ?? record.serat_g),
+    round2(record.abuG ?? record.abu_g),
+    round2(record.kalsiumMg ?? record.kalsium_mg),
+    round2(record.fosforMg ?? record.fosfor_mg),
+    round2(record.besiMg ?? record.besi_mg),
+    round2(record.natriumMg ?? record.natrium_mg),
+    round2(record.kaliumMg ?? record.kalium_mg),
+    round3(record.tembagaMg ?? record.tembaga_mg),
+    round2(record.sengMg ?? record.seng_mg),
+    round2(record.retinolMcg ?? record.retinol_mcg),
+    round2(record.bKarotenMcg ?? record.b_karoten_mcg),
+    round2(record.karotenTotalMcg ?? record.karoten_total_mcg),
+    round3(record.thiaminMg ?? record.thiamin_mg),
+    round3(record.riboflavinMg ?? record.riboflavin_mg),
+    round2(record.niasinMg ?? record.niasin_mg),
+    round2(record.vitCMg ?? record.vit_c_mg),
+  ];
+}
+
 export const mysqlBahanTkpi = {
   async list(filters?: { kategori?: string; search?: string }) {
     const activePool = getMysqlPool();
@@ -1552,58 +1714,221 @@ export const mysqlBahanTkpi = {
       params.push(filters.kategori.trim());
     }
     if (filters?.search?.trim()) {
-      conditions.push('nama_bahan LIKE ?');
-      params.push(`%${filters.search.trim()}%`);
+      const like = `%${filters.search.trim()}%`;
+      conditions.push('(nama_bahan LIKE ? OR kode_tkpi LIKE ? OR kelompok_pangan LIKE ?)');
+      params.push(like, like, like);
     }
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await activePool.execute<RowDataPacket[]>(
-      `SELECT * FROM master_bahan_tkpi ${whereClause} ORDER BY kategori ASC, nama_bahan ASC`,
+      `SELECT * FROM master_bahan_tkpi ${whereClause} ORDER BY nama_bahan ASC, id ASC`,
       params
     );
 
-    return rows.map((r) => ({
-      id: r.id,
-      namaBahan: r.nama_bahan,
-      kategori: r.kategori || 'Karbohidrat',
-      bddPersen: Number(r.bdd_persen) || 100,
-      energiKkal: Number(r.energi_kkal) || 0,
-      proteinG: Number(r.protein_g) || 0,
-      lemakG: Number(r.lemak_g) || 0,
-      karbohidratG: Number(r.karbohidrat_g) || 0,
-      seratG: Number(r.serat_g) || 0,
-    }));
+    return rows.map(mapTkpiRowFromMysql);
   },
 
   async upsert(record: Record<string, any>): Promise<boolean> {
     const activePool = getMysqlPool();
     if (!activePool) return false;
 
+    const tuple = buildTkpiTuple(record);
     await activePool.execute<ResultSetHeader>(
       `INSERT INTO master_bahan_tkpi (
-        id, nama_bahan, kategori, bdd_persen, energi_kkal, protein_g, lemak_g, karbohidrat_g, serat_g
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, kelompok_pangan, jenis, kode_tkpi, nama_bahan, sumber, kategori, bdd_persen,
+        air_g, energi_kkal, protein_g, lemak_g, karbohidrat_g, serat_g, abu_g,
+        kalsium_mg, fosfor_mg, besi_mg, natrium_mg, kalium_mg, tembaga_mg, seng_mg,
+        retinol_mcg, b_karoten_mcg, karoten_total_mcg, thiamin_mg, riboflavin_mg, niasin_mg, vit_c_mg
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
+        kelompok_pangan = VALUES(kelompok_pangan),
+        jenis = VALUES(jenis),
+        kode_tkpi = VALUES(kode_tkpi),
         nama_bahan = VALUES(nama_bahan),
+        sumber = VALUES(sumber),
         kategori = VALUES(kategori),
         bdd_persen = VALUES(bdd_persen),
+        air_g = VALUES(air_g),
         energi_kkal = VALUES(energi_kkal),
         protein_g = VALUES(protein_g),
         lemak_g = VALUES(lemak_g),
         karbohidrat_g = VALUES(karbohidrat_g),
-        serat_g = VALUES(serat_g)`,
-      [
-        String(record.id),
-        String(record.namaBahan || record.nama_bahan || '').trim(),
-        String(record.kategori || 'Karbohidrat'),
-        Number(record.bddPersen ?? record.bdd_persen ?? 100) || 100,
-        Number(record.energiKkal ?? record.energi_kkal ?? 0) || 0,
-        Number(record.proteinG ?? record.protein_g ?? 0) || 0,
-        Number(record.lemakG ?? record.lemak_g ?? 0) || 0,
-        Number(record.karbohidratG ?? record.karbohidrat_g ?? 0) || 0,
-        Number(record.seratG ?? record.serat_g ?? 0) || 0,
-      ]
+        serat_g = VALUES(serat_g),
+        abu_g = VALUES(abu_g),
+        kalsium_mg = VALUES(kalsium_mg),
+        fosfor_mg = VALUES(fosfor_mg),
+        besi_mg = VALUES(besi_mg),
+        natrium_mg = VALUES(natrium_mg),
+        kalium_mg = VALUES(kalium_mg),
+        tembaga_mg = VALUES(tembaga_mg),
+        seng_mg = VALUES(seng_mg),
+        retinol_mcg = VALUES(retinol_mcg),
+        b_karoten_mcg = VALUES(b_karoten_mcg),
+        karoten_total_mcg = VALUES(karoten_total_mcg),
+        thiamin_mg = VALUES(thiamin_mg),
+        riboflavin_mg = VALUES(riboflavin_mg),
+        niasin_mg = VALUES(niasin_mg),
+        vit_c_mg = VALUES(vit_c_mg)`,
+      tuple
     );
     return true;
+  },
+
+  async importBatch(
+    items: Array<Record<string, any>>,
+    duplicateMode: 'skip' | 'update' = 'update'
+  ): Promise<{ inserted: number; updated: number; skipped: number }> {
+    const activePool = getMysqlPool();
+    if (!activePool) {
+      throw new Error('Koneksi database MySQL belum tersedia');
+    }
+
+    const conn = await activePool.getConnection();
+    let inserted = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    try {
+      await conn.beginTransaction();
+
+      const [existingRows] = await conn.query<RowDataPacket[]>(
+        'SELECT id, kode_tkpi, nama_bahan, kelompok_pangan FROM master_bahan_tkpi'
+      );
+
+      const usedIds = new Set<string>();
+      const idByKode = new Map<string, string>();
+      const idByNameGroup = new Map<string, string>();
+
+      for (const row of existingRows) {
+        const existingId = String(row.id || '').trim();
+        if (existingId) usedIds.add(existingId);
+
+        const kodeNorm = String(row.kode_tkpi || '').trim().toLowerCase();
+        if (kodeNorm && !idByKode.has(kodeNorm)) {
+          idByKode.set(kodeNorm, existingId);
+        }
+
+        const namaNorm = String(row.nama_bahan || '').trim().toLowerCase();
+        const grpNorm = String(row.kelompok_pangan || '').trim().toLowerCase();
+        if (namaNorm) {
+          const ngKey = `${namaNorm}||${grpNorm}`;
+          if (!idByNameGroup.has(ngKey)) {
+            idByNameGroup.set(ngKey, existingId);
+          }
+        }
+      }
+
+      const toWrite: Array<Array<string | number>> = [];
+      const seenBatchKeys = new Set<string>();
+
+      for (const item of items) {
+        const namaBahan = String(item.namaBahan ?? item.nama_bahan ?? '').trim();
+        if (!namaBahan) {
+          skipped += 1;
+          continue;
+        }
+        const kodeTkpi = String(item.kodeTkpi ?? item.kode_tkpi ?? '').trim();
+        const kelompokPangan = String(item.kelompokPangan ?? item.kelompok_pangan ?? '').trim();
+
+        const kodeNorm = kodeTkpi.toLowerCase();
+        const nameGroupKey = `${namaBahan.toLowerCase()}||${kelompokPangan.toLowerCase()}`;
+        const batchDedupKey = kodeNorm ? `k:${kodeNorm}` : `ng:${nameGroupKey}`;
+
+        if (seenBatchKeys.has(batchDedupKey)) {
+          skipped += 1;
+          continue;
+        }
+        seenBatchKeys.add(batchDedupKey);
+
+        const matchedId =
+          (kodeNorm ? idByKode.get(kodeNorm) : undefined) ||
+          idByNameGroup.get(nameGroupKey);
+
+        if (matchedId) {
+          if (duplicateMode === 'skip') {
+            skipped += 1;
+            continue;
+          }
+          updated += 1;
+          toWrite.push(buildTkpiTuple({ ...item, id: matchedId }));
+        } else {
+          const baseSlug = kodeNorm
+            ? `tkpi-${kodeNorm.replace(/[^a-z0-9_-]/g, '')}`
+            : `tkpi-${crypto.createHash('sha1').update(nameGroupKey).digest('hex').slice(0, 14)}`;
+          let candidateId = baseSlug.slice(0, 64);
+          let suffix = 1;
+          while (usedIds.has(candidateId)) {
+            candidateId = `${baseSlug.slice(0, 56)}-${suffix}`;
+            suffix += 1;
+          }
+          usedIds.add(candidateId);
+          if (kodeNorm) idByKode.set(kodeNorm, candidateId);
+          idByNameGroup.set(nameGroupKey, candidateId);
+
+          inserted += 1;
+          toWrite.push(buildTkpiTuple({ ...item, id: candidateId }));
+        }
+      }
+
+      const SUB_BATCH_SIZE = 100;
+      const placeholdersPerRow = `(${new Array(29).fill('?').join(', ')})`;
+
+      for (let i = 0; i < toWrite.length; i += SUB_BATCH_SIZE) {
+        const slice = toWrite.slice(i, i + SUB_BATCH_SIZE);
+        const valuesSql = slice.map(() => placeholdersPerRow).join(', ');
+        const flatParams = slice.flat();
+
+        await conn.query(
+          `INSERT INTO master_bahan_tkpi (
+            id, kelompok_pangan, jenis, kode_tkpi, nama_bahan, sumber, kategori, bdd_persen,
+            air_g, energi_kkal, protein_g, lemak_g, karbohidrat_g, serat_g, abu_g,
+            kalsium_mg, fosfor_mg, besi_mg, natrium_mg, kalium_mg, tembaga_mg, seng_mg,
+            retinol_mcg, b_karoten_mcg, karoten_total_mcg, thiamin_mg, riboflavin_mg, niasin_mg, vit_c_mg
+          ) VALUES ${valuesSql}
+          ON DUPLICATE KEY UPDATE
+            kelompok_pangan = VALUES(kelompok_pangan),
+            jenis = VALUES(jenis),
+            kode_tkpi = VALUES(kode_tkpi),
+            nama_bahan = VALUES(nama_bahan),
+            sumber = VALUES(sumber),
+            kategori = VALUES(kategori),
+            bdd_persen = VALUES(bdd_persen),
+            air_g = VALUES(air_g),
+            energi_kkal = VALUES(energi_kkal),
+            protein_g = VALUES(protein_g),
+            lemak_g = VALUES(lemak_g),
+            karbohidrat_g = VALUES(karbohidrat_g),
+            serat_g = VALUES(serat_g),
+            abu_g = VALUES(abu_g),
+            kalsium_mg = VALUES(kalsium_mg),
+            fosfor_mg = VALUES(fosfor_mg),
+            besi_mg = VALUES(besi_mg),
+            natrium_mg = VALUES(natrium_mg),
+            kalium_mg = VALUES(kalium_mg),
+            tembaga_mg = VALUES(tembaga_mg),
+            seng_mg = VALUES(seng_mg),
+            retinol_mcg = VALUES(retinol_mcg),
+            b_karoten_mcg = VALUES(b_karoten_mcg),
+            karoten_total_mcg = VALUES(karoten_total_mcg),
+            thiamin_mg = VALUES(thiamin_mg),
+            riboflavin_mg = VALUES(riboflavin_mg),
+            niasin_mg = VALUES(niasin_mg),
+            vit_c_mg = VALUES(vit_c_mg)`,
+          flatParams
+        );
+      }
+
+      await conn.commit();
+      return { inserted, updated, skipped };
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch {
+        // ignore rollback failure
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
   },
 
   async delete(id: string): Promise<boolean> {

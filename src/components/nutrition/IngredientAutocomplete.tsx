@@ -90,16 +90,29 @@ export function IngredientAutocomplete<T = unknown>({
 
   const trimmedQuery = value.trim().toLowerCase();
 
+  const MAX_VISIBLE_OPTIONS = 120;
+
   // Prioritize startsWith matches at the top, followed by secondary includes/keyword matches
-  const { startsWithMatches, secondaryMatches, flatOptions } = useMemo(() => {
+  const {
+    startsWithTotal,
+    secondaryTotal,
+    visibleStartsWith,
+    visibleSecondary,
+    visibleFlatOptions,
+    totalMatches,
+  } = useMemo(() => {
     if (!trimmedQuery) {
       const sortedAll = [...options].sort((a, b) =>
         a.label.localeCompare(b.label, 'id', { sensitivity: 'base' })
       );
+      const sliced = sortedAll.slice(0, MAX_VISIBLE_OPTIONS);
       return {
-        startsWithMatches: sortedAll,
-        secondaryMatches: [] as AutocompleteOption<T>[],
-        flatOptions: sortedAll,
+        startsWithTotal: sortedAll.length,
+        secondaryTotal: 0,
+        visibleStartsWith: sliced,
+        visibleSecondary: [] as AutocompleteOption<T>[],
+        visibleFlatOptions: sliced,
+        totalMatches: sortedAll.length,
       };
     }
 
@@ -127,10 +140,17 @@ export function IngredientAutocomplete<T = unknown>({
 
     secondary.sort((a, b) => a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }));
 
+    const visStarts = starts.slice(0, MAX_VISIBLE_OPTIONS);
+    const remainingSlots = Math.max(0, MAX_VISIBLE_OPTIONS - visStarts.length);
+    const visSecondary = secondary.slice(0, remainingSlots);
+
     return {
-      startsWithMatches: starts,
-      secondaryMatches: secondary,
-      flatOptions: [...starts, ...secondary],
+      startsWithTotal: starts.length,
+      secondaryTotal: secondary.length,
+      visibleStartsWith: visStarts,
+      visibleSecondary: visSecondary,
+      visibleFlatOptions: [...visStarts, ...visSecondary],
+      totalMatches: starts.length + secondary.length,
     };
   }, [options, trimmedQuery]);
 
@@ -198,7 +218,7 @@ export function IngredientAutocomplete<T = unknown>({
         vv.removeEventListener('scroll', handleScrollOrResize);
       }
     };
-  }, [isOpen, updatePosition, flatOptions.length]);
+  }, [isOpen, updatePosition, visibleFlatOptions.length]);
 
   // Close when clicking/tapping outside both input container and portal dropdown
   useEffect(() => {
@@ -230,10 +250,10 @@ export function IngredientAutocomplete<T = unknown>({
 
   // Reset highlighted index when filtered list shrinks
   useEffect(() => {
-    if (highlightedIndex >= flatOptions.length) {
-      setHighlightedIndex(flatOptions.length > 0 ? 0 : -1);
+    if (highlightedIndex >= visibleFlatOptions.length) {
+      setHighlightedIndex(visibleFlatOptions.length > 0 ? 0 : -1);
     }
-  }, [flatOptions.length, highlightedIndex]);
+  }, [visibleFlatOptions.length, highlightedIndex]);
 
   const handleSelectOption = (option: AutocompleteOption<T>) => {
     onSelect(option);
@@ -271,9 +291,9 @@ export function IngredientAutocomplete<T = unknown>({
       e.preventDefault();
       if (!isOpen) {
         setIsOpen(true);
-        setHighlightedIndex(flatOptions.length > 0 ? 0 : -1);
-      } else if (flatOptions.length > 0) {
-        setHighlightedIndex((prev) => (prev + 1) % flatOptions.length);
+        setHighlightedIndex(visibleFlatOptions.length > 0 ? 0 : -1);
+      } else if (visibleFlatOptions.length > 0) {
+        setHighlightedIndex((prev) => (prev + 1) % visibleFlatOptions.length);
       }
       return;
     }
@@ -282,9 +302,9 @@ export function IngredientAutocomplete<T = unknown>({
       e.preventDefault();
       if (!isOpen) {
         setIsOpen(true);
-        setHighlightedIndex(flatOptions.length > 0 ? flatOptions.length - 1 : -1);
-      } else if (flatOptions.length > 0) {
-        setHighlightedIndex((prev) => (prev <= 0 ? flatOptions.length - 1 : prev - 1));
+        setHighlightedIndex(visibleFlatOptions.length > 0 ? visibleFlatOptions.length - 1 : -1);
+      } else if (visibleFlatOptions.length > 0) {
+        setHighlightedIndex((prev) => (prev <= 0 ? visibleFlatOptions.length - 1 : prev - 1));
       }
       return;
     }
@@ -292,8 +312,8 @@ export function IngredientAutocomplete<T = unknown>({
     if (e.key === 'Enter') {
       if (isOpen) {
         e.preventDefault();
-        if (highlightedIndex >= 0 && flatOptions[highlightedIndex]) {
-          handleSelectOption(flatOptions[highlightedIndex]);
+        if (highlightedIndex >= 0 && visibleFlatOptions[highlightedIndex]) {
+          handleSelectOption(visibleFlatOptions[highlightedIndex]);
         } else {
           setIsOpen(false);
           setHighlightedIndex(-1);
@@ -453,7 +473,7 @@ export function IngredientAutocomplete<T = unknown>({
             }}
             className="z-[90] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-y-auto overscroll-contain animate-in fade-in duration-100"
           >
-            {flatOptions.length === 0 ? (
+            {visibleFlatOptions.length === 0 ? (
               <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400 space-y-1">
                 <div className="font-semibold text-slate-700 dark:text-slate-200">
                   Tidak ada kecocokan di master bahan
@@ -462,30 +482,37 @@ export function IngredientAutocomplete<T = unknown>({
               </div>
             ) : (
               <div>
-                {trimmedQuery && startsWithMatches.length > 0 && (
+                {trimmedQuery && visibleStartsWith.length > 0 && (
                   <div>
                     <div className="sticky top-0 z-10 px-3 py-1.5 bg-slate-50/95 dark:bg-slate-800/95 backdrop-blur-xs border-b border-slate-200/80 dark:border-slate-700/80 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
                       <span>Diawali &ldquo;{value.trim()}&rdquo;</span>
                       <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                        {startsWithMatches.length}
+                        {startsWithTotal.toLocaleString('id-ID')}
                       </span>
                     </div>
-                    {startsWithMatches.map((opt, idx) => renderOptionButton(opt, idx))}
+                    {visibleStartsWith.map((opt, idx) => renderOptionButton(opt, idx))}
                   </div>
                 )}
 
                 {!trimmedQuery &&
-                  startsWithMatches.map((opt, idx) => renderOptionButton(opt, idx))}
+                  visibleStartsWith.map((opt, idx) => renderOptionButton(opt, idx))}
 
-                {trimmedQuery && secondaryMatches.length > 0 && (
+                {trimmedQuery && visibleSecondary.length > 0 && (
                   <div>
                     <div className="sticky top-0 z-10 px-3 py-1.5 bg-slate-50/95 dark:bg-slate-800/95 backdrop-blur-xs border-y border-slate-200/80 dark:border-slate-700/80 text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-between">
                       <span>Kecocokan Lanjutan</span>
-                      <span className="tabular-nums">{secondaryMatches.length}</span>
+                      <span className="tabular-nums">{secondaryTotal.toLocaleString('id-ID')}</span>
                     </div>
-                    {secondaryMatches.map((opt, idx) =>
-                      renderOptionButton(opt, startsWithMatches.length + idx)
+                    {visibleSecondary.map((opt, idx) =>
+                      renderOptionButton(opt, visibleStartsWith.length + idx)
                     )}
+                  </div>
+                )}
+
+                {totalMatches > visibleFlatOptions.length && (
+                  <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200/80 dark:border-slate-700/80 text-[10px] font-medium text-slate-500 dark:text-slate-400 text-center">
+                    Menampilkan {visibleFlatOptions.length} dari{' '}
+                    {totalMatches.toLocaleString('id-ID')} hasil — ketik nama bahan untuk menyaring lebih spesifik
                   </div>
                 )}
               </div>

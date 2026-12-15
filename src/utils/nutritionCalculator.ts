@@ -25,6 +25,123 @@ export interface BahanTkpiItem {
   lemakG: number; // per 100g berat bersih
   karbohidratG: number; // per 100g berat bersih
   seratG: number; // per 100g berat bersih
+  // Extended Indonesian TKPI (Columns A-AA per 100g BDD)
+  kelompokPangan?: string;
+  jenis?: string;
+  kodeTkpi?: string;
+  sumber?: string;
+  airG?: number;
+  abuG?: number;
+  kalsiumMg?: number;
+  fosforMg?: number;
+  besiMg?: number;
+  natriumMg?: number;
+  kaliumMg?: number;
+  tembagaMg?: number;
+  sengMg?: number;
+  retinolMcg?: number;
+  bKarotenMcg?: number;
+  karotenTotalMcg?: number;
+  thiaminMg?: number;
+  riboflavinMg?: number;
+  niasinMg?: number;
+  vitCMg?: number;
+}
+
+/**
+ * Parser angka standar Indonesia untuk file TKPI:
+ * - Mengubah koma desimal menjadi titik ("12,0" -> 12, "77,1" -> 77.1, "0,2" -> 0.2)
+ * - Menangani koma trailing tanpa desimal ("357," -> 357, "100," -> 100)
+ * - Menangani sel kosong, "-", "NA", "trace", "tr" -> fallback (0) tanpa menghasilkan NaN
+ */
+export function parseTkpiNumber(val: unknown, fallback = 0): number {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : fallback;
+  }
+  if (val === null || val === undefined) {
+    return fallback;
+  }
+  let str = String(val).trim();
+  if (!str) return fallback;
+
+  const lower = str.toLowerCase();
+  if (
+    lower === '-' ||
+    lower === '--' ||
+    lower === 'na' ||
+    lower === 'n/a' ||
+    lower === 'tr' ||
+    lower === 'trace' ||
+    lower === 'bdd' ||
+    lower === 'null'
+  ) {
+    return fallback;
+  }
+
+  // Strip non-numeric characters except digits, comma, dot, minus
+  str = str.replace(/\s+/g, '').replace(/[^0-9,.-]/g, '');
+  if (!str || str === '-' || str === '.' || str === ',') {
+    return fallback;
+  }
+
+  // Trailing comma without fractional digits, e.g. "357," or "100,"
+  if (str.endsWith(',') && !str.includes('.')) {
+    str = str.slice(0, -1);
+  }
+
+  // Handle both comma and dot present (thousand separator vs decimal)
+  if (str.includes(',') && str.includes('.')) {
+    const lastComma = str.lastIndexOf(',');
+    const lastDot = str.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      // Indonesian/European: "1.234,5"
+      str = str.replace(/\./g, '').replace(',', '.');
+    } else {
+      // US: "1,234.5"
+      str = str.replace(/,/g, '');
+    }
+  } else if (str.includes(',')) {
+    const commaCount = (str.match(/,/g) || []).length;
+    if (commaCount > 1) {
+      str = str.replace(/,/g, '');
+    } else {
+      str = str.replace(',', '.');
+    }
+  }
+
+  // Strip trailing dot if any
+  if (str.endsWith('.')) {
+    str = str.slice(0, -1);
+  }
+
+  const parsed = Number(str);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export function mapKelompokToTkpiCategory(
+  kelompokPangan: string,
+  namaBahan?: string
+): TkpiCategory {
+  const haystack = `${kelompokPangan} ${namaBahan || ''}`.toLowerCase();
+  if (/(sayur|daun|bayam|kangkung|wortel|buncis|brokoli|kubis|sawi|tomat|terong|labu)/.test(haystack)) {
+    return 'Sayur';
+  }
+  if (/(buah|pisang|pepaya|jeruk|apel|mangga|semangka|melon|nanas|anggur|jambu)/.test(haystack)) {
+    return 'Buah';
+  }
+  if (/(daging|ikan|telur|susu|unggas|ayam|sapi|kambing|udang|kerang|cumi|hewani|keju|yogurt)/.test(haystack)) {
+    return 'Lauk Hewani';
+  }
+  if (/(kacang|biji|polong|nabati|tempe|tahu|kedelai|oncom|tauco)/.test(haystack)) {
+    return 'Lauk Nabati';
+  }
+  if (/(minyak|lemak|gula|bumbu|rempah|sirup|madu|kecap|saus|garam|mentega|margarin|minuman|teh|kopi)/.test(haystack)) {
+    return 'Bumbu & Minyak';
+  }
+  if (/(serealia|umbi|pati|beras|nasi|jagung|terigu|tepung|roti|mie|bihun|singkong|ubi|kentang|sagu)/.test(haystack)) {
+    return 'Karbohidrat';
+  }
+  return 'Karbohidrat';
 }
 
 export type TargetGroupKey =
